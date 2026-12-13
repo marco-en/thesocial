@@ -22,9 +22,10 @@ and four group steps of `test/e2e/app-scenario.js`.
 The **interface** is built (§14): a group is made from the Messages section, which lists
 groups and people together; a group conversation names who wrote each frame, counts who has
 read ours, says when a frame somebody read has not arrived and when a concurrent change was
-merged by rule; and a members card shows the epoch, the admins, and the actions this
-device's own epoch allows. [src/ui/components/groups.jsx](../src/ui/components/groups.jsx)
-and [src/ui/pages/GroupPage.jsx](../src/ui/pages/GroupPage.jsx), with every string in the
+merged by rule; and a members card under the group's name — folded until asked for — shows
+the members, the admins, and the actions this device's own epoch allows.
+[src/ui/components/groups.jsx](../src/ui/components/groups.jsx) and
+[src/ui/pages/GroupPage.jsx](../src/ui/pages/GroupPage.jsx), with every string in the
 seven catalogues. Two things the interface needed from below it and now have: a group we
 have left is still a group (`Groups#view`), where before its history would have keyed a
 conversation nothing claimed; and removing a device of our own rolls every group epoch and
@@ -136,7 +137,9 @@ respects the two-release rule for new types (§4, and §18 here).
 
 Stage A is worth shipping *because* the type is already validated everywhere: it needs no
 two-release wait and no protocol version bump, so DMs can exist while B is built. It must
-ship with its weakness stated in the interface, not only here (§14 here), and with
+ship with its weakness stated — in the interface while stage A was what conversations got
+(§14 here; the per-conversation notices came off after stage C, once the ratchet was the
+ordinary case), and in this document throughout — and with
 **no expectation of history surviving into B**: stage B is a clean break (§18 here).
 
 ## 3. Where a private message lives
@@ -770,7 +773,8 @@ conversations. A v2 manifest gains a `chats` section carrying the opened message
 hashes of their attachments, and those hashes join the blob list, so a restore brings back
 the pictures in a conversation as well as its words. No key of §4.2 and no ratchet state
 goes in, so a restore is exactly as §9 describes it: history returns, every session starts
-again, and §13's notice says so. One consequence worth naming: a restored device publishes
+again, and the conversation records the reset with its date (§13 here; since stage C it is
+recorded and no longer shown). One consequence worth naming: a restored device publishes
 a new `prekeys` bundle at startup, which is a message of its own in its log. That made two
 truthful-looking signals false — "this backup is out of date" and "restoring will replace
 N messages of yours" both counted it — so both now count **authored** messages, the ones a
@@ -926,12 +930,16 @@ understood by a sender still holding the old bundle (§4.2). A session reset is 
 the table says — a handshake that does not continue the old chain — and concretely as a
 device's **messaging key changing** under a session we already hold: on either side, the
 one that sends or the one that opens the new handshake. It is recorded per conversation in
-`chatState` with its date, and the conversation shows a notice saying that the other
-person's device started a new session on that date and that messages before it cannot be
-read on a new device. The notice is not dismissible, because unlike the stage A note it is
-about something that happened rather than about how the software works; it is cleared only
-by forgetting the conversation. Row one, the new-device notice, and row four, refusing to
-send into a fork, are not built.
+`chatState` with its date and reaches the interface as the conversation's `resetAt`. Row
+one, the new-device notice, and row four, refusing to send into a fork, are not built.
+
+*Changed after stage C*: the reset is still detected and still recorded — the detection is
+what keeps the session honest — but it is **no longer shown**. A dated line about an
+encrypted session being set up again named nothing a reader could do and appeared most
+often for the most ordinary reason there is, somebody reinstalling the app. What a reader
+can act on is still there and still verifiable: the id next to every name (§3). If the
+new-device and fork rows of the table are ever built, they go on screen on their own
+terms — those *are* actionable — and not as a return of this one.
 
 ## 14. Interface
 
@@ -955,6 +963,31 @@ send into a fork, are not built.
   it shows a third, dismissible line saying the older messages are the ones a stolen device
   could still read. The three are mutually exclusive, and the conversation's `encryption`
   and `legacy` are what the screen reads, so the interface never has to know about X3DH.
+
+  *Changed after stage C*: **none of the three is on screen any more**, and neither is
+  §13's reset line. Each named a property of the envelope rather than anything a reader
+  could decide or do, and the one that appeared most — "from here on, a key that changes
+  with every message" — appeared precisely when the news was good. The envelope is still
+  chosen per message and the conversation still carries `encryption`, `legacy` and
+  `resetAt`, so a build that wants to say something about them can; the weakness itself is
+  stated in this document (§2, §15) and in the release notes, which is where §2's stage A
+  requirement now lands. Nothing about *delivery* was touched: "not sent yet, nobody
+  reachable", the group's delivery count and the gap notice are all facts about this
+  conversation, and they stay.
+- **Newest first, a page at a time.** A conversation reads top-down from the last thing
+  said; scrolling down walks backwards through the history, and the next page is fetched
+  into the DOM by an observer on a sentinel under the oldest bubble shown
+  (`MessageList` in [src/ui/components/chat.jsx](../src/ui/components/chat.jsx)), never by
+  a button. Three reasons it is this way round and not the usual one. A conversation here
+  can be *long and local*: there is no server paging it, so the whole history is already in
+  memory and the only cost worth avoiding is laying it out. There is no scroll-to-bottom
+  problem to solve, and so no fight with a sticky composer, a late-arriving frame or a
+  restored scroll position — the newest message is where the page already is. And the
+  order the frames arrive in is not the order they are read in: a group's order is a
+  topological sort of its vector clocks (§6.3), so the window is the tail of that sort and
+  the reversal is a reading order laid over it, which keeps a late frame from re-sorting
+  what somebody is in the middle of reading. The window is component state, keyed by the
+  conversation, so changing conversation starts at the newest page again.
 - Group screens show members with their short ids, who may add and remove, when the epoch
   last changed, and any merged concurrent change (§6.2 here).
 
@@ -980,12 +1013,22 @@ send into a fork, are not built.
     epoch number, the group says the two changes were settled by rule — removals winning
     over adds — and points at the member list, because the result may be what neither
     member asked for (§6.2, §20).
-  - **The rules are this device's reading of its own epoch.** The members card says who may
-    add, who may remove and promote, and that nobody may demote, and the actions it offers
-    follow `isAdmin` on the epoch *we* hold. They are not a permission system: every other
-    member checks the same rules against its own epoch before adopting what we propose
-    (epochs.js `authorize`), and the service refuses the same things again with the codes
-    §14's last bullet requires.
+  - **The rules are this device's reading of its own epoch.** The actions the members card
+    offers follow `isAdmin` on the epoch *we* hold. They are not a permission system: every
+    other member checks the same rules against its own epoch before adopting what we
+    propose (epochs.js `authorize`), and the service refuses the same things again with the
+    codes §14's last bullet requires.
+
+    *Changed after stage C*: the card no longer spells those rules out in prose, and no
+    longer prints the membership generation and the date it last changed. What a member may
+    do is visible in what the card offers them, and a reader who wants the rule can read it
+    here; an epoch number is a protocol counter, and the merge notice above already says
+    the one thing a changed epoch can mean to a reader. The card is also **folded by
+    default and sits under the group's name**, opened from its own heading: who is in a
+    group is part of what the group *is*, so it belongs beside the name, and it is a
+    question asked now and then rather than one being answered continuously. The rows stay
+    mounted while it is closed, so opening it costs nothing and nothing re-sorts under the
+    pointer.
   - **Who cannot be in a group, and why.** A group frame is ratcheted or it does not exist,
     so somebody whose devices have published no prekey bundle cannot be a member at all
     (`Chats#canJoinGroup`). The picker counts them and says so rather than leaving them
@@ -1162,12 +1205,12 @@ have been sitting unused since.*
 
 Which envelope a message goes in is decided per conversation, per message, by whether the
 other person's devices have published a usable bundle: `chat` when they have, `dm` when
-they have not. A conversation can therefore start sealed and continue ratcheted, and the
-screen says which it is. Stage A conversations do not carry into stage B: a sealed-box
-history stays readable locally, and the conversation establishes a ratcheted session, shown
-as §13's notice when it replaces a session we had and as the §14 legacy line when it
-follows a sealed history. Pretending otherwise would mean keeping the non-forward-secret
-path alive for ever, which is the thing being fixed.
+they have not. A conversation can therefore start sealed and continue ratcheted, and which
+it is stays on the conversation as `encryption` and `legacy` — the screen stopped saying so
+after stage C (§14 here). Stage A conversations do not carry into stage B: a sealed-box
+history stays readable locally, and the conversation establishes a ratcheted session.
+Pretending otherwise would mean keeping the non-forward-secret path alive for ever, which
+is the thing being fixed.
 
 ## 19. Tests
 
@@ -1279,9 +1322,9 @@ For stages B and C:
   no tracker in common for the global room; a three-browser group with one member offline
   receiving on return; an attachment that a fourth, non-member browser cannot fetch even
   knowing the hash. *What is built in release 2 is stage A's messaging scenario, now
-  ratcheted: the app's own conversations go through `chat`, the screen shows no
-  not-forward-secret warning, the third browser replicating the frame sees a body of
-  nothing but `k` and `c`, and a backup taken and restored brings the conversation back.
+  ratcheted: the app's own conversations go through `chat`, the third browser replicating
+  the frame sees a body of nothing but `k` and `c`, and a backup taken and restored brings
+  the conversation back.
   `test/browser/core.js` adds the one property only a real browser can show — a ratcheted
   conversation surviving both browsers closing: the sessions come back out of IndexedDB,
   the history is still there, and the next message continues the chain rather than starting

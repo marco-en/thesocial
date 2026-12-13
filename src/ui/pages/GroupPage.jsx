@@ -18,12 +18,14 @@
 //     showing a conversation with holes in it.
 //   - **Membership is the encrypted state** (epochs.js), not a public list.
 //     What this screen can show is the epoch this device holds, which is also
-//     all it is allowed to act on.
+//     all it is allowed to act on. It sits under the group's name, folded away
+//     until asked for: who is in the group answers a question you ask now and
+//     then, and the messages are what the screen is for.
 //
 // A group we have left keeps its history and loses its composer: the frames we
 // read, we keep, and the next one is not ours to read (§6.2, §20).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -46,7 +48,7 @@ import { useServices } from '../state/services.jsx';
 import { useChats, useConversation } from '../state/chats.jsx';
 import { useT } from '../i18n/index.jsx';
 import { EmptyState } from '../components/common.jsx';
-import { ChatComposer, MessageBubble } from '../components/chat.jsx';
+import { ChatComposer, MessageList } from '../components/chat.jsx';
 import { GroupAvatar, GroupNotices, LeaveGroupDialog, MembersCard, RenameGroupDialog } from '../components/groups.jsx';
 
 export function GroupPage({ id }) {
@@ -55,7 +57,6 @@ export function GroupPage({ id }) {
   const { scanning } = useChats();
   const conversation = useConversation(id);
   const { messages, state, group } = conversation;
-  const end = useRef(null);
 
   // Opening a group reads it, on every change rather than only on mount: a
   // frame arriving while it is on screen must not leave a badge behind.
@@ -63,16 +64,16 @@ export function GroupPage({ id }) {
     chats.markRead(id);
   }, [chats, id, messages.length]);
 
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end' });
-  }, [messages.length]);
-
   // A group forgotten from another tab, or one this build cannot read.
   if (!group) return <EmptyState>{t('groups.gone')}</EmptyState>;
 
   return (
     <Stack spacing={1.5} className="group-page conversation-page" data-group={id}>
       <Header group={group} />
+      {/* Under the name and above everything else, collapsed: the members are
+          part of what the group *is*, so they belong next to its name — and
+          folded, because the messages are what the screen is for. */}
+      <MembersCard group={group} />
       {state === 'request' && <GroupRequestBanner id={id} group={group} />}
       {state === 'declined' && (
         <Alert severity="info" className="declined">
@@ -80,21 +81,7 @@ export function GroupPage({ id }) {
         </Alert>
       )}
       <GroupNotices conversation={conversation} />
-
-      <Card className="card thread">
-        <CardContent>
-          {messages.length === 0 ? (
-            <EmptyState>{t(scanning ? 'messages.reading' : 'groups.conversationEmpty')}</EmptyState>
-          ) : (
-            messages.map((message) => <MessageBubble key={message.id} message={message} inGroup />)
-          )}
-          <div ref={end} />
-        </CardContent>
-      </Card>
-      {/* The members card sits above the composer and not below it: the
-          composer is sticky to the bottom of the viewport, so anything after
-          it would spend the whole scroll underneath it. */}
-      <MembersCard group={group} />
+      <MessageList key={id} messages={messages} inGroup emptyText={t(scanning ? 'messages.reading' : 'groups.conversationEmpty')} />
       {group.isMember && <ChatComposer target={id} />}
     </Stack>
   );

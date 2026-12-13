@@ -114,12 +114,6 @@ export const messages = {
   'messages.noKeyShort': 'This person has not published a profile yet.',
   'messages.noKeyNote':
     'This person has not published a profile yet, so there is no key to encrypt to. You can write to them once their profile reaches this device.',
-  'messages.encryptionNote':
-    'Encrypted end to end, but <b>not forward secret</b>: this person’s devices have published no per-message keys, so these messages are sealed to one key that opens all of them. Someone who takes this device, or your backup password, can read the whole history.',
-  'messages.ratchetNote':
-    'From here on this conversation uses a key that changes with every message, so a device taken later cannot read what was said before. <b>Earlier messages are not protected that way</b>: they were sealed to one long-lived key.',
-  'messages.sessionResetNote':
-    'The encrypted session with this person was set up again on {date}. That is what a restore or a reinstall on their side looks like; by itself it is not a sign of anything wrong.',
   'messages.forget': 'Remove from this device',
   'messages.forgetTitle': 'Remove this conversation?',
   'messages.forgetText':
@@ -162,8 +156,6 @@ export const messages = {
     one: '{count} message somebody in this group has read has not reached this device yet.',
     other: '{count} messages somebody in this group has read have not reached this device yet.',
   },
-  'groups.rulesNote': 'Any member can add somebody; only an admin can remove or promote one. Nobody can take admin away: every member checks these rules against the membership it holds, so there is no server to overrule them.',
-  'groups.epochNote': 'Membership generation {n}, last changed {date}. Who is in a group is never a public message.',
   'groups.delivered': { one: '· read by {count}', other: '· read by {count}' },
   'groups.conversationEmpty': 'Nothing said here yet. Write the first message.',
   'groups.declinedNote': 'You declined this group. Nobody was told, and nothing of it is loaded.',

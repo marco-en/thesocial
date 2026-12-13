@@ -5,18 +5,19 @@
 // `author:X` would tell the trackers that an IP which does not follow X
 // publicly is very interested in X (docs/MESSAGING.md §3.1).
 //
-// Three things the interface has to be honest about: a message sent when
-// nobody who holds our log is reachable has not gone anywhere yet; which of the
-// two envelopes the next message will use, because only one of them is forward
-// secret (§14); and that a session was set up again, which is what a restore or
-// a reinstall on the other side looks like from here (§13).
+// What the interface has to be honest about here: a message sent when nobody
+// who holds our log is reachable has not gone anywhere yet, and a person with
+// no published profile cannot be written to at all.
 //
-// Two notices, never both: a conversation whose next message is a sealed box
-// says so, because a device taken later reads all of it. One that has moved to
-// ratcheted frames but still holds sealed history says *that* instead, because
-// the warning is then about the past and not about what is being written.
+// What it no longer says: which envelope the next message uses, and when a
+// session was set up again (§13, §14). Both are still decided and recorded
+// per conversation — `encryption`, `legacy` and `resetAt` are on the
+// conversation — but neither is something a reader can act on, so neither is
+// on screen.
+//
+// Messages read newest-first and a page at a time (`MessageList`).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -38,36 +39,26 @@ import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { useMe, useServices } from '../state/services.jsx';
 import { useViews } from '../state/views.jsx';
 import { useChats, useConversation } from '../state/chats.jsx';
-import { usePersistentState } from '../state/usePersistentState.js';
-import { useI18n, useT } from '../i18n/index.jsx';
-import { EmptyState } from '../components/common.jsx';
+import { useT } from '../i18n/index.jsx';
 import { UserAvatar } from '../components/UserAvatar.jsx';
 import { DisplayName, ShortId } from '../components/people.jsx';
-import { ChatComposer, MessageBubble } from '../components/chat.jsx';
+import { ChatComposer, MessageList } from '../components/chat.jsx';
 
 export function ConversationPage({ partner }) {
-  const { t, rich, fmt } = useI18n();
+  const t = useT();
   const me = useMe();
   const { chats } = useServices();
   const views = useViews();
   const { scanning } = useChats();
-  const conversation = useConversation(partner);
-  const { messages, state, encryption, legacy, resetAt } = conversation;
+  const { messages, state } = useConversation(partner);
   const name = views.nameOf(partner);
   const canWrite = chats.canWriteTo(partner);
-  const [noticeDismissed, setNoticeDismissed] = usePersistentState('dm:noticeRead', false);
-  const [legacyDismissed, setLegacyDismissed] = usePersistentState(`dm:legacyRead:${partner}`, false);
-  const end = useRef(null);
 
   // Opening a conversation reads it. Done on every change, not only on mount,
   // so a message arriving while it is on screen does not leave a badge behind.
   useEffect(() => {
     chats.markRead(partner);
   }, [chats, partner, messages.length]);
-
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end' });
-  }, [messages.length]);
 
   return (
     <Stack spacing={1.5} className="conversation-page" data-partner={partner}>
@@ -83,32 +74,11 @@ export function ConversationPage({ partner }) {
           {t('messages.noKeyNote')}
         </Alert>
       )}
-      {encryption === 'sealed' && !noticeDismissed && (
-        <Alert severity="warning" className="dm-notice" onClose={() => setNoticeDismissed(true)}>
-          {rich('messages.encryptionNote')}
-        </Alert>
-      )}
-      {encryption === 'ratchet' && legacy && !legacyDismissed && (
-        <Alert severity="info" className="dm-legacy-notice" onClose={() => setLegacyDismissed(true)}>
-          {rich('messages.ratchetNote')}
-        </Alert>
-      )}
-      {resetAt !== null && (
-        <Alert severity="info" className="dm-reset-notice">
-          {t('messages.sessionResetNote', { date: fmt.dateTime(resetAt) })}
-        </Alert>
-      )}
-
-      <Card className="card thread">
-        <CardContent>
-          {messages.length === 0 ? (
-            <EmptyState>{t(scanning ? 'messages.reading' : partner === me ? 'messages.notesEmpty' : 'messages.conversationEmpty')}</EmptyState>
-          ) : (
-            messages.map((message) => <MessageBubble key={message.id} message={message} />)
-          )}
-          <div ref={end} />
-        </CardContent>
-      </Card>
+      <MessageList
+        key={partner}
+        messages={messages}
+        emptyText={t(scanning ? 'messages.reading' : partner === me ? 'messages.notesEmpty' : 'messages.conversationEmpty')}
+      />
       <ChatComposer target={partner} disabled={!canWrite} />
     </Stack>
   );

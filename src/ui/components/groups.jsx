@@ -28,9 +28,13 @@ import Alert from '@mui/material/Alert';
 import Avatar from '@mui/material/Avatar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import ButtonBase from '@mui/material/ButtonBase';
+import Card from '@mui/material/Card';
+import CardContent from '@mui/material/CardContent';
 import Checkbox from '@mui/material/Checkbox';
 import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
+import Collapse from '@mui/material/Collapse';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
@@ -43,6 +47,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { MAX_GROUP_NAME, MAX_MEMBERS } from '../../core/epochs.js';
@@ -53,7 +58,7 @@ import { useViews } from '../state/views.jsx';
 import { useToast } from '../state/toast.jsx';
 import { useI18n, useT } from '../i18n/index.jsx';
 import { chatMessage } from '../i18n/errors.js';
-import { EmptyState, Section } from './common.jsx';
+import { EmptyState } from './common.jsx';
 import { UserAvatar } from './UserAvatar.jsx';
 import { DisplayName, ShortId } from './people.jsx';
 import { hueOf } from '../lib/format.js';
@@ -475,18 +480,26 @@ export function LeaveGroupDialog({ group, onClose, onLeft }) {
 /**
  * Who is in a group, and what this device may do about it.
  *
+ * Folded away by default and opened by its own heading: it sits directly under
+ * the group's name, where a reader looks for "who is in this?", and costs no
+ * screen until that question is asked. The rows stay mounted while it is
+ * closed — `Collapse` without `unmountOnExit` — so opening it is instant and
+ * nothing re-sorts under the pointer.
+ *
  * The admin marks and the actions come from the epoch we hold, not from a
  * server's word: `isAdmin` says whether *we* may remove or promote, and every
  * other member will check the same rules against its own epoch before adopting
  * what we propose (§6.2). There is no demote, by design — an epoch that takes
  * admin from somebody without removing them is refused whoever proposed it —
- * so no button offers one.
+ * so no button offers one. The card does not spell those rules out in prose:
+ * what it offers is already this device's reading of them.
  */
 export function MembersCard({ group }) {
-  const { t, fmt, language } = useI18n();
+  const { t, language } = useI18n();
   const me = useMe();
   const views = useViews();
   const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState(false);
   // Ourselves first, then by name in the language being read — the same
   // collator the People list uses, so accents and non-Latin scripts land
   // where a reader of that language expects them.
@@ -504,28 +517,42 @@ export function MembersCard({ group }) {
   );
 
   return (
-    <Section title={t('groups.members', { count: members.length })} className="group-members">
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
-        {t('groups.rulesNote')}
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        {t('groups.epochNote', { n: fmt.number(group.epoch), date: fmt.dateTime(group.epochAt) })}
-      </Typography>
-      <Stack component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
-        {members.map((person, i) => (
-          <Box component="li" key={person} className="group-member" data-id={person}>
-            {i > 0 && <Divider />}
-            <MemberRow group={group} person={person} />
-          </Box>
-        ))}
-      </Stack>
-      {group.isMember && (
-        <Button variant="outlined" size="small" className="group-add-member" sx={{ mt: 1.5 }} onClick={() => setAdding(true)}>
-          {t('groups.addMember')}
-        </Button>
-      )}
-      {adding && <AddMembersDialog group={group} onClose={() => setAdding(false)} />}
-    </Section>
+    <Card className="card group-members" data-open={open ? 'yes' : 'no'}>
+      <CardContent sx={{ py: 1, '&:last-child': { pb: 1 } }}>
+        {/* The button is inside the heading and not the other way round: a
+            heading is not phrasing content, so it cannot live in a button. */}
+        <Typography variant="h2" component="h2" sx={{ mb: 0 }}>
+          <ButtonBase
+            className="group-members-toggle"
+            aria-expanded={open}
+            onClick={() => setOpen((on) => !on)}
+            sx={{ font: 'inherit', width: '100%', justifyContent: 'space-between', borderRadius: 1, px: 0.5, py: 0.75, textAlign: 'start' }}
+          >
+            {t('groups.members', { count: members.length })}
+            <ExpandMoreIcon
+              fontSize="small"
+              sx={{ color: 'text.secondary', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 150ms' }}
+            />
+          </ButtonBase>
+        </Typography>
+        <Collapse in={open}>
+          <Stack component="ul" sx={{ listStyle: 'none', p: 0, m: 0, mt: 0.5 }}>
+            {members.map((person, i) => (
+              <Box component="li" key={person} className="group-member" data-id={person}>
+                {i > 0 && <Divider />}
+                <MemberRow group={group} person={person} />
+              </Box>
+            ))}
+          </Stack>
+          {group.isMember && (
+            <Button variant="outlined" size="small" className="group-add-member" sx={{ mt: 1.5, mb: 0.5 }} onClick={() => setAdding(true)}>
+              {t('groups.addMember')}
+            </Button>
+          )}
+        </Collapse>
+        {adding && <AddMembersDialog group={group} onClose={() => setAdding(false)} />}
+      </CardContent>
+    </Card>
   );
 }
 

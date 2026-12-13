@@ -1,16 +1,19 @@
-// The pieces a conversation is made of: one message, its attachments, and the
-// form that writes the next one (docs/MESSAGING.md, stage A).
+// The pieces a conversation is made of: one message, the list they are read
+// in, their attachments, and the form that writes the next one
+// (docs/MESSAGING.md, stage A).
 //
 // Attachments are encrypted (chat.js): what peers hold and serve is
 // ciphertext, and the key arrives inside the sealed message. So the blurred
 // placeholder — which travels in the payload, not as a blob — is all there is
 // to look at until the bytes come, exactly as in a post.
 
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
+import Card from '@mui/material/Card';
+import CardContent from '@mui/material/CardContent';
 import CircularProgress from '@mui/material/CircularProgress';
 import IconButton from '@mui/material/IconButton';
 import Link from '@mui/material/Link';
@@ -35,9 +38,13 @@ import { useI18n, useT } from '../i18n/index.jsx';
 import { chatMessage, imageMessage } from '../i18n/errors.js';
 import { prepareImage } from '../lib/images.js';
 import { splitLinks } from '../lib/format.js';
+import { EmptyState } from './common.jsx';
 import { ShortId } from './people.jsx';
 
 const COUNTER_FROM = 500;
+
+/** How many messages a conversation shows at first, and adds per page. */
+const PAGE_SIZE = 30;
 
 /**
  * One message: a bubble on the right if we wrote it, on the left if we did not.
@@ -115,6 +122,67 @@ export function MessageBubble({ message, inGroup = false }) {
         </Typography>
       </Box>
     </Box>
+  );
+}
+
+/**
+ * A conversation's messages, **newest first**: the last thing said is the
+ * first thing read, and scrolling down walks backwards through the history.
+ *
+ * Only a window of the most recent `pageSize` is in the DOM. A sentinel under
+ * the last of them asks for the next page as it comes near the viewport, so a
+ * conversation with ten thousand messages opens as fast as one with ten and
+ * reading backwards never hits a button. The service hands messages over
+ * oldest-first in causal order (chats.js, causal.js); the reversal here is a
+ * reading order and nothing else, so the order *within* the window is still
+ * the one the clocks imply.
+ *
+ * The window is state, so a caller that changes conversation must give this a
+ * `key`: a new conversation starts at its newest page, not at the page the
+ * last one had been scrolled to.
+ */
+export function MessageList({ messages, inGroup = false, emptyText, pageSize = PAGE_SIZE }) {
+  const [limit, setLimit] = useState(pageSize);
+  const shown = useMemo(() => messages.slice(Math.max(0, messages.length - limit)).reverse(), [messages, limit]);
+  const more = messages.length > shown.length;
+  const sentinel = useRef(null);
+
+  // One page per time the sentinel is near: the effect re-runs on every new
+  // limit, so a sentinel still in view after a page simply asks again.
+  useEffect(() => {
+    if (!more) return undefined;
+    if (typeof IntersectionObserver === 'undefined') {
+      setLimit((n) => n + pageSize); // no observer: fall back to showing everything, a page per render
+      return undefined;
+    }
+    const element = sentinel.current;
+    if (!element) return undefined;
+    const observer = new IntersectionObserver((entries) => entries.some((entry) => entry.isIntersecting) && setLimit((n) => n + pageSize), {
+      rootMargin: '600px',
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [more, limit, pageSize]);
+
+  return (
+    <Card className="card thread">
+      <CardContent>
+        {messages.length === 0 ? (
+          <EmptyState>{emptyText}</EmptyState>
+        ) : (
+          <>
+            {shown.map((message) => (
+              <MessageBubble key={message.id} message={message} inGroup={inGroup} />
+            ))}
+            {more && (
+              <Box ref={sentinel} className="thread-older" sx={{ display: 'grid', placeItems: 'center', py: 2 }}>
+                <CircularProgress size={20} />
+              </Box>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -238,6 +306,11 @@ export function ChatComposer({ target, disabled = false }) {
       await chats.send(target, { text, images });
       setText('');
       draft.clear();
+      // The message just written is now the first in the list (`MessageList`),
+      // which is at the top of the page: somebody who had scrolled back
+      // through the history would otherwise see nothing happen. The composer
+      // is sticky, so it stays where their hands are.
+      window.scrollTo({ top: 0 });
     } catch (err) {
       toast(chatMessage(t, err), 'error');
     } finally {

@@ -100,12 +100,6 @@ export const messages = {
   'messages.noKeyShort': 'Esta persona aún no ha publicado un perfil.',
   'messages.noKeyNote':
     'Esta persona aún no ha publicado un perfil, así que no hay clave con la que cifrar. Podrás escribirle cuando su perfil llegue a este dispositivo.',
-  'messages.encryptionNote':
-    'Cifrado de extremo a extremo, pero <b>sin secreto hacia el futuro</b>: los dispositivos de esta persona no han publicado claves por mensaje, así que estos mensajes se sellan con una sola clave que abre todos. Quien se quede con este dispositivo, o con la contraseña de tu copia de seguridad, puede leer todo el historial.',
-  'messages.ratchetNote':
-    'De aquí en adelante esta conversación usa una clave que cambia con cada mensaje: un dispositivo robado más tarde no puede leer lo dicho antes. <b>Los mensajes anteriores no están protegidos así</b>: se sellaron con una sola clave de larga duración.',
-  'messages.sessionResetNote':
-    'La sesión cifrada con esta persona se estableció de nuevo el {date}. Así se ve una restauración o una reinstalación por su parte; por sí sola no indica que algo vaya mal.',
   'messages.forget': 'Quitar de este dispositivo',
   'messages.forgetTitle': '¿Quitar esta conversación?',
   'messages.forgetText':
@@ -150,9 +144,6 @@ export const messages = {
     one: '{count} mensaje que alguien de este grupo ha leído aún no ha llegado a este dispositivo.',
     other: '{count} mensajes que alguien de este grupo ha leído aún no han llegado a este dispositivo.',
   },
-  'groups.rulesNote':
-    'Cualquier miembro puede añadir a alguien; solo un admin puede quitar o ascender. Nadie puede retirar el rol de admin: cada miembro comprueba estas reglas contra la composición que tiene, así que no hay servidor que las pueda saltar.',
-  'groups.epochNote': 'Generación de miembros {n}, cambiada el {date}. Quién está en un grupo nunca es un mensaje público.',
   'groups.delivered': { one: '· leído por {count}', other: '· leído por {count}' },
   'groups.conversationEmpty': 'Aquí todavía no se ha dicho nada. Escribe el primer mensaje.',
   'groups.declinedNote': 'Rechazaste este grupo. No se avisó a nadie y no se carga nada de él.',

@@ -99,12 +99,6 @@ export const messages = {
   'messages.declinedNote': '你拒绝了这个会话。对方并不知道。',
   'messages.noKeyShort': '这个人还没有发布资料。',
   'messages.noKeyNote': '这个人还没有发布资料，因此没有可用于加密的密钥。等他们的资料到达本设备后，你就能给他们写信。',
-  'messages.encryptionNote':
-    '端到端加密，但<b>没有前向保密</b>：这个人的设备还没有发布逐条消息的密钥，所以这些消息都用同一个密钥封装。拿到这台设备、或你的备份密码的人，可以读到全部历史。',
-  'messages.ratchetNote':
-    '从现在起，这个会话每条消息都换一个密钥：以后被拿走的设备读不到之前说过的话。<b>更早的消息没有这层保护</b>，它们是用一个长期密钥封装的。',
-  'messages.sessionResetNote':
-    '与这个人的加密会话在 {date} 重新建立过。对方恢复备份或重装后就是这样；单凭这一点不说明有什么问题。',
   'messages.forget': '从本设备移除',
   'messages.forgetTitle': '移除这个会话？',
   'messages.forgetText':
@@ -140,9 +134,6 @@ export const messages = {
   'groups.mergedNote':
     '有两个人在同一时刻改动了这个群组的成员。没有服务器为它们排序，所以两处改动按规则合并：移除优先于添加。请核对下面的成员列表。',
   'groups.gapNote': { other: '这个群组里有人读过的 {count} 条消息还没有到达本设备。' },
-  'groups.rulesNote':
-    '任何成员都可以添加人；只有管理员能移除或提升。谁也不能撤销管理员身份：每个成员都用自己持有的成员名单来核对这些规则，所以没有服务器可以越过它们。',
-  'groups.epochNote': '成员代次 {n}，上次变动于 {date}。谁在群组里从不作为公开消息发出。',
   'groups.delivered': { other: '· {count} 人已读' },
   'groups.conversationEmpty': '这里还没有人说话。写下第一条消息。',
   'groups.declinedNote': '你拒绝了这个群组。没有人被告知，也不会加载它的任何内容。',

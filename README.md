@@ -85,10 +85,11 @@ discarded on use, so a stolen device reads only what that device still holds and
 archive of captured traffic opens for nobody. Every round trip re-keys, so even a copied
 device stops being able to read what comes next. Keys are checkable rather than merely
 promised: they are messages in an append-only log, so nobody can swap one silently, and a
-conversation says so when the other side's device starts a new session. It shipped in two
+device starting a new session is detected rather than taken on trust. It shipped in two
 releases, as threads did, so that no client met a message it would reject; a conversation
-with a client too old to ratchet falls back to the sealed box of stage A and says that it
-has. Because a message key is spent on first use, a conversation's history is now local
+with a client too old to ratchet falls back to the sealed box of stage A. Which envelope a
+conversation uses is decided per message and is no longer narrated on screen: it named a
+property of the plumbing, not anything a reader could act on. Because a message key is spent on first use, a conversation's history is now local
 plaintext and the only copy, so a backup carries conversations and their pictures too.
 **Group chat** is done as well ([MESSAGING.md](docs/MESSAGING.md) stage C): a group is
 made from the Messages section, which lists groups and people together. Underneath, a

@@ -103,12 +103,6 @@ export const messages = {
   'messages.noKeyShort': 'Cette personne n’a pas encore publié de profil.',
   'messages.noKeyNote':
     'Cette personne n’a pas encore publié de profil : il n’y a donc aucune clé pour chiffrer. Vous pourrez lui écrire dès que son profil parviendra à cet appareil.',
-  'messages.encryptionNote':
-    'Chiffré de bout en bout, mais <b>sans confidentialité persistante</b> : les appareils de cette personne n’ont publié aucune clé par message, donc ces messages sont scellés avec une seule clé qui ouvre tout. Qui s’emparerait de cet appareil, ou du mot de passe de votre sauvegarde, pourrait lire tout l’historique.',
-  'messages.ratchetNote':
-    'À partir de maintenant, cette conversation utilise une clé qui change à chaque message : un appareil saisi plus tard ne peut pas lire ce qui a été dit avant. <b>Les messages antérieurs ne sont pas protégés ainsi</b> : ils ont été scellés avec une seule clé de longue durée.',
-  'messages.sessionResetNote':
-    'La session chiffrée avec cette personne a été rétablie le {date}. C’est à cela que ressemble une restauration ou une réinstallation de leur côté ; en soi, ce n’est pas le signe d’un problème.',
   'messages.forget': 'Retirer de cet appareil',
   'messages.forgetTitle': 'Retirer cette conversation ?',
   'messages.forgetText':
@@ -154,10 +148,6 @@ export const messages = {
     one: '{count} message lu par quelqu’un de ce groupe n’est pas encore arrivé sur cet appareil.',
     other: '{count} messages lus par quelqu’un de ce groupe ne sont pas encore arrivés sur cet appareil.',
   },
-  'groups.rulesNote':
-    'N’importe quel membre peut ajouter quelqu’un ; seul un admin peut retirer ou promouvoir. Personne ne peut retirer le rôle d’admin : chaque membre vérifie ces règles contre la composition qu’il détient, il n’y a donc aucun serveur pour passer outre.',
-  'groups.epochNote':
-    'Génération de composition {n}, modifiée le {date}. Qui fait partie d’un groupe n’est jamais un message public.',
   'groups.delivered': { one: '· lu par {count}', other: '· lu par {count}' },
   'groups.conversationEmpty': 'Rien n’a encore été dit ici. Écrivez le premier message.',
   'groups.declinedNote': 'Vous avez refusé ce groupe. Personne n’en a été informé et rien n’en est chargé.',

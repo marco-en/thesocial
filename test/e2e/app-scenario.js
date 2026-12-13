@@ -877,9 +877,10 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
     // ordinary conversation; the request path is Carol's, further down.
     //
     // Everyone here runs release 2, so everyone has published a prekey bundle
-    // and these are ratcheted frames, not sealed boxes. The two things that
-    // proves are in this step: the conversation shows no forward-secrecy
-    // warning, and what a third party ends up holding is a `chat` body.
+    // and these are ratcheted frames, not sealed boxes. What proves it is at
+    // the end of this step: what a third party ends up holding is a `chat`
+    // body. The screen says nothing about envelopes either way — the notices
+    // that used to are gone.
     await step('alice writes bob a private message, and only bob can read it', async () => {
       await bob.page.bringToFront();
       await bob.go('#/me');
@@ -893,10 +894,6 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       await alice2.click('.person .message');
       await alice2.page.waitFor(`location.hash === '#/messages/' + ${js(bobId)}`, { message: 'the conversation page' });
       await alice2.page.waitFor(`document.querySelector('.dm-composer textarea')`, { message: 'the message box' });
-
-      // Bob has published a bundle, so the next message is a ratcheted frame
-      // and there is no "not forward secret" warning to show.
-      assert.equal(await alice2.page.evaluate(`!!document.querySelector('.dm-notice')`), false, 'no forward-secrecy warning');
 
       await alice2.fill('.dm-composer textarea', 'Shall we meet at six?');
       await alice2.click('.dm-composer .send');
@@ -1014,6 +1011,11 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       });
       groupId = (await alice2.page.evaluate(`document.querySelector('.group-page')?.dataset.group`)) ?? null;
       assert.ok(groupId, 'the group has an id');
+      // The members card sits under the name, folded: it opens from its own
+      // heading and stays open for the rest of the scenario.
+      assert.equal(await alice2.page.evaluate(`document.querySelector('.group-members')?.dataset.open`), 'no', 'members folded away');
+      await alice2.click('.group-members .group-members-toggle');
+      await alice2.page.waitFor(`document.querySelector('.group-members')?.dataset.open === 'yes'`, { message: 'the members card opens' });
       // Three members, and Alice is its first admin (§6.2).
       await alice2.page.waitFor(`document.querySelectorAll('.group-members .group-member').length === 3`, { message: 'three members listed' });
       assert.ok(
