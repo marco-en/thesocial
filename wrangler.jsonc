@@ -1,0 +1,44 @@
+// Cloudflare Workers — static assets only, no server code.
+//
+// Wisp is a static site (vite.config.js builds dist/), so this Worker has no
+// `main`: Cloudflare serves the files from its edge and nothing of ours runs
+// there. That keeps DESIGN.md §1 — "no backend we operate" — intact. A CDN is
+// not a backend: it answers with bytes we published and holds no state.
+//
+//   npx wrangler deploy          publish dist/ (run `npm run build` first)
+//   npx wrangler versions upload stage a version without making it live
+//
+// Connected to Git instead (Workers Builds), set the build command to
+// `npm run build`; this file supplies everything else.
+//
+// `npm i -D wrangler` is optional — it only adds local deploys and editor
+// validation of this file. Deploying from the dashboard needs neither.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wisp",
+  "compatibility_date": "2026-12-13",
+
+  "assets": {
+    "directory": "./dist",
+
+    // Unknown paths 404 rather than serving index.html, which keeps the app at
+    // the one address hash routing gives it (`…/#/p/<author>/<id>`).
+    //
+    // Setting this to "single-page-application" is the one-way door described
+    // in DESIGN.md §4.4: it is the rewrite GitHub Pages cannot do, and the
+    // prerequisite for path routing and indexable seeds. It also moves the
+    // seed from the fragment into the query string, which puts the text of
+    // every shared wisp into Cloudflare's logs. Of the two forms only the
+    // fragment can be undone later, so this stays "none" until that decision
+    // is actually taken.
+    "not_found_handling": "none",
+
+    // `/foo` and `/foo/` both resolve, so a trailing slash never 404s.
+    "html_handling": "auto-trailing-slash"
+  },
+
+  // Deploy logs only; no analytics, no tail of user traffic.
+  "observability": {
+    "enabled": true
+  }
+}

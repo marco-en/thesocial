@@ -1,0 +1,44 @@
+# Response headers for Cloudflare (Workers static assets or Pages).
+#
+# Vite copies public/ to dist/ verbatim, so this lands at dist/_headers, which
+# Cloudflare reads as configuration and never serves as a file. Other hosts
+# ignore it: GitHub Pages sends no custom headers at all, which is why the
+# Content-Security-Policy below is a *duplicate* of the <meta> tag the build
+# injects (vite.config.js) rather than a replacement for it.
+#
+# Both are enforced where both are present, and the browser applies the
+# intersection — so the two must stay compatible. KEEP THEM IN STEP: loosening
+# one alone changes nothing, and tightening one alone can break the app on
+# Cloudflare only, which is the worst place to find out. The header adds
+# frame-ancestors, which a <meta> tag cannot express.
+
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' wss: ws://localhost:* ws://127.0.0.1:*; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  Cross-Origin-Opener-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+# Vite fingerprints every file in assets/ (index-7Sn1afan.js and the like), so
+# the name changes whenever the bytes do and a year-long cache is safe. This is
+# what makes the CDN worth having: the ~200 kB bundle is fetched once.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The entry document is the opposite case: one unchanging URL whose content
+# changes on every deploy. Revalidate always, or a stale index.html keeps
+# pointing at assets that no longer exist.
+/
+  Cache-Control: public, max-age=0, must-revalidate
+
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+# The tracker list (DESIGN.md §5.1) is read at start and every 6 hours, and a
+# tracker stays in use for 30 days after it leaves the list — so an edit here
+# has to reach clients promptly or the overlap window silently shrinks.
+# tracker-book.js already fetches with `cache: 'no-cache'`, but that governs
+# the browser's cache only; without this the edge could answer from its own
+# copy. Not immutable, despite the name being fixed: that is the point.
+/trackers.json
+  Cache-Control: public, max-age=0, must-revalidate
