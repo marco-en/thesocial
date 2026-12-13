@@ -2,7 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      interactive-widget=resizes-content: when a phone's on-screen keyboard
+      opens, shrink the page rather than leave it its full height behind the
+      keyboard. Without it, a message composer stuck to the bottom of the
+      viewport is under the keyboard exactly when it is being typed into.
+      Ignored where it is not understood, which keeps today's behaviour there.
+    -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
     <!-- The Content-Security-Policy is added by the build (vite.config.js). -->
     <meta name="referrer" content="no-referrer" />
     <meta name="color-scheme" content="light dark" />

@@ -26,7 +26,7 @@ import { ColorModeToggle } from './ColorModeToggle.jsx';
 import { LanguageMenu } from './LanguageMenu.jsx';
 import Badge from '@mui/material/Badge';
 import { useChats } from '../state/chats.jsx';
-import { NAV_ITEMS, activeSection } from './navigation.jsx';
+import { BOTTOM_NAV_HEIGHT, NAV_ITEMS, activeSection } from './navigation.jsx';
 
 const NAV_WIDTH = 176;
 const CONTENT_WIDTH = 640;
@@ -36,6 +36,14 @@ export function AppShell() {
   const me = useMe();
   const { pathname } = useLocation();
   const active = activeSection(pathname, me);
+  // One conversation, person or group: the only screen whose last element is
+  // pinned to the foot of the window (`ChatComposer`). A sticky element stops
+  // at the bottom of its own parent, so anything the shell puts *after* that
+  // parent — the source footer, the padding that keeps content off the bottom
+  // bar — is distance the composer slides up by at the end of the scroll.
+  // Here the page ends where the composer does, and the bar below it is the
+  // only thing between the composer and the edge of the screen.
+  const conversation = /^\/messages\/.+/.test(pathname);
 
   useEffect(() => {
     window.scrollTo(0, 0); // returns a Promise in recent browsers: keep it out of the effect's return value
@@ -51,13 +59,15 @@ export function AppShell() {
           justifyContent: 'center',
           gap: 3,
           p: { xs: 1.5, md: 2.5 },
-          pb: { xs: 10, md: 2.5 }, // room for the bottom navigation
+          // Room for the bottom navigation, which is fixed over the page —
+          // except in a conversation, where the composer stops on top of it.
+          pb: conversation ? { xs: `${BOTTOM_NAV_HEIGHT}px`, md: 0 } : { xs: 10, md: 2.5 },
         }}
       >
         <SideNav active={active} />
         <Box component="main" className="content" sx={{ minWidth: 0 }}>
           <Outlet />
-          <SourceLink />
+          {!conversation && <SourceLink />}
         </Box>
       </Box>
       <BottomNav active={active} />
@@ -198,7 +208,9 @@ function BottomNav({ active }) {
         borderColor: 'divider',
       }}
     >
-      <BottomNavigation showLabels value={active ?? false}>
+      {/* The height is MUI's own, named here because the composer pins itself
+          above this bar and must know how tall it is (navigation.jsx). */}
+      <BottomNavigation showLabels value={active ?? false} sx={{ height: BOTTOM_NAV_HEIGHT - 1 }}>
         {NAV_ITEMS.map((item) => (
           <BottomNavigationAction
             key={item.id}

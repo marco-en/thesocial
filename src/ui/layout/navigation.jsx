@@ -11,6 +11,18 @@ import MailOutlineIcon from '@mui/icons-material/MailOutlined';
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutlined';
 
+/**
+ * How tall the phone's bottom bar is, in pixels, its top border included
+ * (MUI's `BottomNavigation` is 56 high).
+ *
+ * Anything that pins itself to the bottom of a small screen has to clear it,
+ * because the bar is `position: fixed` at the foot of the viewport and painted
+ * above the content: a message composer stuck to `bottom: 0` would spend the
+ * whole conversation hidden behind it. The composer is the one such thing
+ * (`ChatComposer`), and this is the number it clears.
+ */
+export const BOTTOM_NAV_HEIGHT = 57;
+
 export const NAV_ITEMS = [
   { id: 'home', label: 'nav.home', icon: <HomeOutlinedIcon /> },
   { id: 'everyone', label: 'nav.everyone', icon: <PublicOutlinedIcon /> },

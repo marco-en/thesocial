@@ -987,7 +987,21 @@ terms — those *are* actionable — and not as a return of this one.
   topological sort of its vector clocks (§6.3), so the window is the tail of that sort and
   the reversal is a reading order laid over it, which keeps a late frame from re-sorting
   what somebody is in the middle of reading. The window is component state, keyed by the
-  conversation, so changing conversation starts at the newest page again.
+  conversation, so changing conversation starts at the newest page again, and writing a
+  message scrolls back to the top, because that is where the message just written is.
+- **The composer is pinned, on a phone too.** It is sticky at the foot of the window, and
+  a sticky box stops at the bottom edge of its own parent and underneath whatever is
+  painted over it — which is why this worked on a desktop and not on a phone. Two things
+  were in the way there: the navigation, a bar fixed over the page on small screens and
+  almost exactly as tall as the composer, so the composer spent the whole conversation
+  hidden behind it; and the shell's footer and bottom padding, which sit below the page
+  and let the composer slide up by their height at the end of a scroll. So the composer
+  now stops on top of the bar — `BOTTOM_NAV_HEIGHT` in
+  [src/ui/layout/navigation.jsx](../src/ui/layout/navigation.jsx), the one place that
+  number is written — and a conversation is the one screen the shell gives neither footer
+  nor bottom padding: the page ends where the composer does. The viewport meta also asks
+  for `interactive-widget=resizes-content`, so a phone keyboard shortens the page rather
+  than covering the box being typed into.
 - Group screens show members with their short ids, who may add and remove, when the epoch
   last changed, and any merged concurrent change (§6.2 here).
 

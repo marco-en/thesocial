@@ -36,6 +36,7 @@ import { usePersistentState } from '../state/usePersistentState.js';
 import { draftImages, useDraftImages } from '../state/draftImages.js';
 import { useI18n, useT } from '../i18n/index.jsx';
 import { chatMessage, imageMessage } from '../i18n/errors.js';
+import { BOTTOM_NAV_HEIGHT } from '../layout/navigation.jsx';
 import { prepareImage } from '../lib/images.js';
 import { splitLinks } from '../lib/format.js';
 import { EmptyState } from './common.jsx';
@@ -337,8 +338,17 @@ export function ChatComposer({ target, disabled = false }) {
       }}
       sx={{
         position: 'sticky',
-        bottom: 0,
+        // On a phone the navigation is a bar fixed to the foot of the
+        // viewport, painted above the page: a composer at `bottom: 0` is
+        // exactly as tall as that bar and spends the whole conversation
+        // hidden behind it. So it stops on top of the bar there, and at the
+        // foot of the window on a screen wide enough to have no bar.
+        bottom: { xs: `${BOTTOM_NAV_HEIGHT}px`, md: 0 },
+        // Above the messages, which slide underneath it as they scroll, and
+        // below the navigation and the top bar, which are MUI's `appBar`.
+        zIndex: 1,
         pt: 1,
+        pb: { xs: 1, md: 0 },
         bgcolor: 'background.default',
         ...(dragging ? { outline: 2, outlineColor: 'primary.main', outlineOffset: 2, borderRadius: 1 } : {}),
       }}
