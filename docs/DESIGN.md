@@ -278,6 +278,7 @@ Modelled on Secure Scuttlebutt.
 | `chat`    | `{ k: [ { t, h, w } … ], c }`: a ratcheted frame (docs/MESSAGING.md §5) |
 | `prekeys` | `{ ik, spk, spkSig, exp }`: a device's messaging keys (docs/MESSAGING.md §4.2) |
 | `device`  | `{ key, name, active, proof \| upTo }`: a device of this identity (§3.2) |
+| `block`   | `{ target, value: bool }` — refusing to carry or show someone (§7.3; designed, written nowhere yet) |
 
 State changes are new messages, never edits; the latest one wins.
 
@@ -885,7 +886,7 @@ Mitigations:
 ## 7. Replication (gossip)
 
 - One ordered, reliable data channel per peer; JSON frames.
-- `hello { v, author, all, have: {authorId: latestSeq}, more, session, trackers }`, the first frame on every connection. `have` covers the sender's replication set (seq 0 = wanted but not held), which tells the other side what to push. `all: true` asks for every log the other side holds, including ones not listed (open replication, v1). `v` is the protocol version; a mismatch closes the connection. `session` is a random id per page load (8–32 letters and digits), used only to resolve duplicate connections; older peers don't send it. `trackers` lists up to 8 tracker URLs that answered the sender in the last 7 days (§5.1); older peers neither send nor read it. `more` is explained below.
+- `hello { v, author, all, have: {authorId: latestSeq}, more, session, trackers }`, the first frame on every connection. `have` covers the sender's replication set (seq 0 = wanted but not held), which tells the other side what to push; it is **what the sender will serve** rather than an inventory of what it holds, which is what lets a per-author refusal (§7.3) be declared instead of faked. `all: true` asks for every log the other side holds, including ones not listed (open replication, v1). `v` is the protocol version; a mismatch closes the connection. `session` is a random id per page load (8–32 letters and digits), used only to resolve duplicate connections; older peers don't send it. `trackers` lists up to 8 tracker URLs that answered the sender in the last 7 days (§5.1); older peers neither send nor read it. `more` is explained below.
 - **A clock does not fit in a frame.** It carries one entry per log held or wanted, ~49 characters each, so it grows without bound while a data channel refuses any message over 256 KiB (Chrome's limit whatever the remote advertises; 64 KiB is the size every implementation accepts). An unchunked clock therefore made `channel.send` throw, which closed the connection — so a peer that knew of more than ~5 460 logs silently lost the ability to handshake with anyone, with nothing to show for it. The clock is now split into chunks of at most 48 KB: the first travels in the `hello` with `more: true`, the rest follow as `have { have, more }` frames, the last without `more`. The receiver holds its answer back until the clock is whole, since answering a partial clock would push logs the remaining chunks account for; a clock that stops arriving is answered with what came, after the hello timeout. Logs wanted but not held are sent first, because a peer too old to read `have` frames sees only the first chunk, and there a missing "I want this" costs data while a missing "I hold this" only costs duplicates. Unknown fields and unknown frame types were already ignored, so this needed no protocol bump. The same chunking applies to `want`, whose entries are independent requests and so need no `more`.
 - Each side sends what the other lacks for authors in the other's set, in ~64 KB batches with backpressure (`bufferedAmountLowThreshold`).
 - New messages are forwarded to all other connected peers; duplicates (already stored) are not forwarded, which ends flooding loops.
@@ -922,6 +923,141 @@ log known, on every connection, so a node holding 100 000 logs sends ~4.8 MB of 
 peer it meets. Delta clocks are what makes that proportional to what changed instead. Note also
 that the social-distance set does not by itself shrink the clock much: follow 23 people who each
 follow 100 and the set is already ~2 300 logs.
+
+### 7.3 Block, mute, and why there is no boycott
+
+*Designed, not built. The block list has been promised since milestone 4 (§13), and §7.1
+has always said blocked authors are "purged and refused"; this section is what that
+sentence means, plus the two questions it raises — whether a refusal is public, and whether
+refusals add up.*
+
+**What a network with no authority can and cannot have.** Blocking needs nobody's
+permission: it is a statement about what one device stores, serves and shows, and every
+device already decides that for itself. Banning needs an authority that can make an
+identity stop existing, and there is none — an identity is a keypair (§3), so a banned
+person makes another in a second, and no peer is obliged to honour anyone's list.
+Reporting sits between the two, and only half of it is impossible: the *accusation* is easy,
+being a signed message like any other, and it is the *adjudication* that has nowhere to
+happen. So what replaces a report here is not a complaint to someone but a declaration to
+everyone, and what replaces a ban is the sum of what the people who read it chose to do.
+
+**Two different acts, kept apart.** Muting is about attention; blocking is about
+participation. Collapsing them into one control would force everyone who wants quiet to
+make a public statement.
+
+| | Mute | Block |
+|---|---|---|
+| Where it lives | `meta.mutes`, this device only | a `block` message in your log, public |
+| Who learns it | nobody | anybody, the target included |
+| What it does here | hides their posts, replies and rewisps in every view | hides, **and purges and refuses their log** (§7.1) |
+| What it does elsewhere | nothing | counts for the people who follow you (below) |
+| Undoing it | at once, leaving no trace | a second message with `value: false`; the first stays in the log for good |
+
+**The message.**
+
+| Type | Body |
+|------|------|
+| `block` | `{ target, value: bool }` |
+
+`target` is a bare author id, not a ref (§4.3): a block is about a log, and a log is what
+rooms and gossip are already keyed by (§6, §7), so nothing has to be found. Validation is
+the usual exact field set — two keys, an author id, a boolean. **Latest wins per person**
+across all of an identity's logs, by time, like `follow`, `like` and `rewisp` (§3.2):
+`block` joins `byTime`. Blocking an identity blocks its device logs with it, since a device
+log is attributed to the root that links it (§3.2), and blocking a device key blocks its
+person. A log that blocks itself is **ignored rather than refused**, because refusing a
+validly signed message stalls the rest of that log for good (§4) and a self-block is
+harmless.
+
+**What a block does to replication.**
+
+- The author leaves the replication set (§7.1): held messages are purged, later ones
+  refused, their room is left (§6 rule 5), and their images drop out of the keeps (§7.2).
+- Their replies and rewisps are refused, a rewisp pointing at one of their posts is hidden,
+  and their posts are never fetched for someone else's rewisp — already specified in §4.3.
+- They contribute no hop 2. A blocked author's own follows never widen the set, since the
+  log they would be read from is not held; and a blocked author stays out of the set even
+  when somebody you follow follows them.
+- This is the one place where the store drops a validly signed message on purpose, so a
+  blocked log stalls here permanently. **Unblocking does not repair it**: the log goes back
+  into the wanted set at seq 0 and peers serve it again from seq 1, like any log this device
+  never had.
+
+**Blocks that add up: the replacement for reporting.** The useful part of a report is not
+that an authority sees it, it is that *many* of them arrive. A signed public block gives
+that for free, and a client can read it without anybody adjudicating anything.
+
+- Count only the blocks of **people you follow** (hop 1), never a global total. A global
+  count is brigadable by anyone willing to make keypairs (§12: free key-pair IDs make Sybil
+  attacks cheap), while a count over the graph you chose costs an attacker your trust first.
+- **Demote, never refuse.** A post whose author *n* of the people you follow have blocked is
+  collapsed behind a line, not dropped: refusing on a neighbour count would stall that
+  author's log on this device for good (§4) — a permanent consequence drawn from a number
+  that can change tomorrow.
+- The threshold belongs to the reader (People → Blocks: off / 1 / 2 / 5, default 2), and
+  the collapsed post says what it is — "4 people you follow blocked this", opening to the
+  names — never a verdict, and always openable.
+
+**Why there is no boycott.** An earlier idea for this section was a *boycott*: keep
+replicating someone, keep saying so, and quietly decline to pass their messages on —
+sabotage dressed as help. It is not built, and it is not a gap:
+
+- **There is no chokepoint to stand on.** New messages go to every connected peer,
+  multi-hop (§7), and §6 puts every peer replicating an author into their room, where a
+  reader is handed a random subset of the holders. A boycott deletes one edge from a graph
+  built to be redundant; suppressing a post would mean standing on every path between every
+  holder and every reader.
+- **It cannot coordinate, so it cannot be moderation.** Silent sabotage is
+  indistinguishable from an ordinary peer that is asleep, metered (§7.2), evicted (§6) or
+  past its room budget — which is what makes it undetectable, and equally what makes it
+  worthless: one boycott is noise, and aggregating boycotts takes an announcement, which is
+  a signed public message, which is the block above.
+- **It costs the wrong people.** The author still posts and their followers still get it
+  from their room. The ones who stop seeing it are downstream of the boycotter — their own
+  followers, who never chose it and have no way to find out.
+- **The version that works is the attack this design already defends against.** To make it
+  bite you join the author's room, let readers dial you *because* you look like a holder,
+  and serve nothing; with a target of 2 connections per room (§6) a few such peers starve a
+  room of real holders. §6 already lists exactly that as a failure mode — "Sybil peers flood
+  a room and serve nothing" — answered by the per-room cap and usefulness eviction. The
+  defences against hostile eclipse are therefore precisely what defeats boycott-as-a-feature.
+  The two cannot both be built.
+
+**What `have` means.** The boycott question forced a definition that had been left
+implicit. `hello.have` (§7) is **what the sender will serve**, not an inventory of what it
+holds: a blocked author is absent from it because the sender will not serve that log, and
+both halves of that sentence are true at once. Read the other way — as what is held — every
+per-author policy becomes a lie, and EBT's delta clocks (§7.1) would inherit it. Nothing in
+the frame changes; this is a reading, and it is the one the rest of the design assumes.
+
+**Costs, written down rather than discovered later.**
+
+- **A public block is itself a weapon.** It tells the target who blocked them, and it hands
+  anyone a list of people to aim at; block-lists-as-target-lists is a thing that happens on
+  networks that have them. That is why mute sits beside it and comes first in the menu, and
+  why the block dialog says plainly that a block is a public message which cannot be taken
+  back, only countermanded.
+- **Aggregation is majority rule in a small neighbourhood.** Twenty people who follow each
+  other can bury someone for the twenty-first. Weighing hop 1 only, demoting rather than
+  hiding, and showing the count with its names is as far as this design goes to keep that
+  visible; a reader who disagrees sets the threshold to off.
+- **Nothing stops propagation among people who want the content.** A block subtracts edges
+  from the device that makes it; it cannot subtract them from anyone else's. A network where
+  a post can be stopped is a network with a chokepoint, and this one is built not to have
+  one. That is a property rather than an omission, and §11 says so.
+
+**Rollout.** A new type costs two releases (§4): release 1 accepts, stores and replicates
+`block` and writes none, release 2 writes them and reads the counts. Until release 1 is
+everywhere, a `block` message makes an older client reject it and lose the rest of that log.
+Mute needs neither release, being local, and can ship at once.
+
+**Tests.** Node: the body accepted and refused; latest wins across a person's device logs;
+a blocked author purged, their later messages refused, their room left and their blobs
+dropped; their replies and rewisps hidden and a rewisp pointing at them hidden (§4.3);
+unblocking asking for the log again from seq 1; the hop-1 count ignoring a stranger's block
+and ignoring a self-block; a muted author hidden while still replicated. End to end, on the
+built app: muting and blocking from a post card, the warning the block dialog carries, a
+post collapsed behind its count, and the count opening to the names.
 
 ## 8. Cryptography
 
@@ -1041,6 +1177,10 @@ English is bundled; the other six are **lazy `import()` chunks** (~9 KB gzipped 
 | A link carrying forged content | A seed is verified like any message, and `messageId` must equal the id in the path, so a link can only carry what its author signed. There is no unsigned form (§4.4) |
 | A link used to push content at someone | A seed is shown only on the page the person opened: never stored, never forwarded, never counted, with the block list applied and the sensitive blur intact before anything renders (§4.4) |
 | The host, or a CDN, reading shared posts | In the fragment the seed never leaves the browser. In the query string — the only indexable form — it does, for every reader; that is why the two share commands are separate (§4.4) |
+| Someone whose posts you don't want to carry | A block purges and refuses their log, leaves their room and drops their images; a mute hides them without telling anyone (§7.3) |
+| Harassment, with no authority to appeal to | No ban exists and none can. Blocks are signed, public and countable, so the blocks of people you follow demote an author for you without anybody adjudicating (§7.3) |
+| Brigading the block count | Only the blocks of people you follow count, never a global total, and they demote behind a line rather than refuse (§7.3, §12) |
+| A peer that claims to replicate an author and serves nothing (eclipse, "boycott") | Per-room connection cap and usefulness eviction (§6), and `have` read as what a peer will serve (§7, §7.3), so a refusal is a declaration rather than a lie |
 
 **Known limits**
 - Deletes are best effort.
@@ -1079,6 +1219,10 @@ English is bundled; the other six are **lazy `import()` chunks** (~9 KB gzipped 
 - WebRTC gathers candidates on every local interface, so a peer can learn the real IP of someone behind a VPN. Relay-only mode is the fix.
 - A shared wisp never gets a preview card in a chat app: those scrapers run no JavaScript, and no server holds the post (§4.4).
 - Whether a wisp can be found by a search engine is the sharer's decision, not the author's (§4.4).
+- **A block is a public message**: the target learns who blocked them, and it cannot be taken back, only countermanded by a second message, with both staying in the log for good (§7.3).
+- **A block subtracts edges only from the device that makes it.** Nothing can stop a post spreading among people who want it; a network where one could is a network with a chokepoint (§7.3).
+- Mutes live in `meta` and are not in a backup (§3.1), so a restore loses them, while blocks come back with the log. Putting them in the manifest would cost a version of it.
+- Blocking stalls that author's log on this device for good, since it refuses validly signed messages (§4). Unblocking re-fetches the log from seq 1 rather than resuming it (§7.3).
 
 ## 12. Kademlia: decision
 
@@ -1114,8 +1258,10 @@ Milestones:
    conversations, message requests, encrypted attachments, history, the Messages section),
    and **forward secret** (MESSAGING.md stage B: device prekeys, X3DH, the Double Ratchet,
    both releases). **Group chat is done too** (MESSAGING.md stage C: epochs, sender chains,
-   causal order, and the group screens), ahead of milestone 12. The block list is still
-   open, and so is the other half of stage C — strands and conversation rooms, which is
+   causal order, and the group screens), ahead of milestone 12. The block list is now
+   **designed and not built** (§7.3: a local mute, a public `block` message, and counts over
+   the people you follow — which is also where the boycott idea was weighed and declined),
+   and so is the other half of stage C — strands and conversation rooms, which is
    what would take chat off the public log.
 5. Per-author rooms with connection and room budgets (done, ahead of 4); social-distance replication.
 6. Hardening: authenticated handshake, rate limits, EBT. Relay settings (own TURN, relay-only) done (§5).
@@ -1143,3 +1289,9 @@ Milestones:
 - **Replies in the home feed** (§4.3): the plan keeps out replies to people you don't follow (half a conversation). Mastodon shows them all, Twitter hides them; worth revisiting once there is enough traffic to judge.
 - **Thread rooms** (§4.3): whether they ship with social-distance replication or earlier, and whether they follow the author-rooms switch or get one of their own.
 - **Whether wisps should be findable** (§4.4): hash routing keeps the seed out of the host's logs and keeps every wisp out of search; path routing with the seed in the query string is the only arrangement a search engine can index, and costs the move off GitHub Pages to a host that rewrites. The two are not a middle ground — they are a decision about what kind of network this is, sharpened by the author never having agreed to either. Whether the author's own publish-to-web export ships alongside is a separate question.
+- **Whether a refusal is public at all** (§7.3): mute alone keeps every refusal private, and
+  therefore uncountable — which leaves nothing to replace reporting with, since the whole
+  substitute is that many declarations arrive and a client can read them. A public `block`
+  buys the count and costs the target a list of who blocked them, permanently. Shipping both,
+  with Mute first in the menu and the count weighed over hop 1 only, is the position taken
+  here rather than a settled answer; so is the default threshold of 2.
