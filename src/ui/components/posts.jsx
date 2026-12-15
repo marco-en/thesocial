@@ -29,8 +29,10 @@ import { useViews } from '../state/views.jsx';
 import { usePublish } from '../state/actions.js';
 import { useNow } from '../state/useEmitter.js';
 import { useName } from '../state/seeds.js';
+import { useDemotion } from '../state/blocks.jsx';
 import { useI18n, useT } from '../i18n/index.jsx';
 import { splitLinks } from '../lib/format.js';
+import { DemotedPost, PostMenu } from './blocks.jsx';
 import { ShareButton } from './Share.jsx';
 import { EmptyState } from './common.jsx';
 import { UserAvatar } from './UserAvatar.jsx';
@@ -50,6 +52,21 @@ export function PostCard({ entry, rewispedBy = [], highlight = false, seeded = f
   const name = useName(author); // from a seeded profile too, when a link carried one
   const reply = replyOf(entry.msg);
   const quote = quoteOf(entry.msg);
+  // People you follow blocked this author (DESIGN.md §7.3): collapsed behind a
+  // line, never refused, and opened for this card alone.
+  const { blockers, collapsed } = useDemotion(author);
+  const [shown, setShown] = useState(false);
+
+  if (collapsed && !shown) {
+    return (
+      <Card component="article" className="card post demoted" data-id={entry.id}>
+        <CardContent>
+          <RewispLine persons={rewispedBy} />
+          <DemotedPost blockers={blockers} onShow={() => setShown(true)} />
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card
@@ -171,6 +188,7 @@ function PostActions({ entry, author }) {
         <span className="like-count">{fmt.number(likers.size)}</span>
       </Button>
       <ShareButton entry={entry} />
+      <PostMenu author={author} />
       <FollowIfNot author={author} size="small" />
       {replying && <ComposerDialog replyTo={entry} onClose={() => setReplying(false)} />}
       {quoting && <ComposerDialog quote={entry} onClose={() => setQuoting(false)} />}

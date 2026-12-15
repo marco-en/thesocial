@@ -23,6 +23,10 @@ export class MemoryBackend {
     this.#messages.set(entry.id, structuredClone(entry));
   }
 
+  async deleteAuthor(author) {
+    for (const [id, entry] of this.#messages) if (entry.msg.author === author) this.#messages.delete(id);
+  }
+
   async getMeta(key) {
     return this.#meta.get(key);
   }

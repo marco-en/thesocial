@@ -36,6 +36,8 @@ import { GroupAvatar, NewGroupDialog } from '../components/groups.jsx';
 export function MessagesPage() {
   const t = useT();
   const { groups } = useServices();
+  // Blocked people's conversations are already out of this snapshot, counts
+  // included (src/ui/state/chats.jsx, DESIGN.md §7.3).
   const { open, requests, scanning } = useChats();
   const [making, setMaking] = useState(false);
 

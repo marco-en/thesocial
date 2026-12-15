@@ -20,17 +20,18 @@
 
 import { MAX_SEQ } from './feed.js';
 
-const cache = new WeakMap(); // store -> { size, links }
+const cache = new WeakMap(); // store -> { version, links }
 
 /**
- * The device links in `store`. Memoized per store content: a store only grows,
- * so its size identifies what it holds.
+ * The device links in `store`. Memoized per store content, which `version`
+ * identifies: a purged log (DESIGN.md §7.3) makes a store shrink, so its size
+ * no longer says what it holds.
  */
 export function linkDevices(store) {
   const cached = cache.get(store);
-  if (cached && cached.size === store.size) return cached.links;
+  if (cached && cached.version === store.version) return cached.links;
   const links = computeLinks(store);
-  cache.set(store, { size: store.size, links });
+  cache.set(store, { version: store.version, links });
   return links;
 }
 

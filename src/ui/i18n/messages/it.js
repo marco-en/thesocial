@@ -266,6 +266,52 @@ export const messages = {
   'share.copySeededHint': 'Si apre anche se nessuno è in linea, e mostra il testo a chiunque gestisca il link',
   'share.copied': 'Link copiato.',
 
+  // ----------------------------------------------------------------- blocks
+  'blocks.more': 'Altro',
+  'blocks.mute': 'Silenzia',
+  'blocks.muteHint': 'Toglili dai tuoi flussi. Privato a questo dispositivo.',
+  'blocks.unmute': 'Non silenziare più',
+  'blocks.muted': 'Silenziato. Lo sa solo questo dispositivo.',
+  'blocks.unmuted': 'Non più silenziato.',
+  'blocks.block': 'Blocca',
+  'blocks.blockHint': 'Smetti di trasmetterli, e dillo pubblicamente.',
+  'blocks.unblock': 'Sblocca',
+  'blocks.unblocked': 'Sbloccato. I suoi post torneranno ad arrivare.',
+  'blocks.blockedToast': 'Bloccato. I suoi post sono stati cancellati da questo dispositivo.',
+  'blocks.blockTitle': 'Bloccare {name}?',
+  'blocks.blockPublic':
+    'Un blocco è un <b>messaggio pubblico nel tuo registro</b>. Quella persona potrà vedere che l’hai bloccata, e chiunque altro pure. Non si può ritirare — solo smentire con un messaggio successivo, e restano entrambi nel registro per sempre.',
+  'blocks.blockEffect':
+    'I suoi post vengono cancellati da questo dispositivo e i prossimi rifiutati, così smetti di passarli a chiunque. Sbloccare li richiede di nuovo dall’inizio.',
+  'blocks.blockAlternative': 'Per nascondere qualcuno senza dirlo a nessuno, silenzialo invece.',
+  'blocks.state.blocked': 'Bloccato',
+  'blocks.state.muted': 'Silenziato',
+  'blocks.pageBlocked': 'Hai bloccato questa persona. I suoi post sono stati cancellati da questo dispositivo e i nuovi sono rifiutati.',
+  'blocks.pageMuted': 'Hai silenziato questa persona. I suoi post sono ancora qui; restano fuori dai tuoi flussi.',
+
+  'blocks.demoted': {
+    one: '{count} persona che segui ha bloccato questo autore',
+    other: '{count} persone che segui hanno bloccato questo autore',
+  },
+  'blocks.demotedWho': 'Chi',
+  'blocks.demotedNote': 'Nessuno ha deciso per te: è un conteggio, non un verdetto.',
+
+  'blocks.title': 'Blocchi e silenziamenti',
+  'blocks.intro':
+    'Non c’è nessuno a cui segnalare qualcuno, e nessun account da bandire. Quello che hai è questo: nascondere qualcuno dai tuoi flussi, oppure rifiutarti di trasmetterlo e dirlo, così chi ti segue può contarlo.',
+  'blocks.blockedHeading': { one: 'Bloccato ({count})', other: 'Bloccati ({count})' },
+  'blocks.mutedHeading': { one: 'Silenziato ({count})', other: 'Silenziati ({count})' },
+  'blocks.noneBlocked': 'Non hai bloccato nessuno.',
+  'blocks.noneMuted': 'Non hai silenziato nessuno.',
+  'blocks.thresholdTitle': 'Comprimi i post il cui autore è bloccato da persone che segui',
+  'blocks.thresholdDesc':
+    'Contano solo i blocchi delle persone che segui, mai un totale — chiunque può creare chiavi e bloccare chi vuole. Un post compresso è sempre a un tocco di distanza.',
+  'blocks.thresholdOff': 'Non comprimere mai',
+  'blocks.thresholdAt': {
+    one: 'Quando {count} persona che segui l’ha bloccato',
+    other: 'Quando {count} persone che segui l’hanno bloccato',
+  },
+
   'images.image': 'Immagine',
   'images.imageOf': 'Immagine {n} di {count}',
   'images.open': 'Apri {label}',

@@ -195,6 +195,12 @@ const BODY_VALIDATORS = {
   // ever shown on a post the client already holds, a rewisp has to be able to
   // fetch its target, so it carries a ref and not a bare message id.
   rewisp: (b) => hasExactKeys(b, ['target', 'value']) && isRef(b.target) && typeof b.value === 'boolean',
+  // Refusing to carry or show someone (DESIGN.md §7.3). A bare author id, not
+  // a ref: a block is about a log, and a log is what rooms and gossip are
+  // already keyed by, so there is nothing to find. A log that blocks itself is
+  // ignored where blocks are read, not refused here — refusing a validly
+  // signed message would stall the rest of that log for good (§4).
+  block: (b) => hasExactKeys(b, ['target', 'value']) && isAuthorId(b.target) && typeof b.value === 'boolean',
   dm: isSealedBox,
   // Stage B, accepted before anything writes it (docs/MESSAGING.md §18).
   chat: isChatBody,

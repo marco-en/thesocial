@@ -97,6 +97,20 @@ export class IdbBackend {
     return committed(tx);
   }
 
+  /**
+   * Forget a whole log: every message of it (DESIGN.md §7.3, blocking). The
+   * only place a validly signed message is deleted on purpose, which is why it
+   * is one transaction: a half-purged log would be a gap the store would try
+   * to fill from peers.
+   */
+  async deleteAuthor(author) {
+    const tx = this.#db.transaction('messages', 'readwrite', { durability: 'strict' });
+    const store = tx.objectStore('messages');
+    const ids = await done(store.index('author').getAllKeys(author));
+    for (const id of ids) store.delete(id);
+    return committed(tx);
+  }
+
   async getMeta(key) {
     return done(this.#db.transaction('meta', 'readonly').objectStore('meta').get(key));
   }

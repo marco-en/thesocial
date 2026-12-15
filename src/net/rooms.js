@@ -50,6 +50,7 @@ export class Rooms extends Emitter {
   #grace;
   #linger;
   #enabled;
+  #isBlocked;
   #viewing = null; // author whose profile is open
   #shown = new Set(); // logs of referenced posts a page is waiting for
   #conversing = new Set(); // people we have a conversation with: wanted, never a room
@@ -72,6 +73,7 @@ export class Rooms extends Emitter {
    * @param {number}  [options.grace]       ms before leaving a room that is no longer wanted
    * @param {number}  [options.linger]      ms an on-demand room stays after leaving the profile
    * @param {boolean} [options.enabled]     false: join no rooms (privacy setting)
+   * @param {Function} [options.isBlocked]  (author) => true: no room, never wanted (§7.3)
    */
   constructor({
     network,
@@ -83,6 +85,7 @@ export class Rooms extends Emitter {
     grace = DEFAULT_GRACE_MS,
     linger = DEFAULT_LINGER_MS,
     enabled = true,
+    isBlocked = () => false,
   }) {
     super();
     this.#network = network;
@@ -94,6 +97,7 @@ export class Rooms extends Emitter {
     this.#grace = grace;
     this.#linger = linger;
     this.#enabled = enabled;
+    this.#isBlocked = isBlocked;
   }
 
   start() {
@@ -176,27 +180,35 @@ export class Rooms extends Emitter {
     const now = Date.now();
     for (const [author, expires] of this.#recent) if (expires <= now) this.#recent.delete(author);
 
-    const follows = followsOf(this.#store, this.#me);
     const links = linkDevices(this.#store);
+    // A blocked person gets no room and is never wanted: the whole point is to
+    // stop carrying them (§7.3). Their own messages are refused by the store,
+    // but a follow of ours from before the block would otherwise keep asking
+    // peers for a log we would then throw away.
+    const blocked = (author) => this.#isBlocked(links.rootOf(author)) === true;
+    const follows = followsOf(this.#store, this.#me);
+    for (const author of [...follows.keys()]) if (blocked(author)) follows.delete(author);
     const lastTs = (log) => {
       const latest = this.#store.latest(log);
       return latest ? this.#store.get(latest.id)?.msg.ts ?? 0 : 0;
     };
     const activity = (author) => Math.max(follows.get(author) ?? 0, ...links.logsOf(author).map(lastTs));
-    const referenced = this.#referenced(follows, links);
+    const referenced = this.#referenced(follows, links).filter((author) => !blocked(author));
     const people = new Set([this.#me, ...follows.keys()]);
     if (this.#viewing) people.add(this.#viewing);
     for (const author of this.#recent.keys()) people.add(author);
     // Wanted, so their DMs reach us; not added to `desired`, so no room.
     for (const author of this.#conversing) people.add(author);
+    for (const author of [...people]) if (author !== this.#me && blocked(author)) people.delete(author);
     const wanted = new Set([...people].flatMap((person) => links.logsOf(person)));
     // Referenced logs are asked for by id: a ref names the log, which may be a
     // device log whose person we don't know yet.
-    for (const author of [...this.#shown, ...referenced]) wanted.add(author);
+    for (const author of [...this.#shown, ...referenced]) if (!blocked(author)) wanted.add(author);
 
     const desired = new Map();
     if (this.#enabled) {
-      const add = (author, reason) => desired.size < this.#budget && !desired.has(author) && desired.set(author, reason);
+      const add = (author, reason) =>
+        desired.size < this.#budget && !desired.has(author) && !(author !== this.#me && blocked(author)) && desired.set(author, reason);
       add(this.#me, 'own');
       if (this.#viewing) add(this.#viewing, 'viewing');
       for (const author of [...follows.keys()].sort((a, b) => activity(b) - activity(a))) add(author, 'follow');
@@ -244,13 +256,13 @@ export class Rooms extends Emitter {
 
   /**
    * The scan behind #referenced: every reference in our logs and those of the
-   * people we follow, newest first. Memoized while the store hasn't grown (it
-   * only ever grows), so a batch of incoming messages costs one pass. A follow
+   * people we follow, newest first. Memoized while the store's content has not
+   * changed, so a batch of incoming messages costs one pass. A follow
    * or a device link is itself a message, so a changed set of logs invalidates
    * it too.
    */
   #scan(follows, links) {
-    if (this.#refs?.size === this.#store.size) return this.#refs.authors;
+    if (this.#refs?.version === this.#store.version) return this.#refs.authors;
     const newest = new Map(); // log -> ts of the newest message of ours pointing at it
     for (const person of [this.#me, ...follows.keys()]) {
       for (const log of links.logsOf(person)) {
@@ -263,7 +275,7 @@ export class Rooms extends Emitter {
       }
     }
     const authors = [...newest].sort((a, b) => b[1] - a[1]).map(([author]) => author);
-    this.#refs = { size: this.#store.size, authors };
+    this.#refs = { version: this.#store.version, authors };
     return authors;
   }
 

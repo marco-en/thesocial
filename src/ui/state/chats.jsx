@@ -9,11 +9,38 @@ import { useEmitterVersion } from './useEmitter.js';
 const ChatsContext = createContext(null);
 
 export function ChatsProvider({ children }) {
-  const { chats } = useServices();
+  const { chats, blocks } = useServices();
   const version = useEmitterVersion(chats, ['change']);
+  const blocked = useEmitterVersion(blocks, ['change']);
   // `version` stands for the service's content, which changes in place.
-  const snapshot = useMemo(() => chats.snapshot(), [chats, version]);
+  const snapshot = useMemo(() => withoutBlocked(chats.snapshot(), blocks), [chats, blocks, version, blocked]);
   return <ChatsContext.Provider value={snapshot}>{children}</ChatsContext.Provider>;
+}
+
+/**
+ * A blocked person's conversation leaves every list and every count
+ * (DESIGN.md §7.3): nothing new of theirs is carried, so a thread that can
+ * only be one-sided from here on has no business among the live ones, and an
+ * unread badge for it could never be cleared. Muting is about feeds and leaves
+ * conversations alone. A group is keyed by its own id, never a person's, so it
+ * is untouched either way.
+ *
+ * The history itself is not deleted — it is this device's own plaintext and
+ * the only copy there is (§3.1) — so unblocking brings the conversation back.
+ */
+function withoutBlocked(snapshot, blocks) {
+  if (!blocks) return snapshot;
+  const carried = (c) => Boolean(c.group) || !blocks.isBlocked(c.key);
+  const conversations = snapshot.conversations.filter(carried);
+  if (conversations.length === snapshot.conversations.length) return snapshot;
+  const open = conversations.filter((c) => c.state === 'open');
+  return {
+    ...snapshot,
+    conversations,
+    open,
+    requests: conversations.filter((c) => c.state === 'request'),
+    unreadTotal: open.reduce((n, c) => n + (c.unread ?? 0), 0),
+  };
 }
 
 /** @returns {{ scanning, conversations, open, requests, unreadTotal }} */

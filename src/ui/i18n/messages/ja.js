@@ -249,6 +249,46 @@ export const messages = {
   'share.copySeededHint': '誰もオンラインでなくても開けますが、リンクを扱う相手に本文が見えます',
   'share.copied': 'リンクをコピーしました。',
 
+  // ----------------------------------------------------------------- blocks
+  'blocks.more': 'その他',
+  'blocks.mute': 'ミュート',
+  'blocks.muteHint': 'フィードから外します。この端末だけの設定で、誰にも伝わりません。',
+  'blocks.unmute': 'ミュート解除',
+  'blocks.muted': 'ミュートしました。知っているのはこの端末だけです。',
+  'blocks.unmuted': 'ミュートを解除しました。',
+  'blocks.block': 'ブロック',
+  'blocks.blockHint': '中継をやめ、そのことを公開します。',
+  'blocks.unblock': 'ブロック解除',
+  'blocks.unblocked': 'ブロックを解除しました。投稿がまた届くようになります。',
+  'blocks.blockedToast': 'ブロックしました。投稿はこの端末から削除されました。',
+  'blocks.blockTitle': '{name} をブロックしますか？',
+  'blocks.blockPublic':
+    'ブロックは<b>あなたのログに残る公開メッセージ</b>です。相手にもほかの誰にも、あなたがブロックしたことが見えます。取り消すことはできず、あとのメッセージで打ち消せるだけで、どちらもログに永久に残ります。',
+  'blocks.blockEffect':
+    '投稿はこの端末から削除され、以後届くものは拒否されるので、誰にも中継しなくなります。ブロックを解除すると最初から取り直します。',
+  'blocks.blockAlternative': '誰にも知らせずに隠したいときは、ミュートを使ってください。',
+  'blocks.state.blocked': 'ブロック中',
+  'blocks.state.muted': 'ミュート中',
+  'blocks.pageBlocked': 'この人をブロックしています。投稿はこの端末から削除され、新しいものは拒否されます。',
+  'blocks.pageMuted': 'この人をミュートしています。投稿はこの端末にありますが、フィードには出しません。',
+
+  'blocks.demoted': { other: 'フォロー中の {count} 人がこの書き手をブロックしています' },
+  'blocks.demotedWho': '誰が',
+  'blocks.demotedNote': '誰かが代わりに決めたのではありません。これは件数であって判定ではありません。',
+
+  'blocks.title': 'ブロックとミュート',
+  'blocks.intro':
+    '通報する相手もいなければ、停止できるアカウントもありません。できるのはこれだけです。自分のフィードから隠すか、中継を断ってそのことを表明し、フォロワーがそれを数えられるようにするか。',
+  'blocks.blockedHeading': { other: 'ブロック中（{count}）' },
+  'blocks.mutedHeading': { other: 'ミュート中（{count}）' },
+  'blocks.noneBlocked': '誰もブロックしていません。',
+  'blocks.noneMuted': '誰もミュートしていません。',
+  'blocks.thresholdTitle': 'フォロー中の人がブロックした書き手の投稿をたたむ',
+  'blocks.thresholdDesc':
+    '数えるのはフォロー中の人のブロックだけで、合計は決して数えません。鍵は誰でも作れ、誰でも好きにブロックできるからです。たたまれた投稿はいつでもひと押しで開けます。',
+  'blocks.thresholdOff': 'たたまない',
+  'blocks.thresholdAt': { other: 'フォロー中の {count} 人がブロックしたとき' },
+
   'images.image': '画像',
   'images.imageOf': '{count} 枚中 {n} 枚目の画像',
   'images.open': '{label}を開く',

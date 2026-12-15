@@ -276,6 +276,55 @@ export const messages = {
   'share.copySeededHint': 'Opens even when nobody is online, and shows the text to whoever handles the link',
   'share.copied': 'Link copied.',
 
+  // ----------------------------------------------------------------- blocks
+  // Muting and blocking (DESIGN.md §7.3). The wording keeps the two apart:
+  // muting is private and reversible, blocking is a public message that can
+  // only be countermanded, never withdrawn. Nothing here promises a ban.
+  'blocks.more': 'More',
+  'blocks.mute': 'Mute',
+  'blocks.muteHint': 'Hide them from your feeds. Private to this device.',
+  'blocks.unmute': 'Unmute',
+  'blocks.muted': 'Muted. Only this device knows.',
+  'blocks.unmuted': 'Unmuted.',
+  'blocks.block': 'Block',
+  'blocks.blockHint': 'Stop carrying them, and say so publicly.',
+  'blocks.unblock': 'Unblock',
+  'blocks.unblocked': 'Unblocked. Their posts will arrive again.',
+  'blocks.blockedToast': 'Blocked. Their posts have been deleted from this device.',
+  'blocks.blockTitle': 'Block {name}?',
+  'blocks.blockPublic':
+    'A block is a <b>public message in your log</b>. They will be able to see that you blocked them, and so will anyone else. It cannot be withdrawn — only countermanded by a later message, and both stay in your log for good.',
+  'blocks.blockEffect':
+    'Their posts are deleted from this device and new ones are refused, so you stop passing them on to anyone. Unblocking fetches their posts again from the start.',
+  'blocks.blockAlternative': 'To hide someone without telling anybody, mute them instead.',
+  'blocks.state.blocked': 'Blocked',
+  'blocks.state.muted': 'Muted',
+  'blocks.pageBlocked': 'You blocked this person. Their posts were deleted from this device, and new ones are refused.',
+  'blocks.pageMuted': 'You muted this person. Their posts are still here; they are kept out of your feeds.',
+
+  'blocks.demoted': {
+    one: '{count} person you follow blocked this author',
+    other: '{count} people you follow blocked this author',
+  },
+  'blocks.demotedWho': 'Who',
+  'blocks.demotedNote': 'Nobody decided this for you: it is a count, not a verdict.',
+
+  'blocks.title': 'Blocks and mutes',
+  'blocks.intro':
+    'There is nobody to report someone to, and no account to ban. What you have is this: hide someone from your own feeds, or refuse to carry them and say so, which lets the people who follow you count it.',
+  'blocks.blockedHeading': { one: 'Blocked ({count})', other: 'Blocked ({count})' },
+  'blocks.mutedHeading': { one: 'Muted ({count})', other: 'Muted ({count})' },
+  'blocks.noneBlocked': 'You have blocked nobody.',
+  'blocks.noneMuted': 'You have muted nobody.',
+  'blocks.thresholdTitle': 'Collapse posts that people you follow have blocked',
+  'blocks.thresholdDesc':
+    'Only the blocks of people you follow are counted, never a total — anyone can make keys and block whoever they like. A collapsed post is always one press away.',
+  'blocks.thresholdOff': 'Never collapse',
+  'blocks.thresholdAt': {
+    one: 'When {count} person you follow has blocked them',
+    other: 'When {count} people you follow have blocked them',
+  },
+
   // ----------------------------------------------------------------- images
   'images.image': 'Image',
   'images.imageOf': 'Image {n} of {count}',

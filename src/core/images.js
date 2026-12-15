@@ -44,6 +44,24 @@ export class ImageIndex {
     }
   }
 
+  /**
+   * Forget a purged log's references (DESIGN.md §7.3). A hash no other log
+   * references leaves the index entirely, which is what stops it being fetched
+   * at all: nothing asks for a blob no stored post declares a size for.
+   * Returns the hashes that went.
+   */
+  drop(author) {
+    const gone = [];
+    for (const [hash, ref] of this.#refs) {
+      if (!ref.authors.delete(author)) continue;
+      if (ref.authors.size === 0) {
+        this.#refs.delete(hash);
+        gone.push(hash);
+      }
+    }
+    return gone;
+  }
+
   /** What the posts say about `hash`, or undefined if no post references it. */
   get(hash) {
     return this.#refs.get(hash);

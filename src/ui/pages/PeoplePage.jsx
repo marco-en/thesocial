@@ -1,4 +1,5 @@
-// #/people: follow by id, and everyone this device knows of.
+// #/people: follow by id, everyone this device knows of, and the blocks and
+// mutes it keeps (DESIGN.md §7.3).
 
 import { Fragment, useMemo, useState } from 'react';
 import Box from '@mui/material/Box';
@@ -20,12 +21,14 @@ import { useI18n, useT } from '../i18n/index.jsx';
 import { EmptyState } from '../components/common.jsx';
 import { UserAvatar } from '../components/UserAvatar.jsx';
 import { AuthorLink, FollowButton, ShortId } from '../components/people.jsx';
+import { BlocksCard } from '../components/BlocksCard.jsx';
 
 export function PeoplePage() {
   return (
     <Stack spacing={1.5}>
       <FollowByIdForm />
       <PeopleList />
+      <BlocksCard />
     </Stack>
   );
 }

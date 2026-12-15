@@ -76,6 +76,7 @@ export class Media extends Emitter {
     );
     this.#unsubscribe.push(
       this.#store.on('message', (entry) => this.#onMessage(entry)),
+      this.#store.on('purged', (author) => this.#onPurged(author)),
       this.#exchange.on('change', (hash) => this.emit('change', hash)),
       this.#blobs.on('blob', (hash) => this.emit('change', hash)),
     );
@@ -177,6 +178,22 @@ export class Media extends Emitter {
     if (this.#keepers?.has(author) && (type === 'rewisp' || quoteOf(entry.msg))) this.#invalidate();
     if (type === 'post' && this.#targetIds?.has(entry.id)) this.#invalidate();
     if (imagesOf(entry.msg).length && this.keeps(entry.msg.body.images[0].hash)) this.#schedulePrefetch();
+  }
+
+  /**
+   * A whole log was dropped: blocking (DESIGN.md §7.3). Its image references
+   * go with it, so those blobs stop being kept and stop being fetchable, and
+   * the bytes already here are deleted rather than left to age out of the
+   * cache — somebody blocking a person does not mean to keep their pictures.
+   */
+  #onPurged(author) {
+    const gone = this.#index.drop(author);
+    this.#invalidate();
+    if (gone.length) {
+      this.#exchange.forget?.(gone);
+      this.#blobs.forget(gone).catch(() => {});
+      for (const hash of gone) this.emit('change', hash);
+    }
   }
 
   /** Forget what we keep; it is rebuilt on the next question and before prefetching. */

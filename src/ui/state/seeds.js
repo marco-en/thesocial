@@ -17,11 +17,20 @@ import { useViews } from './views.jsx';
 /** The page's side store of link-carried messages. */
 export const useSeeds = () => useServices().seeds ?? null;
 
-/** The entry for a message id: the one this device holds, else one a link carried. */
+/**
+ * The entry for a message id: the one this device holds, else one a link
+ * carried. A blocked or muted author's wisp is not shown even when a link
+ * carries it (§4.4, §7.3): the whole point of a seed is that it needs no
+ * peers, which would otherwise make it the one way to push a post at somebody
+ * who has refused to carry them.
+ */
 export function useEntry(id) {
   const views = useViews();
   const seeds = useSeeds();
-  return views.entryOf(id) ?? (id ? seeds?.peek(id) ?? null : null);
+  const held = views.entryOf(id);
+  if (held) return held;
+  const seeded = id ? seeds?.peek(id) ?? null : null;
+  return seeded && views.isHidden(seeded.msg.author) ? null : seeded;
 }
 
 /**
@@ -32,6 +41,7 @@ export function useName(author) {
   const views = useViews();
   const seeds = useSeeds();
   if (!author) return null; // the card is a placeholder: there is nobody to name yet
+  if (views.isHidden(author)) return views.nameOf(author); // never a name a link brought in
   return views.nameOf(author) ?? seeds?.profileOf(author)?.msg.body.name ?? null;
 }
 

@@ -265,6 +265,52 @@ export const messages = {
   'share.copySeededHint': 'Se abre aunque no haya nadie en línea, y muestra el texto a quien gestione el enlace',
   'share.copied': 'Enlace copiado.',
 
+  // ----------------------------------------------------------------- blocks
+  'blocks.more': 'Más',
+  'blocks.mute': 'Silenciar',
+  'blocks.muteHint': 'Quitarlos de tus flujos. Privado a este dispositivo.',
+  'blocks.unmute': 'Dejar de silenciar',
+  'blocks.muted': 'Silenciado. Solo lo sabe este dispositivo.',
+  'blocks.unmuted': 'Ya no está silenciado.',
+  'blocks.block': 'Bloquear',
+  'blocks.blockHint': 'Dejar de transmitirlos, y decirlo públicamente.',
+  'blocks.unblock': 'Desbloquear',
+  'blocks.unblocked': 'Desbloqueado. Sus publicaciones volverán a llegar.',
+  'blocks.blockedToast': 'Bloqueado. Sus publicaciones se han borrado de este dispositivo.',
+  'blocks.blockTitle': '¿Bloquear a {name}?',
+  'blocks.blockPublic':
+    'Un bloqueo es un <b>mensaje público en tu registro</b>. Esa persona podrá ver que la bloqueaste, y cualquier otra también. No se puede retirar: solo desmentir con un mensaje posterior, y ambos quedan en tu registro para siempre.',
+  'blocks.blockEffect':
+    'Sus publicaciones se borran de este dispositivo y las siguientes se rechazan, así que dejas de pasarlas a nadie. Desbloquear las vuelve a pedir desde el principio.',
+  'blocks.blockAlternative': 'Para ocultar a alguien sin decírselo a nadie, siléncialo en su lugar.',
+  'blocks.state.blocked': 'Bloqueado',
+  'blocks.state.muted': 'Silenciado',
+  'blocks.pageBlocked': 'Bloqueaste a esta persona. Sus publicaciones se borraron de este dispositivo y las nuevas se rechazan.',
+  'blocks.pageMuted': 'Silenciaste a esta persona. Sus publicaciones siguen aquí; quedan fuera de tus flujos.',
+
+  'blocks.demoted': {
+    one: '{count} persona que sigues bloqueó a este autor',
+    other: '{count} personas que sigues bloquearon a este autor',
+  },
+  'blocks.demotedWho': 'Quién',
+  'blocks.demotedNote': 'Nadie lo decidió por ti: es un recuento, no un veredicto.',
+
+  'blocks.title': 'Bloqueos y silencios',
+  'blocks.intro':
+    'No hay nadie a quien denunciar a alguien, ni cuenta que expulsar. Lo que tienes es esto: ocultar a alguien de tus propios flujos, o negarte a transmitirlo y decirlo, lo que permite a quienes te siguen contarlo.',
+  'blocks.blockedHeading': { one: 'Bloqueado ({count})', other: 'Bloqueados ({count})' },
+  'blocks.mutedHeading': { one: 'Silenciado ({count})', other: 'Silenciados ({count})' },
+  'blocks.noneBlocked': 'No has bloqueado a nadie.',
+  'blocks.noneMuted': 'No has silenciado a nadie.',
+  'blocks.thresholdTitle': 'Plegar las publicaciones cuyo autor han bloqueado personas que sigues',
+  'blocks.thresholdDesc':
+    'Solo cuentan los bloqueos de las personas que sigues, nunca un total: cualquiera puede crear claves y bloquear a quien quiera. Una publicación plegada está siempre a una pulsación.',
+  'blocks.thresholdOff': 'No plegar nunca',
+  'blocks.thresholdAt': {
+    one: 'Cuando {count} persona que sigues lo haya bloqueado',
+    other: 'Cuando {count} personas que sigues lo hayan bloqueado',
+  },
+
   'images.image': 'Imagen',
   'images.imageOf': 'Imagen {n} de {count}',
   'images.open': 'Abrir {label}',

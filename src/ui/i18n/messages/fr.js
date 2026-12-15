@@ -271,6 +271,53 @@ export const messages = {
   'share.copySeededHint': 'S’ouvre même si personne n’est en ligne, et montre le texte à tout service qui voit le lien',
   'share.copied': 'Lien copié.',
 
+  // ----------------------------------------------------------------- blocks
+  'blocks.more': 'Plus',
+  'blocks.mute': 'Masquer',
+  'blocks.muteHint': 'Les retirer de vos fils. Privé à cet appareil.',
+  'blocks.unmute': 'Ne plus masquer',
+  'blocks.muted': 'Masqué. Cet appareil est seul à le savoir.',
+  'blocks.unmuted': 'Masquage retiré.',
+  'blocks.block': 'Bloquer',
+  'blocks.blockHint': 'Cesser de les relayer, et le dire publiquement.',
+  'blocks.unblock': 'Débloquer',
+  'blocks.unblocked': 'Débloqué. Leurs messages reviendront.',
+  'blocks.blockedToast': 'Bloqué. Leurs messages ont été supprimés de cet appareil.',
+  'blocks.blockTitle': 'Bloquer {name} ?',
+  'blocks.blockPublic':
+    'Un blocage est un <b>message public dans votre journal</b>. La personne pourra voir que vous l’avez bloquée, et n’importe qui d’autre aussi. Il ne peut pas être retiré — seulement contredit par un message ultérieur, et les deux restent dans votre journal pour toujours.',
+  'blocks.blockEffect':
+    'Leurs messages sont supprimés de cet appareil et les suivants sont refusés : vous cessez donc de les relayer à qui que ce soit. Débloquer les redemande depuis le début.',
+  'blocks.blockAlternative': 'Pour masquer quelqu’un sans le dire à personne, masquez-le plutôt.',
+  'blocks.state.blocked': 'Bloqué',
+  'blocks.state.muted': 'Masqué',
+  'blocks.pageBlocked':
+    'Vous avez bloqué cette personne. Ses messages ont été supprimés de cet appareil, et les nouveaux sont refusés.',
+  'blocks.pageMuted': 'Vous avez masqué cette personne. Ses messages sont toujours là ; ils restent hors de vos fils.',
+
+  'blocks.demoted': {
+    one: '{count} personne que vous suivez a bloqué cet auteur',
+    other: '{count} personnes que vous suivez ont bloqué cet auteur',
+  },
+  'blocks.demotedWho': 'Qui',
+  'blocks.demotedNote': 'Personne n’a décidé à votre place : c’est un décompte, pas un verdict.',
+
+  'blocks.title': 'Blocages et masquages',
+  'blocks.intro':
+    'Il n’y a personne à qui signaler quelqu’un, et aucun compte à bannir. Ce que vous avez, c’est ceci : masquer quelqu’un de vos propres fils, ou refuser de le relayer et le dire, ce qui permet aux personnes qui vous suivent de le compter.',
+  'blocks.blockedHeading': { one: 'Bloqué ({count})', other: 'Bloqués ({count})' },
+  'blocks.mutedHeading': { one: 'Masqué ({count})', other: 'Masqués ({count})' },
+  'blocks.noneBlocked': 'Vous n’avez bloqué personne.',
+  'blocks.noneMuted': 'Vous n’avez masqué personne.',
+  'blocks.thresholdTitle': 'Replier les messages dont l’auteur est bloqué par des personnes que vous suivez',
+  'blocks.thresholdDesc':
+    'Seuls les blocages des personnes que vous suivez sont comptés, jamais un total — n’importe qui peut créer des clés et bloquer qui il veut. Un message replié est toujours à une pression de là.',
+  'blocks.thresholdOff': 'Ne jamais replier',
+  'blocks.thresholdAt': {
+    one: 'Quand {count} personne que vous suivez l’a bloqué',
+    other: 'Quand {count} personnes que vous suivez l’ont bloqué',
+  },
+
   'images.image': 'Image',
   'images.imageOf': 'Image {n} sur {count}',
   'images.open': 'Ouvrir {label}',

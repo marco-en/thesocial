@@ -18,6 +18,7 @@ import { useT } from '../i18n/index.jsx';
 import { IdLine, StatusDot } from '../components/common.jsx';
 import { UserAvatar } from '../components/UserAvatar.jsx';
 import { DisplayName, FollowButton, MessageButton } from '../components/people.jsx';
+import { PersonBlockNote, PersonMenu } from '../components/blocks.jsx';
 import { FeedList, PostList } from '../components/posts.jsx';
 
 export function PersonPage({ author }) {
@@ -50,6 +51,7 @@ export function PersonPage({ author }) {
             <Stack spacing={1} sx={{ alignItems: 'stretch' }}>
               <FollowButton author={author} />
               <MessageButton author={author} />
+              <PersonMenu author={author} />
             </Stack>
           </Stack>
           {bio && (
@@ -63,7 +65,8 @@ export function PersonPage({ author }) {
             {t('people.followers', { count: views.followersOf(author).size })} ·{' '}
             {t('person.followingCount', { count: views.followingOf(author).size })}
           </Typography>
-          {!store.latest(author) && <NotReachedYet author={author} />}
+          <PersonBlockNote author={author} />
+          {!store.latest(author) && !views.isHidden(author) && <NotReachedYet author={author} />}
         </CardContent>
       </Card>
       <Tabs value={tab} onChange={(_event, next) => setTab(next)} className="person-tabs" sx={{ minHeight: 0 }}>

@@ -59,13 +59,45 @@ export function followsOf(store, me) {
   return follows;
 }
 
-export function buildViews(store, me) {
+/**
+ * People `me` blocks, from all of their logs: Map(target -> ts of the block)
+ * (DESIGN.md §7.3). Read on its own, like `followsOf`, because the services
+ * that act on a block — refusing a log, purging it, leaving its room — run
+ * below the interface and must not wait for a whole view to be built.
+ *
+ * Blocking yourself is ignored rather than refused: the message is valid, and
+ * dropping it would stall the rest of the log it sits in (§4).
+ */
+export function blocksOf(store, me) {
+  const links = linkDevices(store);
+  const blocks = new Map();
+  for (const { msg } of byTime(store, links, me, ['block'])) {
+    const target = links.rootOf(msg.body.target);
+    if (target === me) continue;
+    if (msg.body.value) blocks.set(target, msg.ts);
+    else blocks.delete(target);
+  }
+  return blocks;
+}
+
+/**
+ * @param {Store}    store
+ * @param {string}   me
+ * @param {object}   [options]
+ * @param {Function} [options.hidden]  (person) => true to keep them out of
+ *   every feed and listing: someone blocked (whose log is usually purged
+ *   already) or muted (whose log is kept, §7.3). Counts, names and profiles
+ *   still resolve, so a thread that mentions them still reads.
+ */
+export function buildViews(store, me, { hidden = () => false } = {}) {
   const links = linkDevices(store);
   const personOf = links.rootOf;
   const profiles = new Map(); // person -> { name, bio, enc, seq }
   const follows = new Map(); // person -> Set(target)
   const followers = new Map(); // target -> Set(person)
   const likes = new Map(); // message id -> Set(person)
+  const blocks = new Map(); // person -> Set(target) they block
+  const blockedBy = new Map(); // target -> Set(person) blocking them
   const posts = []; // post entries, newest first, replies included
   const postCounts = new Map(); // person -> number of top-level posts
   const replyCounts = new Map(); // person -> number of replies
@@ -99,16 +131,23 @@ export function buildViews(store, me) {
     const following = new Map(); // target -> bool, last value wins
     const liked = new Map(); // message id -> bool, last value wins
     const rewisped = new Map(); // message id -> { on, entry, target }, last wins
-    for (const entry of byTime(store, links, person, ['follow', 'like', 'rewisp'])) {
+    const blocking = new Map(); // target -> bool, last value wins
+    for (const entry of byTime(store, links, person, ['follow', 'like', 'rewisp', 'block'])) {
       const { msg } = entry;
       if (msg.type === 'like') liked.set(msg.body.target, msg.body.value);
       else if (msg.type === 'rewisp') rewisped.set(msg.body.target.id, { on: msg.body.value, entry, target: msg.body.target });
-      else if (personOf(msg.body.target) !== person) following.set(personOf(msg.body.target), msg.body.following);
+      else if (msg.type === 'block') {
+        // Blocking yourself is ignored, not refused (§7.3).
+        if (personOf(msg.body.target) !== person) blocking.set(personOf(msg.body.target), msg.body.value);
+      } else if (personOf(msg.body.target) !== person) following.set(personOf(msg.body.target), msg.body.following);
     }
     const targets = new Set([...following].filter(([, on]) => on).map(([target]) => target));
     follows.set(person, targets);
     for (const target of targets) addToSet(followers, target, person);
     for (const [target, on] of liked) if (on) addToSet(likes, target, person);
+    const blocked = new Set([...blocking].filter(([, on]) => on).map(([target]) => target));
+    blocks.set(person, blocked);
+    for (const target of blocked) addToSet(blockedBy, target, person);
     for (const [id, { on, entry, target }] of rewisped) {
       if (!on) continue;
       addToSet(rewisps, id, person);
@@ -146,6 +185,13 @@ export function buildViews(store, me) {
   const authorOf = (entry) => personOf(entry.msg.author);
   const following = follows.get(me) ?? new Set();
   const mine = (person) => person === me || following.has(person);
+  // Someone blocked or muted (§7.3). Never ourselves, whatever a stray message
+  // says, so a log can't hide its own person from them.
+  const isHidden = (author) => {
+    const person = personOf(author);
+    return person !== me && hidden(person) === true;
+  };
+  const visible = (entry) => !isHidden(entry.msg.author);
 
   /**
    * Feed items: { id, post, target, rewispedBy, time }. One item per post, so
@@ -168,10 +214,16 @@ export function buildViews(store, me) {
       item.time = Math.max(item.time, sortTime(entry));
     }
     const byTarget = new Map();
-    for (const event of rewispEvents) addToList(byTarget, event.target.id, event);
+    for (const event of rewispEvents) {
+      // A rewisp pointing at a hidden person's post is hidden with it (§4.3),
+      // and a hidden author's log is never fetched for one.
+      if (isHidden(event.target.author)) continue;
+      addToList(byTarget, event.target.id, event);
+    }
     for (const [id, events] of byTarget) {
       const post = entries.get(id);
       if (post && post.msg.type !== 'post') continue; // only posts travel on
+      if (post && !visible(post)) continue;
       events.sort((a, b) => newestFirst(a.entry, b.entry));
       const item = itemFor(id);
       if (post) item.post = post;
@@ -210,8 +262,34 @@ export function buildViews(store, me) {
     postCountOf: (author) => postCounts.get(personOf(author)) ?? 0,
     replyCountBy: (author) => replyCounts.get(personOf(author)) ?? 0,
 
+    /**
+     * Blocking (§7.3), all per person. `blockedBy` is everyone we hold a block
+     * from; `blockersAmongFollows` narrows it to the people you follow, which
+     * is the only count the interface ever shows — a global one is brigadable
+     * by anyone willing to make keypairs (§12).
+     */
+    blocks,
+    blockedBy: (author) => blockedBy.get(personOf(author)) ?? EMPTY_SET,
+    blocksOf: (author) => blocks.get(personOf(author)) ?? EMPTY_SET,
+    blockersAmongFollows: (author) => {
+      const person = personOf(author);
+      if (mine(person)) return EMPTY_SET; // never demote yourself or someone you follow
+      const blockers = blockedBy.get(person);
+      if (!blockers) return EMPTY_SET;
+      return new Set([...blockers].filter((blocker) => blocker !== me && following.has(blocker)));
+    },
+    /** True if this person is blocked or muted here: kept out of feeds and listings. */
+    isHidden,
+
     /** The entry with this id if this device holds it and it counts, else null. */
     entryOf: (id) => entries.get(id) ?? null,
+    /**
+     * Every post that reached this device, newest first, minus the hidden
+     * people's. `posts` itself stays whole, because resolving a reply's
+     * ancestors or a quote's target has to see what is there whoever wrote it;
+     * this is the list a reader is shown.
+     */
+    everyone: () => posts.filter(visible),
     /** Someone's top-level posts, newest first (their replies are separate). */
     postsBy: (author) => posts.filter((e) => authorOf(e) === personOf(author) && !replyOf(e.msg)),
     /** Someone's replies, newest first. */
@@ -220,9 +298,9 @@ export function buildViews(store, me) {
     rewispsBy: (author) => rewispsByPerson.get(personOf(author)) ?? EMPTY_LIST,
 
     /** The replies to a message that reached this device, oldest first. */
-    repliesTo: (messageId) => replies.get(messageId) ?? EMPTY_LIST,
+    repliesTo: (messageId) => (replies.get(messageId) ?? EMPTY_LIST).filter(visible),
     /** Direct replies held here. Not a total: see the note at the top. */
-    replyCountOf: (messageId) => (replies.get(messageId) ?? EMPTY_LIST).length,
+    replyCountOf: (messageId) => (replies.get(messageId) ?? EMPTY_LIST).filter(visible).length,
     /** Replies held anywhere under a thread's first post. */
     threadCountOf: (rootId) => threadCounts.get(rootId) ?? 0,
     /** The first post of an entry's thread: verified through the parent where held, claimed otherwise. */
@@ -256,8 +334,9 @@ export function buildViews(store, me) {
     /** The post a quote rewisp carries, if this device holds it. */
     quotedBy: (entry) => {
       const quote = quoteOf(entry.msg);
-      const post = quote && entries.get(quote.id);
-      return post?.msg.type === 'post' ? post : null;
+      if (!quote || isHidden(quote.author)) return null;
+      const post = entries.get(quote.id);
+      return post?.msg.type === 'post' && visible(post) ? post : null;
     },
 
     /**
@@ -268,11 +347,11 @@ export function buildViews(store, me) {
     homeFeed: () =>
       feedItems(
         posts.filter((entry) => {
-          if (!mine(authorOf(entry))) return false;
+          if (!mine(authorOf(entry)) || !visible(entry)) return false;
           const reply = replyOf(entry.msg);
           return !reply || mine(personOf(reply.parent.author));
         }),
-        [me, ...following].flatMap(rewispEventsOf),
+        [me, ...following].filter((person) => !isHidden(person)).flatMap(rewispEventsOf),
       ),
     /** Someone's page: their top-level posts and their rewisps, newest first. */
     personFeed: (author) => {
@@ -282,8 +361,13 @@ export function buildViews(store, me) {
         rewispEventsOf(person),
       );
     },
-    /** Every person we know of: anyone with a log, followed, or followed by someone. */
-    knownAuthors: () => new Set([...people, ...followers.keys()]),
+    /**
+     * Every person we know of: anyone with a log, followed, or followed by
+     * someone. Hidden people are left out, so they are neither listed nor
+     * counted; `blocks` and `blockedBy` still name them, which is what the
+     * Blocks settings read to offer taking it back.
+     */
+    knownAuthors: () => new Set([...people, ...followers.keys()].filter((person) => !isHidden(person))),
   };
   return view;
 }

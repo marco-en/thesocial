@@ -10,6 +10,7 @@
 //
 // Events:
 //   'message' (entry, { local })  a message was appended; local = published here
+//   'purged'  (author, count)     a whole log was dropped (blocking, §7.3)
 
 import { Emitter } from './emitter.js';
 import { createMessage, verifyMessage } from './feed.js';
@@ -22,12 +23,16 @@ import { createMessage, verifyMessage } from './feed.js';
  *              content: a forked log, or a forgery
  *   gap        seq is ahead of what we hold           { have }  (our latest seq)
  *   invalid    failed validation                      { reason }
+ *   refused    a log this device will not carry (blocking, DESIGN.md §7.3):
+ *              nothing is stored, nothing is asked for, nothing is forwarded
  */
 export class Store extends Emitter {
   #backend;
   #feeds = new Map(); // author -> entries, index = seq - 1
   #byId = new Map(); // id -> entry
   #queue = Promise.resolve();
+  #refuse = () => false;
+  #version = 0;
 
   constructor(backend) {
     super();
@@ -48,6 +53,16 @@ export class Store extends Emitter {
 
   get size() {
     return this.#byId.size;
+  }
+
+  /**
+   * Counts every change to what is indexed, purges included. `size` alone used
+   * to stand for the store's content because a store only ever grew; purging
+   * (§7.3) ended that, and a shrunk store can reach a size it held before, so
+   * anything memoizing on the content keys off this instead.
+   */
+  get version() {
+    return this.#version;
   }
 
   get(id) {
@@ -91,6 +106,34 @@ export class Store extends Emitter {
     });
   }
 
+  /**
+   * Logs this device will not carry: `(author) => boolean`, asked before
+   * anything else about an incoming message (DESIGN.md §7.3). A refused
+   * message is not stored, not answered with a `want`, and not forwarded, so
+   * `have` stays true to what we will serve.
+   */
+  setRefuse(predicate) {
+    this.#refuse = typeof predicate === 'function' ? predicate : () => false;
+  }
+
+  /**
+   * Forget a whole log, here and in the backend: what blocking does (§7.3).
+   * Resolves to how many messages went. The log is left as if this device had
+   * never held it, so unblocking re-fetches it from seq 1 rather than resuming.
+   */
+  purge(author) {
+    return this.#serial(async () => {
+      const feed = this.#feeds.get(author);
+      if (!feed) return 0;
+      this.#feeds.delete(author);
+      for (const entry of feed) this.#byId.delete(entry.id);
+      this.#version++;
+      await this.#backend.deleteAuthor(author);
+      this.emit('purged', author, feed.length);
+      return feed.length;
+    });
+  }
+
   /** Validate and append a message received from a peer. */
   ingest(msg) {
     return this.#serial(() => this.#ingest(msg));
@@ -117,6 +160,9 @@ export class Store extends Emitter {
     if (typeof author !== 'string' || !Number.isInteger(msg.seq) || msg.seq < 1) {
       return { status: 'invalid', author, reason: 'malformed' };
     }
+    // Before anything else, so a purged log is not mistaken for a gap and
+    // asked for again (§7.3).
+    if (this.#refuse(author)) return { status: 'refused', author };
     const feed = this.#feeds.get(author) ?? [];
     if (msg.seq <= feed.length) {
       // Ed25519 signatures are deterministic, so equal content means an equal sig.
@@ -142,6 +188,7 @@ export class Store extends Emitter {
     if (!feed) this.#feeds.set(entry.msg.author, (feed = []));
     feed.push(entry);
     this.#byId.set(entry.id, entry);
+    this.#version++;
   }
 
   #serial(task) {

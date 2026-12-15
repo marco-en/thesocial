@@ -426,9 +426,10 @@ passed on, so nobody can swap it.
   once the parent is held the parent's own root wins: a reply that claims a false root is
   moved to the thread it really belongs to as soon as the chain arrives. A reply whose
   parent is not held stays under its claimed root, marked as such.
-- **Blocked authors** (§7.1): their replies and rewisps are refused, a rewisp pointing at
-  one of their posts is hidden, and their posts are never fetched for someone else's
-  rewisp.
+- **Blocked authors** (§7.1, §7.3): their replies and rewisps are refused, a rewisp pointing
+  at one of their posts is hidden, and their posts are never fetched for someone else's
+  rewisp. *As built*, the same hiding covers someone merely muted, whose log is still here:
+  the refusing is in the store, the hiding in the views.
 
 **Finding the other end.** A ref turns into a fetch through the machinery that already
 exists: the referenced author goes into the wanted set (`setWanted`, §6), which puts it in
@@ -914,7 +915,7 @@ Images are pulled on demand, never pushed with gossip (`src/net/blob-exchange.js
 ### 7.1 Replication set ("social distance")
 
 Yourself + people you follow (hop 1) + people they follow (hop 2), plus on-demand
-authors while viewed. Blocked authors are purged and refused. This set defines both
+authors while viewed. Blocked authors are purged and refused (§7.3). This set defines both
 what is stored and which per-author rooms are candidates (§6).
 
 Scaling path: replace full-clock `hello` with SSB-style EBT (delta clocks, per-feed subscriptions).
@@ -926,10 +927,13 @@ follow 100 and the set is already ~2 300 logs.
 
 ### 7.3 Block, mute, and why there is no boycott
 
-*Designed, not built. The block list has been promised since milestone 4 (§13), and §7.1
-has always said blocked authors are "purged and refused"; this section is what that
-sentence means, plus the two questions it raises — whether a refusal is public, and whether
-refusals add up.*
+*Built ([src/core/blocks.js](../src/core/blocks.js), `Store#purge` / `setRefuse`,
+[src/ui/components/blocks.jsx](../src/ui/components/blocks.jsx),
+`BlocksCard.jsx`), with the parameters marked* as built *where they differ from or refine
+the plan. The block list had been promised since milestone 4 (§13), and §7.1 has always
+said blocked authors are "purged and refused"; this section is what that sentence means,
+plus the two questions it raises — whether a refusal is public, and whether refusals add
+up.*
 
 **What a network with no authority can and cannot have.** Blocking needs nobody's
 permission: it is a statement about what one device stores, serves and shows, and every
@@ -982,6 +986,24 @@ harmless.
   blocked log stalls here permanently. **Unblocking does not repair it**: the log goes back
   into the wanted set at seq 0 and peers serve it again from seq 1, like any log this device
   never had.
+- *As built*, refusal answers about a **log** while a block is about a **person**, and what
+  connects the two are the `device` messages in a root log the block has just purged. So the
+  logs known at the time are written down (`meta.blockedLogs`) and stay refused afterwards,
+  through a restart as well. What that cannot cover is a device linked *after* a block:
+  nothing here can attribute it, so it replicates as some stranger's log until its person is
+  recognised another way.
+- *As built*, a block on another device of the person's arrives as an ordinary message, and
+  reading our own logs on every change is what makes it take effect here too — purge
+  included. That is also why `Blocks` opens before the network does: what this device
+  refuses has to be settled before the first message arrives.
+- *As built*, a blocked person's **conversation** leaves the Messages list and the unread
+  count (`src/ui/state/chats.jsx`), because nothing new of theirs is carried and a badge for
+  it could never be cleared. Its history is not deleted — it is this device's own plaintext
+  and the only copy there is (§3.1) — so unblocking brings it back. Muting is about
+  attention and leaves conversations alone.
+- *As built*, a **seeded link** (§4.4) from a hidden person renders nothing. A seed needs no
+  peers at all, so without this it would be the one way left to put a post in front of
+  somebody who has refused to carry them.
 
 **Blocks that add up: the replacement for reporting.** The useful part of a report is not
 that an authority sees it, it is that *many* of them arrive. A signed public block gives
@@ -1046,18 +1068,43 @@ the frame changes; this is a reading, and it is the one the rest of the design a
   a post can be stopped is a network with a chokepoint, and this one is built not to have
   one. That is a property rather than an omission, and §11 says so.
 
-**Rollout.** A new type costs two releases (§4): release 1 accepts, stores and replicates
-`block` and writes none, release 2 writes them and reads the counts. Until release 1 is
-everywhere, a `block` message makes an older client reject it and lose the rest of that log.
-Mute needs neither release, being local, and can ship at once.
+**One thing a purge broke, and the fix.** `Store#size` used to stand for the store's
+content, because a store only ever grew: `linkDevices` and the reference scan behind the
+room set (§6) both memoized on it. A purge makes a store shrink, and a shrunk store can
+reach a size it held before, so both now key off `Store#version`, which counts every change
+to what is indexed. Nothing else about the store's interface changed.
 
-**Tests.** Node: the body accepted and refused; latest wins across a person's device logs;
-a blocked author purged, their later messages refused, their room left and their blobs
-dropped; their replies and rewisps hidden and a rewisp pointing at them hidden (§4.3);
-unblocking asking for the log again from seq 1; the hop-1 count ignoring a stranger's block
-and ignoring a self-block; a muted author hidden while still replicated. End to end, on the
-built app: muting and blocking from a post card, the warning the block dialog carries, a
-post collapsed behind its count, and the count opening to the names.
+**Rollout.** A new type costs two releases (§4): release 1 accepts, stores and replicates
+`block` and writes none, release 2 writes them and reads the counts. **Both halves are in
+the code**, so the discipline is in the deploy rather than in the source: ship it once with
+the write path unreachable — the two menu items and `BlocksCard` are the only callers — and
+flip it on once that release is everywhere. Until then, a `block` message makes an older
+client reject it and lose the rest of that log. Mute needs neither release, being local.
+
+**Tests.** Node (`test/blocks.test.js`, `test/feed.test.js`): the body accepted and refused;
+latest wins across a person's device logs, with a self-block ignored; a blocked author
+purged, their later messages refused rather than reported as a gap, and gone from the clock;
+unblocking answering `gap` again, so the log arrives from seq 1; a block from another device
+of ours purging here too, and the refusal surviving a restart once the links are gone; a
+blocked person's device logs refused with them; a muted author hidden while still
+replicated, published nowhere, and back at once when unmuted; neither act able to hide
+ourselves; a hidden person out of the feed along with the rewisps pointing at their posts
+and their replies, while their own page still lists them; the count weighed over hop 1 only,
+never over a stranger's block, and never against ourselves or someone we follow; a blocked
+person losing their room and leaving the wanted set; and a purge dropping the images of the
+log it dropped.
+
+End to end, on the built app (`test/e2e/app-scenario.js`): muting from a post card's menu,
+the post leaving Everyone while **IndexedDB still holds her log** — read from storage, since
+that is the whole difference between the two — and coming back at once when unmuted from the
+Blocks card; then blocking through the dialog, with its text checked for both the words that
+matter, her messages gone from storage, and a post written afterwards never arriving;
+unblocking and the whole log returning from the start; and finally the collapsed card —
+someone Bob follows blocks Carol, Bob stops following her and sets the threshold to one,
+and the post folds behind its count and opens again on one press.
+
+*Not covered by a test*: the "who" line that lists the blockers by name, and the note under
+a collapsed card.
 
 ## 8. Cryptography
 
@@ -1121,6 +1168,7 @@ post collapsed behind its count, and the count opening to the names.
   - Background prefetching (§7.2) asks `keepRoom()` what is left and stops there. Without that it would queue every image of everyone followed, and on a full store it would re-download all night what eviction had just removed.
 - In-memory index loaded at startup for fast views. **Still missing**: nothing reads `navigator.storage.estimate()`, so the ceilings above are fixed constants rather than a share of what the browser actually granted, and nothing tells the reader their store is full.
 - `navigator.storage.persist()` to reduce eviction.
+- **Deleting a log.** `deleteAuthor(author)` drops every message of one log in a single strict transaction — the one place a validly signed message is deleted on purpose (§7.3). One transaction because a half-purged log would be a gap the store would try to fill from peers. No schema version: the `author` index it uses has been there since v1. The block and mute lists are meta keys (`mutes`, `blockedLogs`).
 - **Web Locks**: a profile can be open in one tab only, so two tabs never write the same log (which would fork it).
 - `?profile=<name>` keeps separate databases and identities for local testing.
 
@@ -1258,10 +1306,11 @@ Milestones:
    conversations, message requests, encrypted attachments, history, the Messages section),
    and **forward secret** (MESSAGING.md stage B: device prekeys, X3DH, the Double Ratchet,
    both releases). **Group chat is done too** (MESSAGING.md stage C: epochs, sender chains,
-   causal order, and the group screens), ahead of milestone 12. The block list is now
-   **designed and not built** (§7.3: a local mute, a public `block` message, and counts over
-   the people you follow — which is also where the boycott idea was weighed and declined),
-   and so is the other half of stage C — strands and conversation rooms, which is
+   causal order, and the group screens), ahead of milestone 12. The **block list is done**
+   (§7.3: a local mute, a public `block` message, purge and refusal, and counts over the
+   people you follow — which is also where the boycott idea was weighed and declined), its
+   two releases being a deploy order rather than two commits. Still open is the other half
+   of stage C — strands and conversation rooms, which is
    what would take chat off the public log.
 5. Per-author rooms with connection and room budgets (done, ahead of 4); social-distance replication.
 6. Hardening: authenticated handshake, rate limits, EBT. Relay settings (own TURN, relay-only) done (§5).

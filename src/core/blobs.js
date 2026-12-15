@@ -98,6 +98,22 @@ export class BlobStore extends Emitter {
     for (const hash of hashes) this.#pinned.add(hash);
   }
 
+  /**
+   * Delete these blobs now, whatever keep() says: the posts that referenced
+   * them are gone (a blocked person's purged log, DESIGN.md §7.3). Returns the
+   * hashes that were actually held.
+   */
+  async forget(hashes) {
+    const held = hashes.filter((hash) => this.#meta.has(hash));
+    if (!held.length) return [];
+    await this.#backend.deleteBlobs(held);
+    for (const hash of held) {
+      this.#meta.delete(hash);
+      this.#pinned.delete(hash);
+    }
+    return held;
+  }
+
   #kept(hash) {
     return this.#pinned.has(hash) || this.#keep(hash);
   }

@@ -11,6 +11,7 @@ import { isSupported } from './core/crypto.js';
 import { IdbBackend } from './core/idb-backend.js';
 import { loadOrCreateIdentity } from './core/identity.js';
 import { Store } from './core/store.js';
+import { Blocks } from './core/blocks.js';
 import { BlobStore } from './core/blobs.js';
 import { Chats } from './core/chats.js';
 import { Sessions } from './core/sessions.js';
@@ -29,7 +30,9 @@ import { createDeviceService } from './net/pairing.js';
 const NAMESPACE = 'p2p-social/v1';
 // imagePrefetch: 'always' | 'unmetered' | 'never' (DESIGN.md §7.2)
 // turn: the person's own relay, off until they set one (DESIGN.md §5)
-const DEFAULT_SETTINGS = { internet: true, local: true, rooms: true, imagePrefetch: 'unmetered', turn: NO_TURN };
+// blockThreshold: how many of the people you follow must have blocked someone
+//   before their posts are collapsed behind a line; 0 is off (DESIGN.md §7.3)
+const DEFAULT_SETTINGS = { internet: true, local: true, rooms: true, imagePrefetch: 'unmetered', blockThreshold: 2, turn: NO_TURN };
 const PROFILE_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
 /**
@@ -86,7 +89,7 @@ function isMetered() {
 }
 
 /**
- * @returns {Promise<{ store, blobs, seeds, chats, sessions, groups, swarm, network, rooms, media, backups, devices, identity, settings, saveSettings, profileName }>}
+ * @returns {Promise<{ store, blobs, blocks, seeds, chats, sessions, groups, swarm, network, rooms, media, backups, devices, identity, settings, saveSettings, profileName }>}
  */
 export async function bootstrap(params = new URLSearchParams(location.search)) {
   const profileName = params.get('profile') ?? 'default';
@@ -107,6 +110,11 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
   const identity = await loadOrCreateIdentity(backend);
   const store = new Store(backend);
   await store.open();
+
+  // Blocking and muting (DESIGN.md §7.3), opened before anything can connect:
+  // what this device refuses to carry has to be settled before the first
+  // message arrives, or a blocked log would be stored and then purged again.
+  const blocks = await new Blocks({ backend, store, identity }).open();
 
   const saved = (await backend.getMeta('settings')) ?? {};
   // `turn` is merged a level deeper, so a settings object saved before it
@@ -152,7 +160,17 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
     trackerBook.on('change', () => network.setTrackers(trackerBook.active()));
     trackerBook.start();
   }
-  const rooms = new Rooms({ network, swarm, store, me: identity.id, enabled: settings.rooms }).start();
+  const rooms = new Rooms({
+    network,
+    swarm,
+    store,
+    me: identity.id,
+    enabled: settings.rooms,
+    isBlocked: (person) => blocks.isBlocked(person),
+  }).start();
+  // A block takes a room away and an unblock asks for the log again, so the
+  // room set is recomputed as soon as either happens (here or on another device).
+  blocks.on('change', () => rooms.update());
   // Removing a device rolls every group epoch and drops the sessions with it
   // (docs/MESSAGING.md §12), so the device service is given the messaging
   // state that removal has to touch.
@@ -173,6 +191,7 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
   // peers' end until WebRTC gives up on them (~15 s).
   window.addEventListener('pagehide', () => {
     trackerBook?.stop(); // saves what it learned
+    blocks.stop();
     chats.stop();
     rooms.stop();
     network.stop();
@@ -181,5 +200,5 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
   // A page restored from the back/forward cache has nothing running: start over.
   window.addEventListener('pageshow', (event) => event.persisted && location.reload());
 
-  return { store, blobs, seeds, chats, sessions, groups, swarm, network, rooms, media, backups, devices, identity, settings, saveSettings, profileName };
+  return { store, blobs, blocks, seeds, chats, sessions, groups, swarm, network, rooms, media, backups, devices, identity, settings, saveSettings, profileName };
 }

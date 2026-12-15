@@ -45,6 +45,28 @@ function ui(page) {
   };
 }
 
+/**
+ * How many messages of `author` this browser profile holds in IndexedDB. Read
+ * from storage rather than from the interface, so that a log purged by a block
+ * (DESIGN.md §7.3) can be told apart from one merely hidden by a mute.
+ */
+function heldFor(u, profile, author) {
+  return u.page.evaluate(`(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(${js(`p2p-social/${profile}`)});
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const rows = await new Promise((resolve, reject) => {
+      const request = db.transaction('messages', 'readonly').objectStore('messages').index('author').getAll(${js(author)});
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return rows.length;
+  })()`);
+}
+
 async function createProfile(u, name, bio) {
   await u.page.waitFor(`document.querySelector('.welcome input[name=name]')`, { message: `${name}: welcome form` });
   await u.fill('.welcome input[name=name]', name);
@@ -65,6 +87,9 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
   const results = [];
   const step = async (name, fn) => {
     const started = Date.now();
+    // Named on stderr as it starts, so a run that wedges says where. Results
+    // themselves are printed together at the end, by the runner.
+    if (process.env.WISP_TRACE) process.stderr.write(`  … ${name}\n`);
     try {
       await fn();
       results.push({ name, ok: true, ms: Date.now() - started });
@@ -1238,6 +1263,126 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
         `[...document.querySelectorAll('.post-text')].some((el) => el.textContent === 'Carried by the link itself')`,
       );
       assert.equal(inEveryone, false, 'and in no listing');
+    });
+
+    // Blocking and muting (DESIGN.md §7.3). Carol is the one blocked, not
+    // Alice: the last step needs Alice's profile at Bob, and a block deletes it.
+    await step('muting hides someone from your feeds and nothing else', async () => {
+      await bob.page.bringToFront();
+      await carol.evaluate(`window.__carol.say('Carol, before the mute')`);
+      await bob.go('#/everyone');
+      await bob.page.waitFor(bob.postExpr('Carol, before the mute'), { message: "carol's post at bob" });
+
+      await bob.page.evaluate(bob.postExpr('Carol, before the mute', `.querySelector('.post-menu-button').click()`));
+      await bob.page.waitFor(`document.querySelector('.post-menu .do-mute')?.textContent.includes('Mute')`, { message: 'the post menu' });
+      await shot(bob.page, '10a-post-menu');
+      await bob.click('.post-menu .do-mute');
+      await bob.page.waitFor(`!${bob.postExpr('Carol, before the mute')}`, { message: "carol's post to leave Everyone" });
+
+      // Nothing was published, and nothing was deleted: her log is still in
+      // storage, so unmuting brings the post straight back with no network
+      // involved.
+      const carolAuthor = await carol.evaluate('window.__carol.author');
+      assert.ok((await heldFor(bob, 'bob', carolAuthor)) > 0, 'a mute keeps replicating her');
+      await bob.go('#/people');
+      await bob.page.waitFor(`document.querySelector('.muted-list .blocks-row')`, { message: 'carol in the muted list' });
+      await shot(bob.page, '10b-blocks-card');
+      await bob.click('.muted-list .blocks-undo');
+      await bob.go('#/everyone');
+      await bob.page.waitFor(bob.postExpr('Carol, before the mute'), { message: 'the post back at once, from this device' });
+    });
+
+    await step('blocking deletes their posts from this device and refuses the next', async () => {
+      await bob.page.evaluate(bob.postExpr('Carol, before the mute', `.querySelector('.post-menu-button').click()`));
+      await bob.page.waitFor(`document.querySelector('.post-menu .do-block')`, { message: 'the block item' });
+      await bob.click('.post-menu .do-block');
+      // The dialog says the two things the button cannot: that the message is
+      // public, and that it cannot be withdrawn.
+      await bob.page.waitFor(`document.querySelector('.block-dialog .confirm-block')`, { message: 'the block dialog' });
+      const warning = await bob.text('.block-dialog');
+      assert.ok(warning.includes('public message in your log'), 'the dialog says a block is public');
+      assert.ok(warning.includes('cannot be withdrawn'), 'and that it cannot be taken back');
+      await shot(bob.page, '10c-block-dialog');
+      await bob.click('.block-dialog .confirm-block');
+
+      await bob.page.waitFor(`!${bob.postExpr('Carol, before the mute')}`, { message: "carol's posts to be deleted" });
+      // Deleted, not merely filtered out of the view: IndexedDB holds nothing
+      // of her log any more. Muting left it alone, which is the whole
+      // difference between the two (§7.3).
+      const carolAuthor = await carol.evaluate('window.__carol.author');
+      assert.equal(await heldFor(bob, 'bob', carolAuthor), 0, 'her messages are gone from storage');
+
+      await carol.evaluate(`window.__carol.say('Carol, after the block')`);
+      await new Promise((r) => setTimeout(r, 1_000)); // long enough for gossip to have delivered it
+      const arrived = await bob.page.evaluate(
+        `[...document.querySelectorAll('.post-text')].some((el) => el.textContent === 'Carol, after the block')`,
+      );
+      assert.equal(arrived, false, 'a blocked log is refused on arrival, not stored and hidden');
+    });
+
+    await step('unblocking asks for the log again, and it arrives from the start', async () => {
+      await bob.go('#/people');
+      await bob.page.waitFor(`document.querySelector('.blocked-list .blocks-row')`, { message: 'carol in the blocked list' });
+      await bob.click('.blocked-list .blocks-undo');
+      await bob.go('#/everyone');
+      await bob.page.waitFor(bob.postExpr('Carol, after the block'), {
+        message: "carol's whole log back from seq 1",
+        timeout: 20_000,
+      });
+      await bob.page.waitFor(bob.postExpr('Carol, before the mute'), { message: 'including what came before the block' });
+    });
+
+    await step('a post is collapsed when people you follow have blocked its author', async () => {
+      // Bob stops following Carol first: someone you follow is never demoted
+      // for you, whatever anyone else says about them (§7.3).
+      const carolId = await carol.evaluate('window.__carol.id');
+      await bob.go(`#/u/${carolId}`);
+      await bob.page.waitFor(`document.querySelector('.person .follow.on')`, { message: 'bob still follows carol' });
+      await bob.click('.person .follow.on');
+      await bob.page.waitFor(`!document.querySelector('.person .follow.on')`, { message: 'bob unfollows carol' });
+
+      // Alice, whom Bob follows, blocks Carol from Carol's own page. It is
+      // alice2 that does it, not alice: from the restore onwards that is the
+      // device holding Alice's root key, and two tabs writing one log would
+      // fork it (§3.2). The block is an ordinary message in her log, so it
+      // reaches Bob the way everything else does.
+      await alice2.page.bringToFront();
+      await alice2.go(`#/u/${carolId}`);
+      await alice2.page.waitFor(`document.querySelector('.person-menu-button')`, { message: "the menu on carol's page" });
+      await alice2.click('.person-menu-button');
+      await alice2.page.waitFor(`document.querySelector('.person-menu .do-block')`, { message: 'the block item at alice' });
+      await alice2.click('.person-menu .do-block');
+      await alice2.page.waitFor(`document.querySelector('.block-dialog .confirm-block')`, { message: 'the dialog at alice' });
+      await alice2.click('.block-dialog .confirm-block');
+      await alice2.page.waitFor(`document.querySelector('.person-menu-button')?.textContent === 'Blocked'`, {
+        message: "carol's page saying so at alice",
+      });
+
+      // One blocker is one: Bob says so, and his own feed follows.
+      await bob.page.bringToFront();
+      await bob.go('#/people');
+      await bob.page.waitFor(`document.querySelector('.blocks-settings input[name=blockThreshold][value="1"]')`, { message: 'the threshold choice' });
+      await bob.click('.blocks-settings input[name=blockThreshold][value="1"]');
+      await bob.go('#/everyone');
+      await bob.page.waitFor(`document.querySelector('.post.demoted .demoted-count')?.textContent.includes('1 person you follow')`, {
+        message: "carol's post collapsed at bob",
+        timeout: 20_000,
+      });
+      await shot(bob.page, '10d-demoted-post');
+      // Every post of hers is folded, so the card to open is named by its id
+      // rather than taken as "the first one".
+      const folded = await bob.page.evaluate(`document.querySelector('.post.demoted').dataset.id`);
+      assert.ok(folded, 'the collapsed card names the post it stands for');
+      // It is a count, not a refusal: one press opens it.
+      await bob.click(`.post.demoted[data-id="${folded}"] .demoted-show`);
+      await bob.page.waitFor(`document.querySelector('.post[data-id="${folded}"] .post-text')`, {
+        message: 'the post opens on request',
+      });
+      assert.equal(
+        await bob.page.evaluate(`!!document.querySelector('.post.demoted[data-id="${folded}"]')`),
+        false,
+        'and stays open',
+      );
     });
 
     await step('closing a tab disconnects its peers at once', async () => {

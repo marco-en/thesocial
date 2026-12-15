@@ -137,6 +137,10 @@ test('body validators', async () => {
     follow: [{ target: bob.id, following: true }, { target: bob.id, following: false }],
     like: [{ target: msgId, value: true }],
     rewisp: [{ target: ref, value: true }, { target: ref, value: false }],
+    // A block names a log, not a message (DESIGN.md §7.3). Blocking yourself
+    // is a valid message here on purpose: it is ignored where blocks are read,
+    // because refusing it would stall the rest of that log (§4).
+    block: [{ target: bob.id, value: true }, { target: bob.id, value: false }, { target: alice.id, value: true }],
     dm: [box],
     chat: [
       frame,
@@ -180,6 +184,13 @@ test('body validators', async () => {
       { target: ref, value: 'yes' },
       { target: { id: msgId, author: 'bob' }, value: true },
       { target: ref, value: true, extra: 1 },
+    ],
+    block: [
+      { target: ref, value: true }, // a block is about a log, so not a ref
+      { target: bob.id },
+      { target: bob.id, value: 'yes' },
+      { target: 'bob', value: true },
+      { target: bob.id, value: true, extra: 1 },
     ],
     dm: [
       { ...box, to: bob.id },

@@ -14,7 +14,7 @@ export function EveryonePage() {
       <Typography className="intro" color="text.secondary" sx={{ px: 0.5 }}>
         {t('everyone.intro')}
       </Typography>
-      <PostList entries={views.posts} emptyText={t('everyone.empty')} />
+      <PostList entries={views.everyone()} emptyText={t('everyone.empty')} />
     </Stack>
   );
 }

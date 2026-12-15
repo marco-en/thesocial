@@ -6,7 +6,7 @@
 // serves their blobs, and takes orders from the scenario.
 //
 // window.__carol once published: { ready, id, author, posts: { grid, sensitive },
-// zoomHash, peers(), requested, reply(), rewisp(), quote(), dm(), dms(),
+// zoomHash, peers(), requested, say(), reply(), rewisp(), quote(), dm(), dms(),
 // groups(), said() }.
 //
 // She runs the whole messaging stack — her own prekey bundle, her own sessions,
@@ -83,6 +83,8 @@ window.__carol = {
   zoomHash: grid.images[0].zoom.hash,
   peers: () => swarm.peers().filter((p) => p.remote).length,
   requested,
+  /** Say something: a plain post, for what the app's composer would write. */
+  say: (text) => publish('post', { text }),
   /** Answer a post: a direct reply, so parent and root are the same message. */
   reply: (id, author, text) => publish('post', { text, reply: { parent: { id, author }, root: { id, author } } }),
   /** Pass a post on unchanged, or take it back with `on: false`. */

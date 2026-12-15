@@ -131,6 +131,21 @@ export class BlobExchange extends Emitter {
     this.#schedule();
   }
 
+  /**
+   * Stop wanting these blobs: their post is gone (a purged log, DESIGN.md
+   * §7.3). A transfer already under way is left to finish, since its bytes are
+   * checked against a size that was declared before the purge and the next
+   * prune drops them anyway.
+   */
+  forget(hashes) {
+    for (const hash of hashes) {
+      const job = this.#jobs.get(hash);
+      if (!job || job.attempt) continue;
+      this.#jobs.delete(hash);
+      this.emit('change', hash);
+    }
+  }
+
   /** Forget wanted blobs at `priority` that no peer is sending yet (e.g. prefetching was switched off). */
   drop(priority) {
     for (const job of [...this.#jobs.values()]) {
