@@ -142,3 +142,61 @@ test('BlobStore evicts least recently used blobs that keep() does not protect', 
   assert.deepEqual(blobs.usage(), { total: 1200, cached: 800 });
   assert.deepEqual(await blobs.prune(), [], 'nothing more to do');
 });
+
+test('BlobStore counts kept blobs against the total ceiling', async () => {
+  const mine = await fakeImage(400, { fill: 1 });
+  const followedOld = await fakeImage(400, { fill: 2 });
+  const followedNew = await fakeImage(400, { fill: 3 });
+  const stranger = await fakeImage(400, { fill: 4 });
+  const kept = new Set([mine.hash, followedOld.hash, followedNew.hash]);
+  // A cache big enough to never bite, so only the total ceiling can act.
+  const blobs = await new BlobStore(new MemoryBackend(), {
+    cacheBytes: 10_000,
+    totalBytes: 1000,
+    keep: (hash) => kept.has(hash),
+    mine: (hash) => hash === mine.hash,
+  }).open();
+  for (const blob of [mine, followedOld, followedNew, stranger]) {
+    await blobs.put(blob.hash, blob.bytes);
+    await new Promise((r) => setTimeout(r, 2));
+  }
+
+  // 1600 held against a ceiling of 1000. The stranger goes first even though
+  // it is the most recently used, then the oldest followed image.
+  assert.deepEqual(await blobs.prune(), [stranger.hash, followedOld.hash]);
+  assert.ok(blobs.has(mine.hash), 'our own image is never evicted');
+  assert.ok(blobs.has(followedNew.hash));
+  assert.deepEqual(blobs.usage(), { total: 800, cached: 0 });
+  assert.deepEqual(await blobs.prune(), [], 'nothing more to do');
+});
+
+test('BlobStore never evicts our own images, even over the ceiling', async () => {
+  const a = await fakeImage(600, { fill: 1 });
+  const b = await fakeImage(600, { fill: 2 });
+  const blobs = await new BlobStore(new MemoryBackend(), {
+    totalBytes: 1000,
+    keep: () => true,
+    mine: () => true,
+  }).open();
+  for (const blob of [a, b]) await blobs.put(blob.hash, blob.bytes);
+
+  assert.deepEqual(await blobs.prune(), [], 'nothing here is spendable');
+  assert.equal(blobs.usage().total, 1200, 'over the ceiling and staying there');
+  assert.equal(blobs.keepRoom(), 0, 'and reporting no room for more');
+});
+
+test('BlobStore.keepRoom reports what is left for kept blobs', async () => {
+  const kept = await fakeImage(400, { fill: 1 });
+  const cached = await fakeImage(400, { fill: 2 });
+  const blobs = await new BlobStore(new MemoryBackend(), {
+    totalBytes: 1000,
+    keep: (hash) => hash === kept.hash,
+  }).open();
+  assert.equal(blobs.keepRoom(), 1000, 'an empty store has all of it');
+  await blobs.put(kept.hash, kept.bytes);
+  assert.equal(blobs.keepRoom(), 600);
+  // The cache is reclaimable: eviction spends it before a kept blob, so it
+  // does not count against what prefetching may still ask for.
+  await blobs.put(cached.hash, cached.bytes);
+  assert.equal(blobs.keepRoom(), 600);
+});

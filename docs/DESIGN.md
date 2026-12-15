@@ -1,6 +1,6 @@
 # Wisp — Design
 
-Status: draft · Last updated: 2026-12-09
+Status: draft · Last updated: 2026-12-15
 
 A serverless social network that runs entirely in the browser. Peers connect over
 WebRTC, store data in IndexedDB, and sign (and where needed, encrypt) everything
@@ -906,7 +906,7 @@ Images are pulled on demand, never pushed with gossip (`src/net/blob-exchange.js
 - Frames: `{ t: 'bget', hash }` asks for a blob; `{ t: 'bnone', hash }` refuses (not held, or more than 4 MB still queued for that peer); a binary chunk is `hash (32 bytes) | offset (u32 BE) | total (u32 BE) | ≤ 16 KB of data`, in order.
 - Only hashes a signed post references are requested, with the size the post declared. A chunk that disagrees with that size, or bytes that don't hash to the request, end the attempt; that peer is not asked for the blob again for 60 s.
 - Sources: peers holding the author's log first, then the most useful. At most 2 blobs in flight per peer and 6 in total; 15 s without a chunk moves on to the next peer. A blob nobody connected has stays wanted and is retried when peers connect.
-- When: display versions load when a post comes within 800 px of the screen (so a hidden tab loads none); zoom versions when the viewer zooms in. Display versions of followed authors' posts (and your own) are prefetched in the background, newest first, except sensitive posts, and except on metered connections (Save-Data or mobile data, as Chromium reports it) under the default setting. Network → Images: Always / Not on mobile data / Never.
+- When: display versions load when a post comes within 800 px of the screen (so a hidden tab loads none); zoom versions when the viewer zooms in. Display versions of followed authors' posts (and your own) are prefetched in the background, newest first, except sensitive posts, and except on metered connections (Save-Data or mobile data, as Chromium reports it) under the default setting, and **only as far as the storage ceiling allows** (§9): prefetching stops at the first image that no longer fits the room left for kept blobs, so the set it holds is the newest that fit. Network → Images: Always / Not on mobile data / Never.
 - Not relayed: if no connected peer has a blob, it waits for one that does.
 - Posts you rewisped or quoted count as your own for keeping and prefetching (§4.3), so your followers can get their images from you.
 
@@ -978,8 +978,12 @@ follow 100 and the set is already ~2 300 logs.
 
 - **IndexedDB**, not localStorage (≈5 MB, strings only, blocks the page).
 - Object stores: `messages` (key = message id, index on author) and `meta` (keys, settings, last backup, block list, room priorities); since schema v2, `blobs` (image bytes by hash) and `blobMeta` (`{ hash, bytes, lastUsed }`, the only part read at startup); since schema v3, `chatMessages` (the plaintext of the DMs this device has opened, §8), with the meta keys `chatScan` (how far each log has been read) and `chatState` (what was read, accepted or declined, which is local and published nowhere); since schema v4, `strands` (per-conversation logs, kept out of `messages` so that nothing deriving state from the logs this device replicates can see one — docs/MESSAGING.md §3.2), empty until the stage that writes it; since schema v5, `chatSessions` (one ratchet session per pair of devices, with its skipped keys — docs/MESSAGING.md §9), written with strict durability, because a session the browser forgot after sending is one whose chain the other side has moved past; since schema v6, `chats` (one record per group: its current epoch, the one it replaced, who proposed it and who invited us) and `groupChains` (one sender chain per group, epoch and device — docs/MESSAGING.md §4.5), also strict, and separate from each other because they have opposite lifetimes and opposite rules: a group record belongs in a backup and a chain must never be in one.
-- **Images** (`src/core/blobs.js`): every put is checked against its hash. Your own images and those of people you follow are kept for good, and so are those of posts you rewisped or quoted (§4.3); the rest are a cache of 100 MB, least recently used out first.
-- In-memory index loaded at startup for fast views; quotas and pruning later.
+- **Images** (`src/core/blobs.js`): every put is checked against its hash. Two ceilings bound what is held, and eviction is least recently used first within each:
+  - **`cacheBytes`, 100 MB**: images nothing protects — strangers' posts, fetched because you scrolled past them. First to go.
+  - **`totalBytes`, 512 MB**: *everything*, the kept images included. Images of your own and of the people you follow (and of posts you rewisped or quoted, §4.3) are kept for good, so your followers can serve them while the author is offline — but "for good" used to mean "unmeasured", and the cache limit filtered them out before it counted. Following two hundred people who post pictures then grew this store without any limit at all. Since IndexedDB's quota is **per origin and shared with `messages`, `chatSessions` and `groupChains`**, that growth does not stop at missing images: it eventually fails the strict-durability writes forward secrecy depends on, and a ratchet session that cannot be written back is a conversation that cannot be decrypted. Hence a ceiling over the lot.
+  - Past the ceiling the cache is spent first, then followed authors' images, which the network can serve again. **Your own images and DM attachments are never evicted** — nobody else is obliged to hold them, so a store made only of those stays over the ceiling rather than losing a picture that exists nowhere else. The backup (§3.1) is what bounds *that*.
+  - Background prefetching (§7.2) asks `keepRoom()` what is left and stops there. Without that it would queue every image of everyone followed, and on a full store it would re-download all night what eviction had just removed.
+- In-memory index loaded at startup for fast views. **Still missing**: nothing reads `navigator.storage.estimate()`, so the ceilings above are fixed constants rather than a share of what the browser actually granted, and nothing tells the reader their store is full.
 - `navigator.storage.persist()` to reduce eviction.
 - **Web Locks**: a profile can be open in one tab only, so two tabs never write the same log (which would fork it).
 - `?profile=<name>` keeps separate databases and identities for local testing.
@@ -1020,7 +1024,7 @@ English is bundled; the other six are **lazy `import()` chunks** (~9 KB gzipped 
 | Forged or modified posts | Signatures + hash chain |
 | Malicious relay peer | Every message re-validated on receipt |
 | Spam / Sybil identities | Social-distance replication, blocking, size caps, per-room connection caps, usefulness eviction; rate limits later |
-| Bogus or oversized images | Only blobs a signed post references are fetched; size checked against the post per chunk, hash checked at the end; 350 KB / 1 MB caps; 100 MB cache for strangers' images |
+| Bogus or oversized images | Only blobs a signed post references are fetched; size checked against the post per chunk, hash checked at the end; 350 KB / 1 MB caps; 100 MB cache for strangers' images, 512 MB over all images (§9) |
 | XSS via content | User text only ever rendered as text (React escapes it; no `dangerouslySetInnerHTML`); CSP allows scripts only from the app's origin (inline styles are allowed for Material UI) |
 | DM eavesdropping | End-to-end encryption, hidden recipients, padded to size buckets (§8) |
 | Passing someone else's DM off as your own | The plaintext's `from` must be the identity whose log the message sits in (§8) |

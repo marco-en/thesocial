@@ -7,9 +7,17 @@
 //   - Display versions of followed authors' posts are prefetched in the
 //     background, newest first, unless prefetching is off or the connection
 //     is metered, and so are the posts they passed on. Sensitive posts are
-//     never prefetched.
+//     never prefetched. Prefetching stops at the room the blob store has left
+//     for kept images (`keepRoom()`): without that bound it would queue every
+//     image of everyone followed, and once the store is full it would spend
+//     the night re-downloading what eviction had just removed.
 //   - Everything else is fetched when the UI asks (a post near the screen,
 //     the viewer zooming in) and lives in the cache.
+//
+// Two of those are kept with different force (src/core/blobs.js): a followed
+// author's image can be fetched from the network again, so the ceiling may
+// spend it, while your own images and DM attachments have no other holder and
+// nothing evicts them. `keeps()` answers the first, `keepsOwn()` the second.
 //
 // Events: 'change' (hash) when a blob's status changes.
 
@@ -34,6 +42,7 @@ export class Media extends Emitter {
   #sources = []; // where blob references come from besides signed posts (addSource)
   // Rebuilt together whenever what we keep may have changed.
   #keepers = null; // Set(every log of me and of the people I follow)
+  #ownLogs = null; // Set(my logs only): the subset of #keepers nothing may evict
   #passedOn = null; // Set(hash): the images of posts I rewisped or quoted
   #targets = null; // [message id]: posts me and my follows passed on, newest first
   #targetIds = null; // the same ids, for lookups
@@ -61,7 +70,10 @@ export class Media extends Emitter {
   }
 
   start() {
-    this.#blobs.setKeep((hash) => this.keeps(hash));
+    this.#blobs.setKeep(
+      (hash) => this.keeps(hash),
+      (hash) => this.keepsOwn(hash),
+    );
     this.#unsubscribe.push(
       this.#store.on('message', (entry) => this.#onMessage(entry)),
       this.#exchange.on('change', (hash) => this.emit('change', hash)),
@@ -129,6 +141,19 @@ export class Media extends Emitter {
     return this.#fromSources(hash)?.keep === true;
   }
 
+  /**
+   * True for the blobs that must survive even a full store: referenced by a
+   * post of our own or one we passed on, or a DM attachment. Nobody else is
+   * obliged to hold these — a followed author's images are on their own device
+   * and their other followers', ours are only here — so the ceiling in
+   * `BlobStore` spends the rest before it touches one of them.
+   */
+  keepsOwn(hash) {
+    if (!this.#keepers) this.#rebuild();
+    if (this.#passedOn.has(hash) || this.#index.referencedBy(hash, this.#ownLogs)) return true;
+    return this.#fromSources(hash)?.keep === true;
+  }
+
   setPrefetch(mode) {
     if (!PREFETCH_MODES.includes(mode) || mode === this.#prefetch) return;
     this.#prefetch = mode;
@@ -157,6 +182,7 @@ export class Media extends Emitter {
   /** Forget what we keep; it is rebuilt on the next question and before prefetching. */
   #invalidate() {
     this.#keepers = null;
+    this.#ownLogs = null;
     this.#passedOn = null;
     this.#schedulePrefetch();
   }
@@ -164,7 +190,8 @@ export class Media extends Emitter {
   #rebuild() {
     const links = linkDevices(this.#store);
     const follows = [...followsOf(this.#store, this.#me).keys()];
-    this.#keepers = new Set([this.#me, ...follows].flatMap((person) => links.logsOf(person)));
+    this.#ownLogs = new Set(links.logsOf(this.#me));
+    this.#keepers = new Set([...this.#ownLogs, ...follows.flatMap((person) => links.logsOf(person))]);
     this.#passedOn = new Set();
     this.#targets = [];
     for (const person of [this.#me, ...follows]) {
@@ -251,9 +278,19 @@ export class Media extends Emitter {
     for (const author of this.#keepers) for (const entry of this.#store.entries(author)) add(entry);
     for (const id of this.#targets) add(this.#store.get(id)); // what we and our follows passed on
     const posts = [...wanted.values()].sort((a, b) => b.msg.ts - a.msg.ts); // newest first: the exchange serves equal priorities in order
+    // What the store has left for images it would keep. Newest first and
+    // oldest evicted first agree with each other, so the two settle on the
+    // same set — the newest that fit — instead of fighting over the ceiling.
+    let room = this.#blobs.keepRoom();
     for (const entry of posts) {
       for (const image of entry.msg.body.images) {
-        if (!this.#blobs.has(image.hash)) this.#want(image.hash, PRIORITY.prefetch);
+        if (this.#blobs.has(image.hash)) continue;
+        // Stop at the first one that doesn't fit rather than packing smaller
+        // older images in behind it: the set stays "the newest that fit",
+        // which is what a reader scrolling down expects to find waiting.
+        if (image.bytes > room) return;
+        room -= image.bytes;
+        this.#want(image.hash, PRIORITY.prefetch);
       }
     }
   }

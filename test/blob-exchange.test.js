@@ -128,6 +128,23 @@ test('a chunk that disagrees with the declared size ends the attempt', async () 
   await until(() => node.media.status(img.hash) === 'waiting', { message: 'attempt ended' });
 });
 
+test('a peer that overruns the declared size is cut off mid-stream', async () => {
+  const [node, author] = await Promise.all([createMediaNode(), createMediaNode()]);
+  const img = await fakeImage(1000);
+  await node.store.ingest((await postImages(author, [img])).msg);
+  const p = await probe(node);
+  node.media.request(img.hash);
+  await until(() => p.requests.length === 1, { message: 'request' });
+
+  // The header agrees with the post all the way through; the payload does not.
+  // Nothing may accumulate past what the signed post committed to, so the
+  // second chunk ends the attempt instead of growing the buffer.
+  p.conn.sendBlob(chunk(img.hash, 0, 1000, new Uint8Array(600)));
+  p.conn.sendBlob(chunk(img.hash, 600, 1000, new Uint8Array(600)));
+  await until(() => node.media.status(img.hash) === 'waiting', { message: 'attempt ended' });
+  assert.equal(node.blobs.has(img.hash), false, 'nothing stored');
+});
+
 test('a peer without the blob says so; the next one is tried', async () => {
   const [a, author] = await Promise.all([createMediaNode(), createMediaNode()]);
   const img = await fakeImage(1000);
