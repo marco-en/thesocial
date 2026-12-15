@@ -20,6 +20,7 @@ export const messages = {
   'shell.yourProfile': 'ملفك الشخصي',
   'shell.you': 'أنت',
   'shell.sourceCode': 'الشيفرة المصدرية',
+  'shell.about': 'عن Wisp',
   'shell.peers': {
     zero: 'لا نظراء',
     one: 'نظير واحد',

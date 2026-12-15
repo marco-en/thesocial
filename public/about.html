@@ -1,0 +1,1217 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <title>What Wisp is, and how to use it</title>
+
+    <meta
+      name="description"
+      content="Wisp is a social network with no servers, no owner and no algorithm: it runs in your browser and talks straight to other people's. What it is, how to use it, and what it cannot do."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Wisp" />
+    <meta property="og:title" content="What Wisp is, and how to use it" />
+    <meta
+      property="og:description"
+      content="A social network with no servers, no owner and no algorithm. Your posts live on your device and travel straight to the people who want them."
+    />
+    <meta name="twitter:card" content="summary" />
+    <link rel="icon" href="data:," />
+
+    <!--
+      A plain static page: no script of any kind, and no fetched font or image.
+      The app's Content-Security-Policy (vite.config.js, public/_headers) allows
+      scripts only from this origin and never inline, so anything interactive
+      here would have to be a separate file. Nothing here needs one: the
+      section links are ordinary anchors, the FAQ is <details>, and the styles
+      are inline, which the policy does allow.
+    -->
+    <style>
+      /* ----------------------------------------------------------- tokens */
+      :root {
+        --paper: #fcfbf9;
+        --paper-2: #f4f1ec;
+        --ink: #15191c;
+        --ink-soft: #4b5257;
+        --ink-faint: #767c81;
+        --line: #e2ddd5;
+        --accent: #1f6b5e;
+        --accent-soft: #e6f0ed;
+        --warm: #8a5a1e;
+        --warm-soft: #f8efe2;
+        --shadow: 0 1px 2px rgba(20, 24, 28, 0.05), 0 8px 24px -16px rgba(20, 24, 28, 0.35);
+        --measure: 40rem;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #101316;
+          --paper-2: #171b1f;
+          --ink: #e8e5e0;
+          --ink-soft: #a8b0b5;
+          --ink-faint: #7e868c;
+          --line: #262c31;
+          --accent: #7ecbb9;
+          --accent-soft: #15241f;
+          --warm: #dcae6e;
+          --warm-soft: #231b10;
+          --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -16px rgba(0, 0, 0, 0.8);
+        }
+      }
+
+      /* ------------------------------------------------------------ base */
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+        -webkit-text-size-adjust: 100%;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font: 400 17px/1.65 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        font-feature-settings: 'kern';
+        text-rendering: optimizeLegibility;
+      }
+
+      h1,
+      h2,
+      h3 {
+        line-height: 1.18;
+        letter-spacing: -0.018em;
+        text-wrap: balance;
+        margin: 0;
+      }
+
+      p,
+      li {
+        text-wrap: pretty;
+      }
+
+      a {
+        color: var(--accent);
+        text-underline-offset: 0.18em;
+        text-decoration-thickness: from-font;
+      }
+
+      a:hover {
+        text-decoration-thickness: 2px;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+        border-radius: 2px;
+      }
+
+      strong {
+        font-weight: 650;
+        color: var(--ink);
+      }
+
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.88em;
+        background: var(--paper-2);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 0.08em 0.34em;
+      }
+
+      .skip {
+        position: absolute;
+        left: -9999px;
+        top: 0;
+        background: var(--paper);
+        color: var(--ink);
+        padding: 0.7rem 1rem;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        z-index: 20;
+      }
+
+      .skip:focus {
+        left: 1rem;
+        top: 1rem;
+      }
+
+      /* ------------------------------------------------------------ shell */
+      .wrap {
+        width: 100%;
+        max-width: var(--measure);
+        margin: 0 auto;
+        padding: 0 1.4rem;
+      }
+
+      /* ------------------------------------------------------------- hero */
+      .hero {
+        position: relative;
+        overflow: hidden;
+        border-bottom: 1px solid var(--line);
+        padding: clamp(3.5rem, 11vw, 7rem) 0 clamp(2.5rem, 7vw, 4rem);
+      }
+
+      /* The soft light behind the title: one gradient, no image to fetch. */
+      .hero::before {
+        content: '';
+        position: absolute;
+        inset: -40% -10% auto -10%;
+        height: 32rem;
+        background: radial-gradient(60% 50% at 50% 60%, var(--accent-soft) 0%, transparent 70%);
+        opacity: 0.9;
+        pointer-events: none;
+      }
+
+      .hero > .wrap {
+        position: relative;
+      }
+
+      .mark {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.55rem;
+        font-weight: 650;
+        letter-spacing: 0.02em;
+        margin-bottom: 1.6rem;
+      }
+
+      .mark svg {
+        display: block;
+      }
+
+      h1 {
+        font-size: clamp(2.2rem, 7vw, 3.4rem);
+        letter-spacing: -0.032em;
+        font-weight: 680;
+      }
+
+      .lead {
+        font-size: clamp(1.08rem, 2.6vw, 1.26rem);
+        color: var(--ink-soft);
+        margin: 1.4rem 0 0;
+        max-width: 34rem;
+      }
+
+      .cta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        margin-top: 2.2rem;
+      }
+
+      .btn {
+        display: inline-block;
+        padding: 0.72rem 1.3rem;
+        border-radius: 999px;
+        font-weight: 600;
+        font-size: 0.97rem;
+        text-decoration: none;
+        border: 1px solid var(--line);
+        color: var(--ink);
+        background: var(--paper);
+        box-shadow: var(--shadow);
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--paper);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .btn-primary {
+          color: #0e1114;
+        }
+      }
+
+      .btn:hover {
+        text-decoration: none;
+        transform: translateY(-1px);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .btn:hover {
+          transform: none;
+        }
+      }
+
+      /* -------------------------------------------------------- promises */
+      .promises {
+        list-style: none;
+        margin: 2.8rem 0 0;
+        padding: 0;
+        display: grid;
+        gap: 0.9rem;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      @media (max-width: 34rem) {
+        .promises {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .promises a {
+        display: block;
+        height: 100%;
+        padding: 0.95rem 1.05rem;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--paper);
+        text-decoration: none;
+        color: var(--ink);
+      }
+
+      .promises a:hover {
+        border-color: var(--accent);
+      }
+
+      .promises b {
+        display: block;
+        font-weight: 640;
+        font-size: 0.98rem;
+      }
+
+      .promises span {
+        display: block;
+        color: var(--ink-faint);
+        font-size: 0.88rem;
+        line-height: 1.45;
+        margin-top: 0.15rem;
+      }
+
+      /* -------------------------------------------------------------- nav */
+      .toc {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        /* Solid first, for a browser without color-mix(): a transparent sticky
+           bar would let the text scroll through it. */
+        background: var(--paper);
+        background: color-mix(in srgb, var(--paper) 88%, transparent);
+        backdrop-filter: saturate(1.4) blur(10px);
+        -webkit-backdrop-filter: saturate(1.4) blur(10px);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .toc nav {
+        /* Wider than the text column: on a desktop every section fits on one
+           line, and below that the row scrolls sideways under the fade. */
+        max-width: min(72rem, 100%);
+        margin: 0 auto;
+        padding: 0.55rem 1.4rem;
+        display: flex;
+        gap: 0.3rem;
+        overflow-x: auto;
+        scrollbar-width: none;
+        /* Fade the right edge, so it reads as scrollable on a narrow phone. */
+        mask-image: linear-gradient(to right, #000 92%, transparent);
+        -webkit-mask-image: linear-gradient(to right, #000 92%, transparent);
+      }
+
+      .toc nav::-webkit-scrollbar {
+        display: none;
+      }
+
+      .toc a {
+        flex: none;
+        padding: 0.3rem 0.68rem;
+        border-radius: 999px;
+        font-size: 0.86rem;
+        font-weight: 550;
+        color: var(--ink-soft);
+        text-decoration: none;
+        white-space: nowrap;
+      }
+
+      .toc a:hover {
+        background: var(--paper-2);
+        color: var(--ink);
+      }
+
+      /* ------------------------------------------------------------ parts */
+      main {
+        padding-bottom: 1rem;
+      }
+
+      section {
+        /* Clears the sticky bar when a section link jumps here. */
+        scroll-margin-top: 3.6rem;
+        padding: clamp(2.6rem, 7vw, 4.2rem) 0;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .eyebrow {
+        display: block;
+        font-size: 0.76rem;
+        font-weight: 680;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--accent);
+        margin-bottom: 0.7rem;
+      }
+
+      h2 {
+        font-size: clamp(1.5rem, 4.2vw, 2rem);
+        font-weight: 660;
+      }
+
+      h3 {
+        font-size: 1.07rem;
+        font-weight: 650;
+        margin: 2rem 0 0.4rem;
+      }
+
+      section p {
+        margin: 1.05rem 0 0;
+        color: var(--ink-soft);
+      }
+
+      section p.tight {
+        margin-top: 0.5rem;
+      }
+
+      .statement {
+        font-size: clamp(1.12rem, 2.8vw, 1.3rem);
+        color: var(--ink);
+        margin-top: 1.2rem;
+        line-height: 1.5;
+      }
+
+      /* Plain lists, with a drawn marker instead of a bullet. */
+      .points {
+        list-style: none;
+        padding: 0;
+        margin: 1.4rem 0 0;
+        display: grid;
+        gap: 1.05rem;
+      }
+
+      .points > li {
+        position: relative;
+        padding-left: 1.5rem;
+        color: var(--ink-soft);
+      }
+
+      .points > li::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 0.62em;
+        width: 0.5rem;
+        height: 0.5rem;
+        border-radius: 50%;
+        border: 1.5px solid var(--accent);
+      }
+
+      .points b {
+        color: var(--ink);
+        font-weight: 640;
+      }
+
+      /* Numbered steps. */
+      .steps {
+        list-style: none;
+        counter-reset: step;
+        padding: 0;
+        margin: 1.6rem 0 0;
+        display: grid;
+        gap: 1.15rem;
+      }
+
+      .steps > li {
+        counter-increment: step;
+        position: relative;
+        padding-left: 2.6rem;
+        color: var(--ink-soft);
+      }
+
+      .steps > li::before {
+        content: counter(step);
+        position: absolute;
+        left: 0;
+        top: 0.08em;
+        width: 1.75rem;
+        height: 1.75rem;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 0.85rem;
+        font-weight: 680;
+      }
+
+      .steps b {
+        color: var(--ink);
+        font-weight: 640;
+      }
+
+      /* The pull-out used for a claim worth isolating. */
+      .pull {
+        margin: 1.8rem 0 0;
+        padding: 1.1rem 1.3rem;
+        border-left: 3px solid var(--accent);
+        background: var(--accent-soft);
+        border-radius: 0 10px 10px 0;
+        font-size: 1.02rem;
+        color: var(--ink);
+      }
+
+      .pull p {
+        margin: 0;
+        color: inherit;
+      }
+
+      /* The plain-spoken caveats. Deliberately a different colour from the
+         rest: these are the parts an advertisement would leave out. */
+      .caveat {
+        margin: 1.8rem 0 0;
+        padding: 1rem 1.2rem;
+        border: 1px solid var(--line);
+        border-color: color-mix(in srgb, var(--warm) 35%, transparent);
+        background: var(--warm-soft);
+        border-radius: 10px;
+      }
+
+      .caveat p {
+        margin: 0;
+        color: var(--ink-soft);
+        font-size: 0.95rem;
+      }
+
+      .caveat p + p {
+        margin-top: 0.6rem;
+      }
+
+      .caveat .label {
+        display: block;
+        font-size: 0.74rem;
+        font-weight: 700;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--warm);
+        margin-bottom: 0.4rem;
+      }
+
+      /* -------------------------------------------------------- questions */
+      details {
+        border-bottom: 1px solid var(--line);
+        padding: 0.9rem 0;
+      }
+
+      details:first-of-type {
+        border-top: 1px solid var(--line);
+        margin-top: 1.6rem;
+      }
+
+      summary {
+        cursor: pointer;
+        font-weight: 600;
+        list-style: none;
+        display: flex;
+        align-items: baseline;
+        gap: 0.7rem;
+      }
+
+      summary::-webkit-details-marker {
+        display: none;
+      }
+
+      summary::before {
+        content: '+';
+        color: var(--accent);
+        font-weight: 700;
+        line-height: 1;
+        flex: none;
+      }
+
+      details[open] summary::before {
+        content: '–';
+      }
+
+      details p {
+        margin: 0.7rem 0 0.2rem 1.4rem;
+        font-size: 0.97rem;
+      }
+
+      /* ----------------------------------------------------------- footer */
+      footer {
+        padding: 3rem 0 4rem;
+        color: var(--ink-faint);
+        font-size: 0.92rem;
+      }
+
+      footer p {
+        margin: 0 0 0.8rem;
+      }
+
+      .footer-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1.1rem;
+        margin-bottom: 1.4rem;
+      }
+
+      @media print {
+        .toc,
+        .cta {
+          display: none;
+        }
+
+        body {
+          background: #fff;
+          color: #000;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <a class="skip" href="#what">Skip to the text</a>
+
+    <header class="hero">
+      <div class="wrap">
+        <p class="mark">
+          <!-- Inline, so the page fetches nothing at all. -->
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M3 15c3.2 0 3.2-6 6.4-6s3.2 6 6.4 6 3.2-4 3.2-4"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+            <circle cx="19" cy="7" r="1.6" fill="currentColor" />
+          </svg>
+          Wisp
+        </p>
+
+        <h1>A social network that nobody owns.</h1>
+
+        <p class="lead">
+          Wisp runs inside your browser and talks straight to the browsers of the people you
+          follow. There is no company in the middle, no server holding your posts, no algorithm
+          deciding what you see, and nothing to sell you.
+        </p>
+
+        <div class="cta">
+          <a class="btn btn-primary" href="./">Open Wisp</a>
+          <a class="btn" href="#start">How to start</a>
+        </div>
+
+        <ul class="promises">
+          <li>
+            <a href="#your-data">
+              <b>Your data isn’t anyone’s to hold</b>
+              <span>It lives on your device, signed by you, with no account anywhere.</span>
+            </a>
+          </li>
+          <li>
+            <a href="#the-feed">
+              <b>No algorithm over your feed</b>
+              <span>Newest first. Nothing promoted, nothing buried, no reach to buy.</span>
+            </a>
+          </li>
+          <li>
+            <a href="#no-ads">
+              <b>No ads, ever</b>
+              <span>No ad space to sell, and no profile of you to sell it against.</span>
+            </a>
+          </li>
+          <li>
+            <a href="#peer-to-peer">
+              <b>Person to person</b>
+              <span>Your words go from your device to theirs, not through a middleman.</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+    </header>
+
+    <div class="toc">
+      <nav aria-label="Sections of this page">
+        <a href="#what">What it is</a>
+        <a href="#your-data">Your data</a>
+        <a href="#the-feed">The feed</a>
+        <a href="#no-ads">No ads</a>
+        <a href="#peer-to-peer">Person to person</a>
+        <a href="#start">Getting started</a>
+        <a href="#writing">Writing &amp; reading</a>
+        <a href="#messages">Private messages</a>
+        <a href="#quiet">Quiet &amp; safety</a>
+        <a href="#identity">Your identity</a>
+        <a href="#limits">Honest limits</a>
+        <a href="#questions">Questions</a>
+      </nav>
+    </div>
+
+    <main id="main">
+      <section id="what">
+        <div class="wrap">
+          <span class="eyebrow">What it is</span>
+          <h2>A familiar thing, built the other way round</h2>
+
+          <p>
+            Wisp looks like the social networks you already know. You write short posts — a
+            <strong>wisp</strong> — people follow you, you reply, you pass things on, you send
+            private messages. What is different is everything behind it.
+          </p>
+
+          <p>
+            On an ordinary social network your posts live on a company’s computers. The company
+            decides the order you see things in, who gets seen, what the rules are, and when to
+            show you an advertisement. If it closes, changes its mind, or is sold, your account
+            goes with it.
+          </p>
+
+          <p>
+            Wisp has no such computers. The whole thing is one web page. When you open it, it
+            runs on your device and looks for other people running the same page. Your posts are
+            kept in your own browser and travel directly to the people who want them. There is
+            nothing to sign up for: no email address, no phone number, no password given to
+            anyone.
+          </p>
+
+          <div class="pull">
+            <p>Nothing is uploaded, because there is nowhere to upload it to.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="your-data">
+        <div class="wrap">
+          <span class="eyebrow">Your data</span>
+          <h2>Nobody holds your data on your behalf</h2>
+
+          <p class="statement">
+            There is no account to be locked out of, no archive to download, and no company that
+            could hand your words to anyone — because nobody has them but you and the people who
+            chose to read them.
+          </p>
+
+          <ul class="points">
+            <li>
+              <b>It is on your device.</b> Your posts, the posts you have read, your pictures and
+              your conversations sit in your browser’s own storage, like a document on your
+              computer. Nobody is keeping them for you.
+            </li>
+            <li>
+              <b>Copies, not custody.</b> When someone follows you, their device keeps its own
+              copy of what you wrote, so your words are still there when your laptop is shut. Each
+              copy belongs to the person who has it, and none of them is <em>the</em> copy.
+            </li>
+            <li>
+              <b>Signed, so it cannot be faked.</b> Every wisp carries a signature from the device
+              that wrote it. Anyone passing it along can check it, and nobody — not a stranger, not
+              a relay, not the people who wrote Wisp — can change a word or post in your name.
+            </li>
+            <li>
+              <b>No terms of service.</b> There is nobody to grant a licence to your photographs,
+              nobody to train anything on your words, and nobody who can change the rules next
+              year.
+            </li>
+            <li>
+              <b>You can take it with you.</b> Wisp writes a backup file you keep yourself,
+              protected by a password only you know. Open it in another browser and you are the
+              same person there.
+            </li>
+          </ul>
+
+          <div class="caveat">
+            <span class="label">The honest part</span>
+            <p>
+              The flip side of nobody owning your data is that nobody can take it back for you.
+              Once a wisp has reached other people’s devices, those copies are theirs. Deleting is
+              best effort, and anything you post publicly should be treated as published for good.
+            </p>
+            <p>
+              And if you lose this browser’s data without having made a backup, your identity is
+              gone — there is no “forgot my password” to click, because there is nobody to ask.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="the-feed">
+        <div class="wrap">
+          <span class="eyebrow">The feed</span>
+          <h2>Time, not ranking</h2>
+
+          <p class="statement">
+            Your home feed is the people you follow, newest first. That is the whole rule.
+          </p>
+
+          <ul class="points">
+            <li>
+              <b>Nothing is promoted and nothing is buried.</b> There is no “suggested for you”, no
+              ranking, no reach that can be bought, and no quiet penalty on a post somebody
+              disliked.
+            </li>
+            <li>
+              <b>Nothing is designed to keep you here.</b> No company earns anything from your
+              staying another twenty minutes, so nothing has been tuned to make you.
+            </li>
+            <li>
+              <b>Two feeds, both plain.</b> <em>Home</em> is the people you follow and what they
+              pass on. <em>Everyone</em> is every post that has reached your device, newest first.
+              You can see exactly why something is in front of you.
+            </li>
+            <li>
+              <b>Counts say what they mean.</b> A thread is spread across the devices of everyone
+              who replied, so Wisp says “3 replies here” rather than claiming a total it cannot
+              know. The number you see is the truth about your own device.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="no-ads">
+        <div class="wrap">
+          <span class="eyebrow">No ads</span>
+          <h2>Nothing is being sold, including you</h2>
+
+          <p>
+            Advertising on a social network needs two things: a place to put the advertisement, and
+            a picture of who you are to decide which one. Wisp has neither. There is no page served
+            to you by anybody, and there is no profile of your behaviour anywhere, because nothing
+            you do is reported to anywhere.
+          </p>
+
+          <ul class="points">
+            <li>
+              <b>No tracking and no measurement.</b> No analytics, no counters, no “while you were
+              away”. Nobody, including the people who built it, can see what you read.
+            </li>
+            <li>
+              <b>No company.</b> Wisp is free and open software. Anyone can read how it works, keep
+              a copy, improve it, or publish their own.
+            </li>
+            <li>
+              <b>Nothing to pay and nothing to subscribe to.</b> Running it costs your device and
+              your internet connection, and that is the whole bill.
+            </li>
+            <li>
+              <b>No growth to chase.</b> Nothing asks for your contacts, nudges you to invite
+              people, or sends you notifications to bring you back.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="peer-to-peer">
+        <div class="wrap">
+          <span class="eyebrow">Person to person</span>
+          <h2>How browsers find each other</h2>
+
+          <p>
+            “Peer to peer” means the devices talk to each other directly, the way a phone call
+            connects two people rather than passing through a recording studio. Your wisp leaves
+            your browser and arrives in someone else’s.
+          </p>
+
+          <ul class="points">
+            <li>
+              <b>One introduction, then nothing.</b> Two browsers cannot find each other out of
+              thin air, so Wisp uses public introduction services it does not run — a switchboard
+              that connects the call and then has no part in it. They see that a device at your
+              address is interested in a particular person; they never see a word of what you
+              write.
+            </li>
+            <li>
+              <b>Posts hop.</b> A wisp travels through whoever is around, so you do not need a
+              direct line to its author to read it. Every hop re-checks the signature, so passing
+              it on cannot corrupt it.
+            </li>
+            <li>
+              <b>Someone has to be awake.</b> If nobody who has a post is online right now, you
+              will not see it yet. It appears when somebody who has it does. The more people who
+              follow someone, the more likely their posts are to be there.
+            </li>
+            <li>
+              <b>Pictures come on demand.</b> A blurred placeholder appears straight away and the
+              real image is fetched as you scroll to it — and, by default, not over mobile data.
+            </li>
+            <li>
+              <b>You can connect by hand.</b> Two people in the same room, or on the same network,
+              can swap an invite code from the Network section and be connected with no
+              introduction service at all.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="start">
+        <div class="wrap">
+          <span class="eyebrow">Getting started</span>
+          <h2>Five minutes, no sign-up</h2>
+
+          <ol class="steps">
+            <li>
+              <b>Open the page.</b> That is the installation. An identity is created on the spot,
+              inside your browser, and nothing is sent anywhere.
+              <a href="./">Open Wisp</a>.
+            </li>
+            <li>
+              <b>Give yourself a name.</b> In <em>Profile</em>, pick a display name and a short
+              description. Names are not reserved or unique here, so a short ID is always shown
+              next to yours.
+            </li>
+            <li>
+              <b>Back up your identity.</b> <em>Profile → Backup</em> saves a password-protected
+              file with your keys, your posts, your pictures and your conversations. Do it early
+              and keep it somewhere safe: it is the only way back if this browser is lost. Nobody
+              else has a copy.
+            </li>
+            <li>
+              <b>Find people.</b> <em>Everyone</em> shows what has arrived from the network, and
+              <em>People</em> lists who your device knows about. To follow a particular person,
+              paste their ID under <em>People → Follow by ID</em>. Your own ID is on your profile,
+              ready to copy and give out — it is the only address you have here.
+            </li>
+            <li>
+              <b>Leave the tab open for a while.</b> Wisp meets other devices while it runs. The
+              first minutes of a fresh browser are the quietest it will ever be; posts keep
+              arriving as long as the page is up.
+            </li>
+            <li>
+              <b>Write something.</b> You do not need followers first — what you write waits in
+              your own log and reaches people as they arrive.
+            </li>
+          </ol>
+
+          <div class="caveat">
+            <span class="label">Two practical notes</span>
+            <p>
+              One browser tab per identity: a second tab of the same profile will say so rather than
+              risk writing two versions of your log.
+            </p>
+            <p>
+              Wisp speaks English, French, Italian, Spanish, Chinese, Japanese and Arabic. It
+              follows your browser’s own language on a first visit, and the menu in the top bar
+              changes it.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="writing">
+        <div class="wrap">
+          <span class="eyebrow">Writing &amp; reading</span>
+          <h2>Wisps, replies and passing things on</h2>
+
+          <ul class="points">
+            <li>
+              <b>A wisp</b> is a short post: up to four thousand characters, up to four pictures, or
+              both. You can add a description to each picture for people who cannot see it, and mark
+              pictures as sensitive, which blurs them until someone chooses to look.
+            </li>
+            <li>
+              <b>Pictures are prepared on your device</b> before they go anywhere. They are resized,
+              and all the hidden information a camera writes into a photograph — where it was taken,
+              which camera, when — is stripped off in the process. The original file never leaves
+              your device.
+            </li>
+            <li>
+              <b>Reply</b> to anything, and the post’s time opens the thread: the conversation above
+              it as far as your device has it, and the replies that have reached you.
+            </li>
+            <li>
+              <b>Rewisp</b> passes somebody’s post to your followers unchanged, and
+              <b>quote</b> wraps it in a post of your own. When several people you follow pass the
+              same post along, you get one card saying so, not three.
+            </li>
+            <li>
+              <b>Share a link</b> to any wisp. There are two kinds, and Wisp asks which you want: a
+              plain link, or a link with the wisp inside it. The second one shows the post, with its
+              signature checked, even to someone who has never opened Wisp and even if no other
+              device in the world is awake.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="messages">
+        <div class="wrap">
+          <span class="eyebrow">Private messages</span>
+          <h2>Private, and private about who you talk to</h2>
+
+          <p>
+            <em>Messages</em> holds one-to-one conversations and groups. They are encrypted end to
+            end, which here means something stronger than usual: there is no server that could be
+            asked for them, and nothing to seize.
+          </p>
+
+          <ul class="points">
+            <li>
+              <b>Nobody can see who you are writing to.</b> A private message names no recipient at
+              all. Anyone watching sees that you sent something private, and when, and never to
+              whom. Starting a conversation does not tell the introduction services anything
+              either.
+            </li>
+            <li>
+              <b>Each message has a key of its own</b>, thrown away once it has been read. Someone
+              who records everything that crosses the network, or who takes your phone later,
+              cannot go back and open what came before.
+            </li>
+            <li>
+              <b>Attachments are encrypted too</b>, under a key of their own, so any device can
+              help carry one and none of them can look inside.
+            </li>
+            <li>
+              <b>Groups work the same way.</b> Who is in a group is never public — not even the
+              existence of the group is — and a member holding everyone’s keys still cannot write
+              as anybody else.
+            </li>
+            <li>
+              <b>A first message from a stranger waits</b> in a requests list. Accepting or
+              declining tells them nothing either way.
+            </li>
+          </ul>
+
+          <div class="caveat">
+            <span class="label">The honest part</span>
+            <p>
+              Because a message’s key is destroyed after use, your copy of a conversation is the
+              only copy there is. It cannot be recovered from the network. The backup file carries
+              your conversations and their pictures, which is one more reason to make one.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="quiet">
+        <div class="wrap">
+          <span class="eyebrow">Quiet &amp; safety</span>
+          <h2>Mute, block, and why there is no banning</h2>
+
+          <p>
+            With no company in charge there is nobody to report someone to. That cuts both ways,
+            and Wisp is straightforward about it: what it gives you instead is complete control over
+            what your own device carries and shows.
+          </p>
+
+          <ul class="points">
+            <li>
+              <b>Mute</b> is private and immediate. Their posts leave every view on this device.
+              Nobody is told, nothing is published, and unmuting leaves no trace. Use it freely.
+            </li>
+            <li>
+              <b>Block</b> goes further: their posts are erased from your device, nothing of theirs
+              is carried or stored again, and your device stops helping their words travel. A block
+              is a public statement, which is the whole of its usefulness and also its cost — the
+              person can see it, and it cannot be taken back, only reversed by a second statement.
+            </li>
+            <li>
+              <b>Blocks add up, gently.</b> When people <em>you follow</em> block someone, Wisp can
+              fold that person’s posts behind a line saying how many did, which you can always open.
+              It counts only the people you chose to follow, never a global total, so nobody can
+              bury somebody by making a thousand new identities. You set how many it takes, or turn
+              it off.
+            </li>
+          </ul>
+
+          <div class="caveat">
+            <span class="label">The honest part</span>
+            <p>
+              Nobody can be removed from Wisp, and no post can be stopped. A network where somebody
+              could do that would need a point of control, and this one is built not to have one.
+              What you can do is decide, completely, what your own device carries, serves and shows
+              you.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="identity">
+        <div class="wrap">
+          <span class="eyebrow">Your identity</span>
+          <h2>A key, not an account</h2>
+
+          <p>
+            Being you on Wisp means holding a key that your browser made and never showed to
+            anybody. Your public half <em>is</em> your address: it is what people follow, and it is
+            what proves a post is yours. Nothing was registered, so nothing can be suspended.
+          </p>
+
+          <ul class="points">
+            <li>
+              <b>The backup file is your safety net.</b> It holds your keys, everything you have
+              written, your pictures and your conversations, locked with your password. Keep it
+              where you keep important things, and make a new one now and then.
+            </li>
+            <li>
+              <b>Several devices, one you.</b> On the new device, choose to link to an existing
+              account and it shows a one-time code; type that code into your first device and the
+              two are paired. The new device writes posts of its own that everyone sees as yours,
+              and your first device stays the one that manages the others.
+            </li>
+            <li>
+              <b>A lost device can be removed</b> from the device list, after which nothing it
+              writes is accepted as yours.
+            </li>
+            <li>
+              <b>Don’t copy a key by hand.</b> Pairing and restoring a backup are the two safe ways
+              to be yourself on another device; two devices writing with one key at once would
+              split your history in a way that cannot be repaired.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="limits">
+        <div class="wrap">
+          <span class="eyebrow">Honest limits</span>
+          <h2>What Wisp cannot do</h2>
+
+          <p>
+            Every one of these is the direct cost of something above. They are written here rather
+            than discovered later.
+          </p>
+
+          <ul class="points">
+            <li>
+              <b>Deleting is best effort.</b> Copies on other people’s devices are theirs. Treat a
+              public post as permanent.
+            </li>
+            <li>
+              <b>Lose your backup, lose your identity.</b> There is no recovery, because there is
+              nobody holding anything to recover.
+            </li>
+            <li>
+              <b>Somebody has to be online.</b> On a quiet network a post you are looking for may
+              simply not be anywhere you can reach yet.
+            </li>
+            <li>
+              <b>Other devices see your internet address.</b> That is how a direct connection works,
+              and it is true of every peer-to-peer system. Wisp can route through a relay of your
+              own if you have one, which hides your address from other people — but the
+              introduction services still see it.
+            </li>
+            <li>
+              <b>Private messages hide their contents and their recipients, not their existence.</b>
+              Someone watching can tell that you sent private messages, when, and roughly how long
+              they were.
+            </li>
+            <li>
+              <b>No notifications yet, and no app store.</b> Wisp runs while its page is open. You
+              will not be told about a reply while it is shut.
+            </li>
+            <li>
+              <b>Search engines cannot find wisps</b>, and links to them do not produce preview
+              cards in chat apps. Nothing holds the post for a crawler to read.
+            </li>
+            <li>
+              <b>It is small.</b> A network of people talking to each other directly is exactly as
+              lively as the people in it.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="questions">
+        <div class="wrap">
+          <span class="eyebrow">Questions</span>
+          <h2>Short answers</h2>
+
+          <details>
+            <summary>Do I need to install anything?</summary>
+            <p>
+              No. Wisp is a web page. Opening it is the installation, and closing the tab stops it
+              completely.
+            </p>
+          </details>
+
+          <details>
+            <summary>Is it free? What is the catch?</summary>
+            <p>
+              It is free, and the catch is in the limits above rather than in the price: there is
+              nobody to pay because there is nothing to run. Wisp is open software, published under
+              a licence that keeps it that way.
+            </p>
+          </details>
+
+          <details>
+            <summary>Who can see what I post?</summary>
+            <p>
+              Anyone. A wisp is public and travels to whoever asks for it, like a page on the open
+              web. Private messages are the other half of Wisp, and nobody but their recipients can
+              read those.
+            </p>
+          </details>
+
+          <details>
+            <summary>Can someone pretend to be me?</summary>
+            <p>
+              They can copy your name — names are not unique here, which is why a short ID is always
+              shown next to one. They cannot copy your signature, so they cannot put a word in your
+              mouth. Give your ID to the people who should be sure.
+            </p>
+          </details>
+
+          <details>
+            <summary>What happens if the people who made Wisp disappear?</summary>
+            <p>
+              Nothing. There is nothing of theirs in the way: no server, no account, no key. Anyone
+              holding a copy of the page can publish it, and the network goes on as it was.
+            </p>
+          </details>
+
+          <details>
+            <summary>Does it work on my phone?</summary>
+            <p>
+              Yes, in the phone’s browser. Pictures are not fetched over mobile data unless you ask
+              for them to be, and Wisp only runs while the page is open.
+            </p>
+          </details>
+
+          <details>
+            <summary>Is my data encrypted?</summary>
+            <p>
+              Private messages and their attachments are, end to end. Public posts are signed rather
+              than encrypted — the point of them is that anybody can read them and nobody can forge
+              them.
+            </p>
+          </details>
+
+          <details>
+            <summary>How do I leave?</summary>
+            <p>
+              Stop opening the page. Clearing your browser’s data for the site removes everything on
+              your device. Posts you already published stay on the devices of people who kept them,
+              as above.
+            </p>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="footer-links">
+          <a href="./">Open Wisp</a>
+          <a href="https://github.com/marco-en/wisp">Source code</a>
+          <a href="https://github.com/marco-en/wisp/blob/main/docs/DESIGN.md">How it is built</a>
+        </div>
+        <p>
+          Wisp is free software under the AGPL. It has no servers, no owner and no advertising, and
+          this page describes it as it actually behaves, limits included.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

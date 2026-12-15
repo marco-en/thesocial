@@ -14,6 +14,13 @@ connects when nobody else is around still sees a network.
 Live at **https://marco-en.github.io/wisp/**, built and deployed from `main` by
 [.github/workflows/pages.yml](.github/workflows/pages.yml) (GitHub Pages, source: GitHub Actions).
 
+New to it? **https://marco-en.github.io/wisp/about.html** explains in plain language what
+Wisp is, how to use it, and what it cannot do — no ownership of your data, no feed
+algorithm, no ads, no servers. It is [public/about.html](public/about.html): one static
+page with no JavaScript (the app's Content-Security-Policy allows no inline script) and
+nothing fetched, which the build copies to the site root. The top bar of the app links to
+it, and so does this line.
+
 To run it locally:
 
 ```sh

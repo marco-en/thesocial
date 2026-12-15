@@ -18,6 +18,7 @@ export const messages = {
   'shell.yourProfile': 'あなたのプロフィール',
   'shell.you': 'あなた',
   'shell.sourceCode': 'ソースコード',
+  'shell.about': 'Wisp について',
   'shell.peers': { other: 'ピア {count} 台' },
 
   'theme.system': 'テーマ: システムに合わせる',

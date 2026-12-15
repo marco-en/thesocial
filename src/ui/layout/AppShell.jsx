@@ -7,6 +7,7 @@ import BottomNavigation from '@mui/material/BottomNavigation';
 import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
+import IconButton from '@mui/material/IconButton';
 import Link from '@mui/material/Link';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -15,7 +16,9 @@ import ListItemText from '@mui/material/ListItemText';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Toolbar from '@mui/material/Toolbar';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import InfoIcon from '@mui/icons-material/InfoOutlined';
 import { useMe } from '../state/services.jsx';
 import { useViews } from '../state/views.jsx';
 import { useNetworkState } from '../state/network.js';
@@ -31,6 +34,11 @@ import { BOTTOM_NAV_HEIGHT, NAV_ITEMS, activeSection } from './navigation.jsx';
 const NAV_WIDTH = 176;
 const CONTENT_WIDTH = 640;
 const SOURCE_URL = 'https://github.com/marco-en/wisp'; // the AGPL asks that users can get the source
+// What Wisp is, in plain language (public/about.html, copied to the site root
+// by the build). Relative to the page, so it follows the app wherever it is
+// served from — a fragment and a query string are not part of the path, so
+// `#/p/…` and `?profile=bob` both resolve to the same file.
+const ABOUT_URL = 'about.html';
 
 export function AppShell() {
   const me = useMe();
@@ -87,6 +95,31 @@ function SourceLink() {
   );
 }
 
+/**
+ * The way in to the page that explains Wisp to someone who has just arrived.
+ * A new tab rather than a navigation: leaving the app closes every peer
+ * connection, and coming back reloads it.
+ */
+function AboutLink() {
+  const t = useT();
+  const label = t('shell.about');
+  return (
+    <Tooltip title={label}>
+      <IconButton
+        component="a"
+        href={ABOUT_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={label}
+        size="small"
+        className="about-link"
+      >
+        <InfoIcon />
+      </IconButton>
+    </Tooltip>
+  );
+}
+
 function TopBar() {
   const t = useT();
   const me = useMe();
@@ -123,6 +156,7 @@ function TopBar() {
           label={t('shell.peers', { count: identifiedPeers })}
           sx={{ color: 'text.secondary', '& .MuiChip-icon': { ml: 1.25 } }}
         />
+        <AboutLink />
         <LanguageMenu />
         <ColorModeToggle />
         <Stack

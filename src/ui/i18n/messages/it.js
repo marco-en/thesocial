@@ -17,6 +17,7 @@ export const messages = {
   'shell.yourProfile': 'Il tuo profilo',
   'shell.you': 'Tu',
   'shell.sourceCode': 'Codice sorgente',
+  'shell.about': 'Informazioni su Wisp',
   'shell.peers': { one: '{count} peer', other: '{count} peer' },
 
   'theme.system': 'Tema: sistema',
