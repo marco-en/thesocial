@@ -1,6 +1,6 @@
 # Wisp — Design
 
-Status: draft · Last updated: 2026-12-15
+Status: draft · Last updated: 2026-12-16
 
 A serverless social network that runs entirely in the browser. Peers connect over
 WebRTC, store data in IndexedDB, and sign (and where needed, encrypt) everything
@@ -50,6 +50,82 @@ run (WebTorrent trackers) plus fully serverless fallbacks (§5).
 │               AES-GCM, HKDF, PBKDF2          │
 └──────────────────────────────────────────────┘
 ```
+
+### 2.1 The modules
+
+The interface is React + Material UI, built with Vite. The core and networking layers are
+plain ES modules with no dependencies, loaded directly by Node and by the browser tests.
+
+| Module | Purpose |
+|--------|---------|
+| [src/main.jsx](../src/main.jsx) | Entry point: starts the services, renders the UI |
+| [src/bootstrap.js](../src/bootstrap.js) | Support checks, one-tab-per-profile lock, storage, identity, networking |
+| [src/ui/](../src/ui/) | The interface: React + Material UI (§2.2) |
+| [src/core/encoding.js](../src/core/encoding.js) | base64url, UTF-8, canonical JSON, random ids, bounded decompression |
+| [src/core/crypto.js](../src/core/crypto.js) | Ed25519 sign/verify, X25519 sealed boxes (hidden recipients), password and shared-secret encryption, key export/import, the ratchet's primitives (X25519 agreement, HKDF, HMAC, AES-GCM) |
+| [src/core/feed.js](../src/core/feed.js) | Message format, per-type body schemas, `createMessage`, `verifyMessage` |
+| [src/core/refs.js](../src/core/refs.js) | What a message points at: a reply's parent and root, a quoted post, a rewisp target |
+| [src/core/seed.js](../src/core/seed.js) | Links that carry a wisp: encoding a signed post into a URL, proving it is the one the link names, and the side store it lives in (§4.4) |
+| [src/core/identity.js](../src/core/identity.js) | Keypairs, load-or-create from a backend; on a linked device, the root id it belongs to |
+| [src/core/devices.js](../src/core/devices.js) | Which logs belong to which person: `device` links in root logs, removal, `rootOf`, `logsOf` (§3.2) |
+| [src/core/backup.js](../src/core/backup.js) | Identity backup: encrypted `.wisp` file with keys, own logs (devices included), own images, and conversations with their pictures; open, check, restore (§3.1) |
+| [src/core/store.js](../src/core/store.js) | Append-only logs with serialized writes; `publish`, `ingest`, `clock`, `entries`, `purge`, `setRefuse` |
+| [src/core/views.js](../src/core/views.js) | Derived state per person (all their devices): profiles, follows, followers, likes, rewisps, threads, feeds |
+| [src/core/blocks.js](../src/core/blocks.js) | Mute (local, private) and block (a public `block` message, purge and refusal), and counts over the people you follow (§7.3) |
+| [src/core/images.js](../src/core/images.js) | Which blobs the logs refer to: the index from hash to what the signed posts say about it (§4.1) |
+| [src/core/blobs.js](../src/core/blobs.js) | Content-addressed image store: id is the SHA-256 of the bytes, checked on every put; two size ceilings (§9) |
+| [src/core/chat.js](../src/core/chat.js) | What a direct message carries: the sealed payload, padding, who it counts as being from, encrypted attachments |
+| [src/core/chats.js](../src/core/chats.js) | Conversations: opening each `dm` and `chat` frame once and keeping what opens, history, unread and request state, which envelope to send in |
+| [src/core/epochs.js](../src/core/epochs.js) | A group's membership as its members keep it: epochs, who may add, remove and promote, and merging two changes made at once |
+| [src/core/groups.js](../src/core/groups.js) | Groups: making and changing one, distributing a sender chain per epoch over the pairwise sessions, sealing and opening a group frame |
+| [src/core/causal.js](../src/core/causal.js) | Order, delivery and gaps in a group, out of the vector clock every frame carries |
+| [src/core/ratchet.js](../src/core/ratchet.js) | X3DH and the Double Ratchet: the handshake, root and chain keys, encrypted headers, lookup tags, skipped keys |
+| [src/core/sessions.js](../src/core/sessions.js) | This device's messaging keys and prekey bundle, the sessions it holds, which devices a message is addressed to, sealing and opening a frame |
+| [src/core/emitter.js](../src/core/emitter.js) | Minimal event emitter, shared by the services |
+| [src/core/idb-backend.js](../src/core/idb-backend.js) | IndexedDB persistence (browser) |
+| [src/core/memory-backend.js](../src/core/memory-backend.js) | In-memory persistence (tests) |
+| [src/net/peer.js](../src/net/peer.js) | One WebRTC connection: negotiated data channels (messages, blobs, chat), non-trickle ICE, send queue with backpressure |
+| [src/net/swarm.js](../src/net/swarm.js) | Gossip: `hello`/`want`/`msgs` frames, catch-up, live forwarding, gap repair, duplicate-connection resolution (§7) |
+| [src/net/clock.js](../src/net/clock.js) | Clocks on the wire: chunking a `{ log: latestSeq }` map into frames, and parsing an untrusted one |
+| [src/net/blob-exchange.js](../src/net/blob-exchange.js) | Image transfer: blobs are pulled one at a time on their own channel, checked against the size the signed post declared and the hash at the end (§7.2) |
+| [src/net/media.js](../src/net/media.js) | Image policy: which blobs to fetch, when, and which to keep (§7.2) |
+| [src/net/strand-frames.js](../src/net/strand-frames.js) | The frames that would replicate strands inside a conversation ([MESSAGING.md](MESSAGING.md) §7) |
+| [src/net/tracker-signaling.js](../src/net/tracker-signaling.js) | Discovery through WebTorrent trackers (§5) |
+| [src/net/tracker-book.js](../src/net/tracker-book.js) | The tracker list each client keeps and saves: built-in, site `trackers.json`, a reserve learned from peers (§5.1) |
+| [src/net/local-signaling.js](../src/net/local-signaling.js) | Discovery between tabs of one browser (BroadcastChannel) |
+| [src/net/manual-signaling.js](../src/net/manual-signaling.js) | Invite codes: compressed session descriptions to copy/paste |
+| [src/net/turn.js](../src/net/turn.js) | A relay (TURN) the person supplies: extra ICE servers, or relay-only (§5) |
+| [src/net/network.js](../src/net/network.js) | Wires discovery to the swarm; connection limit; global, per-author and pairing rooms, eviction; invite flow |
+| [src/net/pairing.js](../src/net/pairing.js) | Linking a new device: one-time codes, the encrypted pairing exchange, removal (§3.2) |
+| [src/net/rooms.js](../src/net/rooms.js) | Which author rooms to be in: own, viewed, followed, referenced by a post we hold, recently viewed; budget and grace period (§6) |
+
+### 2.2 The interface
+
+| Path | Purpose |
+|------|---------|
+| [src/ui/Root.jsx](../src/ui/Root.jsx), [src/ui/theme.js](../src/ui/theme.js), [src/ui/styles.js](../src/ui/styles.js) | Material UI theme (light/dark as CSS variables, follows the system or the toggle) and the style cache per writing direction (right-to-left mirroring) |
+| [src/ui/i18n/](../src/ui/i18n/) | The interface's language: which one to show and remembering it, the message catalogues (one lazy chunk per language), plurals and placeholders, dates and sizes, error codes from `core`/`net` (§10) |
+| [src/ui/App.jsx](../src/ui/App.jsx) | Providers and hash routes: `#/home`, `#/everyone`, `#/people`, `#/messages`, `#/messages/<id>` (one conversation, with a person or a group), `#/network`, `#/me`, `#/u/<id>`, `#/p/<author>/<id>` (a post and its thread) |
+| [src/ui/layout/](../src/ui/layout/) | App bar, side navigation (wide screens), bottom navigation (phones); `NAV_ITEMS` lists the sections |
+| [src/ui/state/](../src/ui/state/) | Hooks over the services: `useServices`, `useViews` (derived data), `useNetworkState`, `usePublish`, `useToast`, `useWantAuthor` (ask for a log a placeholder is waiting for), `useEntry`/`useName`/`useSeedFromLink` (a wisp that came in a link), `useChats`/`useConversation` (conversations) and `useAttachmentUrl` (fetch and decrypt a DM's picture), `useEmitterVersion` (any core emitter → re-render), `usePersistentState` |
+| [src/ui/lib/](../src/ui/lib/) | Client-side image resizing (worker included), sizes and formats, sharing a link to a wisp, formatting helpers |
+| [src/ui/components/](../src/ui/components/) | Shared pieces: post card and its reply/rewisp/like/share buttons, feed and post lists, quote cards and placeholders, composer (posts, replies and quotes, in a card or a dialog), sharing a link to a wisp, profile form, devices and linking, backup and restore, avatars, follow and message buttons, message bubbles and the conversation box, groups (making one, who is in it, adding, renaming, leaving), mute and block, status dots, copy/code boxes |
+| [src/ui/pages/](../src/ui/pages/) | One component per section; the network section is split into cards |
+
+Conventions:
+
+- **To add a section**: write a page in `src/ui/pages/`, add a `<Route>` in `App.jsx` and an
+  entry in `NAV_ITEMS`. Components read data through the hooks in `src/ui/state/`, never
+  from the services' internals, and write through `usePublish()`. Restyle from `theme.js`.
+- **No text belongs in a component**: every string is a key in
+  [src/ui/i18n/messages/en.js](../src/ui/i18n/messages/en.js), read with `t('key')` (or
+  `rich()` when part of it is bold), and dates, counts and sizes go through `fmt` from
+  `useI18n()`. To add a language, add it to `src/ui/i18n/languages.js` and copy `en.js`;
+  `test/i18n.test.js` then checks that it answers every key, with every plural form that
+  language needs. Physical `sx` props (`ml`, `pl`) are fine: the right-to-left style cache
+  flips them.
+- **The browser tests find elements by plain class names** that components set for them
+  (`.composer`, `.post`, `.like`, `.status-list`…); keep those when changing markup.
 
 ## 3. Identity
 
@@ -1209,7 +1285,7 @@ English is bundled; the other six are **lazy `import()` chunks** (~9 KB gzipped 
 | Malicious relay peer | Every message re-validated on receipt |
 | Spam / Sybil identities | Social-distance replication, blocking, size caps, per-room connection caps, usefulness eviction; rate limits later |
 | Bogus or oversized images | Only blobs a signed post references are fetched; size checked against the post per chunk, hash checked at the end; 350 KB / 1 MB caps; 100 MB cache for strangers' images, 512 MB over all images (§9) |
-| XSS via content | User text only ever rendered as text (React escapes it; no `dangerouslySetInnerHTML`); CSP allows scripts only from the app's origin (inline styles are allowed for Material UI) |
+| XSS via content | User text only ever rendered as text (React escapes it; no `dangerouslySetInnerHTML`); CSP allows scripts only from the app's origin (inline styles are allowed for Material UI). The built page carries it ([vite.config.js](../vite.config.js), [public/_headers](../public/_headers)); the dev server does not, because hot reload needs an inline script |
 | DM eavesdropping | End-to-end encryption, hidden recipients, padded to size buckets (§8) |
 | Passing someone else's DM off as your own | The plaintext's `from` must be the identity whose log the message sits in (§8) |
 | A DM attachment fetched by a stranger | The blob is ciphertext, addressed by the hash of that ciphertext, and the key is inside the sealed payload; relaying one reveals nothing ([MESSAGING.md](MESSAGING.md) §8) |
