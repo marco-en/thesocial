@@ -1,10 +1,23 @@
 # Wisp
 
-**A free, open source social network that nobody owns.**
+**A free, open source, peer-to-peer social network that nobody owns.**
 
-Wisp is one web page. You open it, and it runs on your own device and talks straight to the
-devices of the people you follow. There is no server holding your posts, no company in the
-middle, no algorithm deciding what you see, and nothing — including you — being sold.
+Wisp is one web page. You open it, and it runs on your own device and talks **straight to
+other people's devices** — browser to browser, with nothing in between. There is no server
+holding your posts, no company in the middle, no algorithm deciding what you see, and
+nothing — including you — being sold.
+
+```
+        the usual way                      peer to peer
+
+    you     them    them                 you ─────── them
+      ╲      │      ╱                     │ ╲       ╱ │
+       ╲     │     ╱                      │   ╲   ╱   │
+      ┌───────────────┐                   │     ╳     │
+      │   a company   │                   │   ╱   ╲   │
+      └───────────────┘                   │ ╱       ╲ │
+                                        them ─────── them
+```
 
 Every line of it is here, in this repository, under the
 [GNU AGPL v3](LICENSE): free software, forever, for anyone. What you are reading is not a
@@ -16,6 +29,20 @@ fork it, improve it.
 [The code](src/) · [The design](docs/DESIGN.md)
 
 ## Why this is not another social network
+
+**Peer to peer, in the literal sense.** Not "decentralised" meaning a few hundred servers
+run by a few hundred admins. There are no nodes but people. Your browser *is* a full node:
+it keeps its own copy of everything you can see, signs what you write, and opens direct
+WebRTC connections to the browsers of other people. A post you write is handed to the peers
+you are connected to, they hand it to theirs, and it spreads outward along the follow graph
+— the way gossip spreads in a room, not the way a broadcast goes out from a tower. Nobody
+is a client and nobody is a host; everyone is both.
+
+Two consequences that an ordinary network cannot offer. **Your followers carry you**: once
+someone has your posts, they serve them to the next person who asks, so your words stay
+reachable while your laptop is shut. And **the network gets stronger as it grows** — every
+new person brings their own storage, bandwidth and connections. There is no capacity to
+pay for, so there is no scale at which somebody has to start selling something.
 
 **No servers.** Not "our servers are encrypted", not "we don't read your data" — there is
 nowhere to upload anything to. Your posts are written in your browser, signed with a key
@@ -60,9 +87,12 @@ statement other people's clients can count. Refusal is distributed, like everyth
 here.
 
 **The one honest compromise.** Two browsers cannot find each other out of thin air: WebRTC
-needs a moment of introduction. Wisp borrows public WebTorrent trackers it does not run for
-that handshake, and nothing else — they never see your posts, your keys or your messages —
-and falls back to invite codes you copy and paste, which need no infrastructure at all.
+needs a moment of introduction. This is the only place where Wisp touches infrastructure at
+all — it borrows public WebTorrent trackers it does not run to put two peers in touch, and
+once the connection exists the tracker is out of the loop. A tracker learns that some IP is
+interested in some author; it never sees a post, a key or a message, and it carries no data
+between peers. Wisp also falls back to invite codes you copy and paste, which need no
+infrastructure whatsoever: two people and a chat window are enough to join the network.
 
 ## Try it
 
@@ -86,10 +116,12 @@ npm run build      # production build in dist/ (static files for any host)
 npm run preview    # serve dist/ on http://localhost:8080
 ```
 
-Open http://localhost:8080 and pick a name. To watch two people talk on one machine, open a
-second tab with its own identity: http://localhost:8080/?profile=bob. Tabs find each other
-over BroadcastChannel; other machines are found through public trackers, or connected
-directly with invite codes (Network section).
+Open http://localhost:8080 and pick a name. The quickest way to watch the peer-to-peer part
+happen is two tabs with two identities: open http://localhost:8080/?profile=bob alongside
+the first one, post from one, and watch it appear in the other with no server anywhere in
+the path. Tabs find each other over BroadcastChannel; other machines are found through
+public trackers, or connected straight to yours with an invite code you paste into a chat
+(Network section).
 
 Opening `index.html` from disk does not work — browsers refuse JavaScript modules over
 `file://`, so the page stays on "Starting…". Serve `dist/` from any static host.
@@ -117,6 +149,16 @@ design decisions to settle first. The full picture, milestone by milestone, is i
 [§14](docs/DESIGN.md#14-open-decisions).
 
 ## How it works, and how to work on it
+
+The whole peer-to-peer idea in five lines. Everything you write goes into **your own
+append-only log**, signed message by message with the key that *is* your identity. Peers
+meet and trade clocks — *here is what I have, send me what I'm missing* — and then trade
+messages over **WebRTC data channels**, directly, in both directions. Because every message
+carries its author's signature, a peer that relays someone else's post cannot forge or alter
+a word of it, which is what makes it safe for strangers to carry your words to each other.
+Following someone joins a small **room for that author**, where everyone who holds their
+log meets, so a public key alone is enough to find a person. Nothing in that chain needs a
+server, and nobody in it has to be trusted.
 
 - **[docs/DESIGN.md](docs/DESIGN.md)** — the architecture: identity, the signed append-only
   log, discovery, gossip replication, cryptography, storage, threat model, and the module
