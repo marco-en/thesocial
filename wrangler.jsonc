@@ -8,11 +8,12 @@
 //   npx wrangler deploy          publish dist/ (run `npm run build` first)
 //   npx wrangler versions upload stage a version without making it live
 //
-// Connected to Git instead (Workers Builds), set the build command to
-// `npm run build`; this file supplies everything else.
+// The live site does not come from a hand-run deploy: every push to main is
+// built, tested and published by .github/workflows/cloudflare.yml, which runs
+// exactly the first command above. Use it by hand only to recover.
 //
 // `npm i -D wrangler` is optional — it only adds local deploys and editor
-// validation of this file. Deploying from the dashboard needs neither.
+// validation of this file. The workflow installs its own.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // Renamed from "wisp" with the product (docs/RENAME.md §6). Cloudflare has no
@@ -21,6 +22,31 @@
   "name": "the-social",
   "compatibility_date": "2026-12-13",
 
+  // The address, declared here rather than as a DNS record kept by hand:
+  // Cloudflare creates the record and issues the certificate for a
+  // `custom_domain` route on the first deploy. The zone must already be active
+  // on the account, or the deploy fails naming an unknown zone (docs/DEPLOY.md).
+  //
+  // Apex only, deliberately. A second custom domain at www.thesocial.website
+  // would be a second *origin*, and in this app an origin is an identity:
+  // IndexedDB and the local keys are per-origin (docs/RENAME.md §6), so a user
+  // who arrived once by `www` and once by the apex would be two people with two
+  // empty databases and no way to connect them. Send `www` to the apex with a
+  // Cloudflare redirect rule instead — a redirect is one origin, two names.
+  "routes": [
+    { "pattern": "thesocial.website", "custom_domain": true }
+  ],
+
+  // Same argument, and the reason these are off rather than merely unused:
+  // Cloudflare would otherwise also serve the app at
+  // `the-social.<subdomain>.workers.dev` and at a per-version preview URL, each
+  // a working copy of the site on an origin of its own. For an app that keeps
+  // the user's whole account in the origin's storage, a spare address is not a
+  // convenience — it is a second account the user did not ask for, reached by
+  // following the wrong link once.
+  "workers_dev": false,
+  "preview_urls": false,
+
   "assets": {
     "directory": "./dist",
 
@@ -28,12 +54,15 @@
     // the one address hash routing gives it (`…/#/p/<author>/<id>`).
     //
     // Setting this to "single-page-application" is the one-way door described
-    // in DESIGN.md §4.4: it is the rewrite GitHub Pages cannot do, and the
-    // prerequisite for path routing and indexable seeds. It also moves the
-    // seed from the fragment into the query string, which puts the text of
-    // every shared post into Cloudflare's logs. Of the two forms only the
-    // fragment can be undone later, so this stays "none" until that decision
-    // is actually taken.
+    // in DESIGN.md §4.4: the rewrite that makes path routing and indexable
+    // seeds possible. Moving off GitHub Pages removed the *hosting* obstacle
+    // that section cites — this one line is now the whole of it — but it
+    // removed none of the reasons. Path routing moves the seed from the
+    // fragment into the query string, which puts the text of every shared post
+    // into Cloudflare's logs, and lets a sharer publish someone else's post to
+    // a search engine without that author's agreement. Of the two forms only
+    // the fragment can be undone later. Easy is not decided: this stays "none"
+    // until §4.4 is answered on its merits.
     "not_found_handling": "none",
 
     // `/foo` and `/foo/` both resolve, so a trailing slash never 404s.

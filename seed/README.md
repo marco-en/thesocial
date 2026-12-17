@@ -249,8 +249,8 @@ message it holds from anyone. **It is working when `peers` and `messages` grow.*
   (`WISP_FOLLOW`). Then a reboot, an outage or a bad release leaves one standing.
 - **Changing the name, the bio or the mode** is an edit to `seed.env` and
   `systemctl --user restart wisp-seed`. The identity does not change.
-- **Upgrading the app** needs nothing: the daily reload picks up whatever GitHub Pages is
-  serving. Upgrading the *driver* is `git pull` and a restart.
+- **Upgrading the app** needs nothing: the daily reload picks up whatever
+  `thesocial.website` is serving. Upgrading the *driver* is `git pull` and a restart.
 - **The disk holds other people's posts, and in `archive` mode their pictures**,
   unencrypted and unmoderated, because that is what replication is (docs/SEED.md §8).
   Their private messages pass through as ciphertext it cannot read.

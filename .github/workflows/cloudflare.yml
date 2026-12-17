@@ -1,0 +1,63 @@
+# Build the app and publish dist/ to Cloudflare on every push to main.
+# Live at https://thesocial.website/
+#
+# This replaces the GitHub Pages workflow. Only the host changed: the build is
+# the same `npm run build`, the output is the same static dist/, and DESIGN.md §1
+# — "no backend we operate" — is untouched, because a CDN answers with bytes we
+# published and holds no state of ours.
+#
+# Everything about *what* is published lives in wrangler.jsonc: the asset
+# directory, the 404 behaviour, the custom domain. This file decides only *when*,
+# and keeps `npm test` in front of the deploy, as pages.yml did.
+#
+# One-time setup, none of which this file can do — see docs/DEPLOY.md:
+#   - thesocial.website is an active zone in the Cloudflare account
+#   - repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID
+#
+# HTTPS needs no switch here: Cloudflare serves a custom domain over TLS from the
+# start, and Always Use HTTPS in the dashboard redirects the plain-HTTP attempt.
+# It is not cosmetic — the app needs a secure context for WebCrypto and WebRTC,
+# so over plain HTTP it is a blank page rather than a degraded one.
+
+name: Deploy to Cloudflare
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Reading the repository is all this needs. Unlike the Pages deployment it
+# replaces there is no OIDC token to mint and no pages scope to grant; the
+# credential is an API token held as a secret.
+permissions:
+  contents: read
+
+# One deployment at a time; don't cancel one that is already publishing.
+concurrency:
+  group: cloudflare
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://thesocial.website/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      # wrangler reads wrangler.jsonc, uploads dist/, and — on the first run
+      # only — creates the DNS record and certificate for the custom domain
+      # declared there. A failure naming an unknown zone means the domain is not
+      # on this Cloudflare account yet; the build above is still sound.
+      - uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy

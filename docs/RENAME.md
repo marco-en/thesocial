@@ -1,9 +1,12 @@
 # Renaming Wisp to "The Social"
 
-**Status: carried out.** The rename has been applied as described below, except for the
-steps that are not this repository's to take: DNS for the domain, Enforce HTTPS, the
-old-origin decision (§6), and renaming the repository itself. §4 and §5 are now a record
-of what was deliberately *not* renamed and why — keep them.
+**Status: carried out.** The rename has been applied as described below, and the
+old-origin question in §6 has been answered: the app is served from Cloudflare at
+`thesocial.website`, and GitHub Pages is retired rather than kept as a mirror. What is
+left is not this repository's to take — the Cloudflare account setup
+([DEPLOY.md](DEPLOY.md)), telling existing users to back up, and renaming the repository
+itself. §4 and §5 are now a record of what was deliberately *not* renamed and why — keep
+them.
 
 The project has a domain of its own: **thesocial.website**. The name becomes **The
 Social**. This document is the impact analysis: what the old name actually touches, which
@@ -186,7 +189,7 @@ about fifteen places *and* on the exact English strings (`'Carol rewisped'`, `'R
 `'Undo rewisp'`) in four, and on `history.state?.wispViewer` in two more. Renaming the
 vocabulary (§2) therefore
 requires updating the e2e scenario in the same commit or `npm run test:browser` goes red —
-which, because [pages.yml](../.github/workflows/pages.yml) runs `npm test` before
+which, because [cloudflare.yml](../.github/workflows/cloudflare.yml) runs `npm test` before
 deploying, is a deploy blocker.
 
 Recommendation: **change the i18n values, leave the keys and CSS classes**. It keeps the
@@ -226,17 +229,20 @@ This is the first time the project has an address of its own. Today it lives at
 `marco-en.github.io/wisp/`, which the README itself calls *"a convenience, not an
 authority"*.
 
-**To put the app on thesocial.website:**
+**How it was done.** Settled: the domain is registered at Porkbun, DNS is answered by
+Cloudflare, and the app is served from Cloudflare's edge by
+[cloudflare.yml](../.github/workflows/cloudflare.yml). GitHub Pages is retired — `pages.yml`
+and `public/CNAME` are gone, and the CNAME-and-four-A-records route this section first
+described was never taken. The procedure now lives in [DEPLOY.md](DEPLOY.md); what belongs
+here is why, and what it cost.
 
-- Add `public/CNAME` containing `thesocial.website` — it must be in `public/` so the Vite
-  build copies it into `dist/`, which is what [pages.yml](../.github/workflows/pages.yml)
-  uploads. A custom domain set only in the repository settings is erased by the next
-  Actions deploy.
-- DNS: apex `thesocial.website` → GitHub Pages' four A records (and AAAA), or an
-  ALIAS/ANAME at a provider that supports it; `www` → `CNAME marco-en.github.io`.
-- Enable **Enforce HTTPS**. Not optional: the app needs a secure context for WebCrypto and
-  WebRTC, so plain HTTP is a blank page, not a degraded one.
-- No build change. `base: './'` already produces relative asset URLs.
+Two details of the move are consequences of this document rather than of hosting:
+
+- **Apex only, with `www` as a redirect**, and `workers_dev`/`preview_urls` off. Every
+  extra name that *serves* the app is an extra origin, and by the paragraph below an extra
+  origin is an extra empty account.
+- **No build change.** `base: './'` already produces relative asset URLs, which is why
+  `dist/` moved hosts without being rebuilt differently.
 
 **What the move costs.** Every existing user's data is keyed to the *origin* —
 IndexedDB, and the local keys in §5, are per-origin. A user who followed people at
@@ -245,22 +251,24 @@ with an empty database**, because their keys never left the old origin. This has
 to do with the rename; it is what changing domains means for a local-first app. It is also
 the one genuinely user-affecting consequence in this document.
 
-Mitigations, in order of preference:
+Mitigations were weighed in this order of preference:
 
-1. **Keep the old origin serving the app.** Note that this is *not* the default: once a
-   custom domain is set on this repository, GitHub Pages redirects
-   `marco-en.github.io/wisp/` to `thesocial.website`, and a redirect does not carry
-   IndexedDB across. Genuinely keeping both alive means a second deployment of `dist/`
-   without a CNAME — a separate repository or branch publishing to the old address. Worth
-   it only for as long as it takes existing users to move, then retire it with notice.
-2. **Tell people to back up before moving**, and restore on the new domain. The backup and
-   restore path already exists and already works; this is exactly the case it was built
-   for. Say so in the about page and in a post from the seed.
-3. Accept the reset for the small number of current users, if that number is small enough
-   to simply ask them directly.
+1. **Keep the old origin serving the app**, as a plain mirror with no redirect, for as long
+   as it takes existing users to move. **Not taken.** `marco-en.github.io/wisp/` is
+   retired with the Pages workflow; the old origin's databases are still on their owners'
+   disks but nothing serves the app that would read them.
+2. **Tell people to back up before moving**, and restore on the new domain. **This is the
+   route across.** The backup and restore path already exists and already works; this is
+   exactly the case it was built for. It only works if people are told — the about page
+   and a post from the seed, not a line in this file.
+3. Accept the reset. In practice this is what happens to anyone who is not told in time,
+   which is defensible only while the number of current users is small enough to ask
+   directly.
 
-Decide this explicitly. Silently moving the canonical URL is how a local-first app loses
-its early users' accounts.
+The decision was taken explicitly, which is the point: silently moving the canonical URL
+is how a local-first app loses its early users' accounts. Note it is 1 that was given up,
+and 1 was the cheap one — a second deployment of `dist/` without a CNAME. If anyone turns
+up stranded, reviving the mirror is still possible and still cheap.
 
 **Other addresses to update:**
 
@@ -270,8 +278,11 @@ its early users' accounts.
   [index.html](../index.html) and [public/about.html](../public/about.html)
 - The source links in the about page footer (`github.com/marco-en/wisp`), which are the
   AGPL source offer and so should not be left pointing somewhere stale
-- `wrangler.jsonc` `name: "wisp"` — changing it creates a *new* Worker rather than
-  renaming the old one; if Cloudflare is used, deploy the new name and delete the old
+- `wrangler.jsonc` `name: "wisp"` → `the-social`. Cloudflare has no rename: deploying a
+  changed `name` publishes a *new* Worker and leaves the old one serving. Harmless here
+  only because no Worker called `wisp` was ever deployed — the first Cloudflare deploy was
+  already `the-social`. Check the dashboard before assuming that; a stray old Worker is a
+  stray origin, and §6 explains why that matters
 - `package.json` `"name": "wisp"` — cosmetic, `private: true`, no registry collision
 
 If the repository itself is renamed, GitHub redirects old URLs indefinitely, so that is
@@ -367,8 +378,10 @@ Keep the claim where the reader expects advocacy.
    "Copy link with the post in it" in the share menu, plus step titles. Two unit tests
    also asserted on the old copy: `backup.test.js` on `/not a Wisp backup/`, and the
    i18n name guard described in §8.
-6. **Domain**: `public/CNAME`, DNS, Enforce HTTPS, `WISP_URL` default, links (§6). Decide
-   the old-origin question *before* this step, not after.
+6. **Domain**: the host, DNS, HTTPS, `WISP_URL` default, links (§6). Decide the old-origin
+   question *before* this step, not after. In the event the host changed too — Cloudflare,
+   not GitHub Pages — which is why `public/CNAME` and `pages.yml` are gone rather than
+   added.
 7. **Seed prose and display name**; leave `WISP_*`, `~/.wisp-seed` and the unit name (§7).
 8. Optional and last: `package.json` name, `wrangler.jsonc` name, repository name.
 
@@ -378,11 +391,13 @@ Steps 1–5 are reversible. Step 6 is not, for the users it affects.
 
 Steps 1–5, 7 and the code half of 8 are done. These are not this repository's to make:
 
-- **DNS** for `thesocial.website`, and **Settings → Pages → Enforce HTTPS**. `public/CNAME`
-  is in place and reaches `dist/`, but until DNS resolves, the custom domain does nothing.
-- **The old-origin decision** (§6): whether `marco-en.github.io/wisp/` keeps serving the
-  app for a while. Publishing CNAME from this repository makes it redirect, which is the
-  option that strands existing identities.
+- **Cloudflare setup** — the zone, the API token secrets, the `www` redirect rule, Always
+  Use HTTPS. The deploy workflow and `wrangler.jsonc` are in place and the custom domain is
+  declared there, but a push cannot create a Cloudflare account. Steps in
+  [DEPLOY.md](DEPLOY.md).
+- **Telling existing users to back up** before the old origin goes quiet (§6, mitigation 2).
+  This is the only mitigation taken and the only one that is not automatic: it is a line in
+  the about page and a post from the seed, and it is worth nothing unwritten.
 - **Renaming the repository.** It is still `marco-en/wisp`, so the AGPL source links in the
   about page footer and `seed/deploy/` still point there *on purpose* — they are correct
   today and would 404 if changed early. Rename the repository first, then update them;

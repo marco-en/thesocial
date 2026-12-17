@@ -1,16 +1,19 @@
-# Response headers for Cloudflare (Workers static assets or Pages).
+# Response headers for Cloudflare Workers static assets — the live site's host.
 #
 # Vite copies public/ to dist/ verbatim, so this lands at dist/_headers, which
-# Cloudflare reads as configuration and never serves as a file. Other hosts
-# ignore it: GitHub Pages sends no custom headers at all, which is why the
-# Content-Security-Policy below is a *duplicate* of the <meta> tag the build
-# injects (vite.config.js) rather than a replacement for it.
+# Cloudflare reads as configuration and never serves as a file.
+#
+# The Content-Security-Policy below is a *duplicate* of the <meta> tag the build
+# injects (vite.config.js), not a replacement for it. The duplicate is the point:
+# dist/ is meant to run from any static host, and most send no custom headers at
+# all — `npm run preview`, test/browser/, and anyone self-hosting the build get
+# the policy only from the <meta> tag. The header is what the live site gets on
+# top of it, and it adds frame-ancestors, which a <meta> tag cannot express.
 #
 # Both are enforced where both are present, and the browser applies the
 # intersection — so the two must stay compatible. KEEP THEM IN STEP: loosening
-# one alone changes nothing, and tightening one alone can break the app on
-# Cloudflare only, which is the worst place to find out. The header adds
-# frame-ancestors, which a <meta> tag cannot express.
+# one alone changes nothing, and tightening one alone can break the live site
+# while every local check still passes, which is the worst place to find out.
 
 /*
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' wss: ws://localhost:* ws://127.0.0.1:*; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'

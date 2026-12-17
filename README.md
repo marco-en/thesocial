@@ -187,8 +187,10 @@ server, and nobody in it has to be trusted.
 - **[docs/SEED.md](docs/SEED.md)** — an always-on peer on a server, so that someone who
   connects when nobody else is around still finds a network.
 - **[docs/DEPLOY.md](docs/DEPLOY.md)** — the release checklist. The live site is built and
-  deployed from `main` by [.github/workflows/pages.yml](.github/workflows/pages.yml); the
-  build is static files, so any host will do.
+  deployed from `main` by
+  [.github/workflows/cloudflare.yml](.github/workflows/cloudflare.yml), which publishes
+  `dist/` to Cloudflare's edge as static files; nothing of ours runs there, and any other
+  static host would do.
 
 In short: the interface is React + Material UI built with Vite; the core and networking
 layers are plain ES modules with no dependencies at all. That matters for an open source

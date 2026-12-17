@@ -16,7 +16,7 @@ as they are until the next protocol version.
 
 ## 1. Goals and constraints
 
-- **No backend we operate.** The app is a static site (e.g. GitHub Pages); all logic runs client-side.
+- **No backend we operate.** The app is a static site (served from a CDN, today Cloudflare); all logic runs client-side.
 - **Peer-to-peer transport** over WebRTC data channels.
 - **Local-first storage**: each browser keeps its own replica; data spreads by gossip.
 - **Self-authenticating data**: every message is signed, so any peer can relay it but nobody can forge or alter it.
@@ -802,9 +802,13 @@ That is a real trade, not a free win:
   public posts, so this is compatible — but it is a choice, not a consequence. It is also
   the reason the built form keeps the seed in the fragment: of the two, only that one can
   be undone later.
-- **Hosting.** GitHub Pages has no rewrite rules, and its `404.html` trick answers with
-  HTTP 404, which is not indexed. Path routing therefore means moving to a static host
-  that rewrites. A redirect rule is still static hosting, so §1 holds.
+- **Hosting.** This used to be an obstacle and no longer is. On GitHub Pages there were no
+  rewrite rules, and the `404.html` trick answers with HTTP 404, which is not indexed; the
+  move to Cloudflare reduced that whole objection to one line of configuration
+  (`not_found_handling`, see [wrangler.jsonc](../wrangler.jsonc)). Note what this does and
+  does not change: the host can now do it, so the question is no longer *whether we can*
+  but only the trade above — the host seeing the content, and the consent asymmetry below.
+  A rewrite rule is still static hosting, so §1 holds either way.
 - **Preview cards stay impossible.** Slack, WhatsApp and the rest run no JavaScript at
   all — they are not Googlebot — so no routing change and no seed produces an unfurl card
   for a post. *As built*, `index.html` carries static, generic Open Graph tags, so the card
@@ -1424,7 +1428,7 @@ Milestones:
 - **Defaults for privacy**: per-author rooms on by default (recommended), or opt-in.
 - **Replies in the home feed** (§4.3): the plan keeps out replies to people you don't follow (half a conversation). Mastodon shows them all, Twitter hides them; worth revisiting once there is enough traffic to judge.
 - **Thread rooms** (§4.3): whether they ship with social-distance replication or earlier, and whether they follow the author-rooms switch or get one of their own.
-- **Whether posts should be findable** (§4.4): hash routing keeps the seed out of the host's logs and keeps every post out of search; path routing with the seed in the query string is the only arrangement a search engine can index, and costs the move off GitHub Pages to a host that rewrites. The two are not a middle ground — they are a decision about what kind of network this is, sharpened by the author never having agreed to either. Whether the author's own publish-to-web export ships alongside is a separate question.
+- **Whether posts should be findable** (§4.4): hash routing keeps the seed out of the host's logs and keeps every post out of search; path routing with the seed in the query string is the only arrangement a search engine can index. The hosting half of that cost is now paid — Cloudflare rewrites — which makes this easier to do and no more decided. The two are not a middle ground — they are a decision about what kind of network this is, sharpened by the author never having agreed to either. Whether the author's own publish-to-web export ships alongside is a separate question.
 - **Whether a refusal is public at all** (§7.3): mute alone keeps every refusal private, and
   therefore uncountable — which leaves nothing to replace reporting with, since the whole
   substitute is that many declarations arrive and a client can read them. A public `block`
