@@ -1,0 +1,187 @@
+# Installing: the home screen and offline
+
+Status: draft · Last updated: 2026-12-17
+
+The app can be installed. On Android the browser offers it; on an iPhone it is Share →
+*Add to Home Screen*. What you get is an icon that opens The Social with no browser
+chrome around it, and that starts **with no network at all**.
+
+This is [DESIGN.md §13](DESIGN.md#13-roadmap)'s last milestone, the "PWA/offline" half of
+it. Notifications are not here and are not planned by this document.
+
+Three files do the whole of it:
+
+| File | What it is |
+|------|------------|
+| [`public/manifest.webmanifest`](../public/manifest.webmanifest) | the name, the icons, the colours, and `display: standalone` — what makes a browser offer the install at all |
+| [`src/sw.js`](../src/sw.js) | the service worker: a template, filled in by the build with the list of files one build consists of |
+| [`scripts/make-icons.js`](../scripts/make-icons.js) | draws the icons, so no binary asset in this repository is unexplained |
+
+Plus the lines that wire them in: the `<link rel="manifest">` and the Apple-only tags in
+[`index.html`](../index.html), the registration in
+[`src/register-sw.js`](../src/register-sw.js), the `serviceWorker()` plugin in
+[`vite.config.js`](../vite.config.js), and two CSP directives (§4).
+
+---
+
+## 1. Why this is not a small thing for *this* app
+
+For most sites, offline is a courtesy. Here it is closer to the point. The app has no
+backend (DESIGN.md §1): the only thing the network is needed for is **fetching the app
+itself** and finding peers. Cached, the app is a local program that happens to be written
+in HTML — it opens, reads its own IndexedDB, shows your posts and your conversations, and
+lets you write, with the host unreachable or gone for good.
+
+That is also the honest answer to "what happens when thesocial.website disappears": people
+who installed it keep the copy they have. A seeded link still renders (DESIGN.md §4.4),
+a backup still restores, and the network is unaffected, because the host was never part of
+it. The domain is where to find this copy, not where the network lives — and an installed
+copy makes that literally true rather than just arguable.
+
+## 2. The manifest
+
+Nothing in it is absolute:
+
+```json
+"start_url": "./",
+"scope": "./",
+"icons": [{ "src": "./icons/icon-192.png", … }]
+```
+
+Every field in a manifest resolves against **the manifest's own URL**, so relative paths
+keep the property that `dist/` runs from any path (`base: './'` in the Vite config — the
+browser tests serve the built app at `/dist/`). An absolute `/` would work on the live
+site and silently break everywhere else. There is deliberately **no `id`**: `id` resolves
+against the *origin*, not the manifest, and its default — the `start_url` — is already
+right.
+
+**The icons** (`public/icons/`) are generated, not drawn by hand, by `npm run icons`.
+The mark is three peers joined to each other and to nothing else: no hub, because there is
+no server in the middle of this network. There are four sizes and two purposes:
+
+- **192 and 512, purpose `any`** — the two Chrome insists on before it will install anything.
+- **512, purpose `maskable`** — Android crops an icon to whatever shape the launcher uses,
+  and only the inner 80% of the width survives it. This one is drawn smaller so the crop
+  takes background and not the mark.
+- **180, `apple-touch-icon`** — iOS reads none of the manifest's icons for the home
+  screen. This is the one it takes, and it rounds the corners itself.
+- **32**, the tab favicon, which was `data:,` until there was an icon to put there.
+
+The generated files are **committed**. The CI build only runs `npm run build`, which copies
+`public/` verbatim, so nothing regenerates them at deploy time.
+
+**`background_color` is the one unhappy compromise.** It paints the splash screen between
+tapping the icon and the first frame, and a manifest can carry exactly one — no media
+queries, no second value for dark mode. The app follows the system scheme, so one of the
+two schemes gets a flash of the wrong colour. It is set to the light theme's paper. The
+address and status bars, which *can* vary, do: `index.html` carries one
+`<meta name="theme-color">` per scheme, and those win where they are understood.
+
+## 3. The service worker
+
+`src/sw.js` is a template with two tokens in it. At `closeBundle` — the last hook of the
+build — the `serviceWorker()` plugin reads the finished `dist/` **from disk**, not from the
+Rollup bundle, and writes `dist/sw.js` with the real file list and a hash naming the build.
+From disk because half of what has to be precached (the icons, the manifest, `about.html`)
+never enters the bundle: Vite copies `public/` verbatim, and when it does that relative to
+the earlier hooks is not ours to rely on. Reading the directory once the build is over
+cannot be wrong about what the build produced.
+
+The hash is over the file list *and* the worker's own source. The names in `assets/` are
+already content hashes, so an unchanged rebuild produces the same cache name and nobody
+re-downloads the app; editing `src/sw.js` counts as a new build.
+
+Four rules, and the reasons are the design:
+
+**One cache per build.** `the-social/<hash>` holds exactly the files of one build and
+nothing else. There is no opportunistic caching of whatever happens to be fetched, so the
+cache can never end up holding half of build A and half of build B — the failure that
+makes an app shell load an `index.html` pointing at assets that no longer exist. `install`
+uses `cache.addAll`, which is all-or-nothing: a single failed file leaves the previous
+worker in place rather than installing half an app.
+
+**No `skipWaiting`, no `clients.claim`.** A page keeps the build it started on until it is
+closed. A new worker installs in the background, waits, and takes over the next time every
+window of the app has been closed — for an installed app, the next launch. Claiming would
+swap the cache under a running page, and that is not hypothetical here: the language
+catalogues and the image viewer are lazily loaded `import()` chunks fetched *during* a
+session, so a page that started on build A would ask for a chunk of build A and be handed
+build B's cache, which does not have it. The worker does answer a `skip-waiting` message,
+so a "reload to update" button can be added later without touching it.
+
+**A 404 stays a 404.** The worker answers navigations from the cache only for documents it
+actually precached — the app itself, and `about.html`. It does not fall back to
+`index.html` for unknown paths. The host is configured the same way
+(`not_found_handling: "none"` in [wrangler.jsonc](../wrangler.jsonc), which is a deliberate
+decision recorded there and in DESIGN.md §4.4), and a worker that quietly turned every 404
+into the app would undo that decision **for installed users only** — the people least
+likely to notice or report it.
+
+**`trackers.json` is never part of a build.** The tracker list is read at start and every
+6 hours, and a tracker stays in use for 30 days after it leaves the list (DESIGN.md §5.1),
+so an edit to it has to reach clients promptly. The worker fetches it from the network
+first and keeps the answer only as a fallback for a start with no network. Even that
+fallback is a convenience: `DEFAULT_TRACKERS` is compiled into the bundle, so a first
+offline start has a list regardless.
+
+Everything else the worker leaves alone: non-`GET`, cross-origin, and anything outside its
+own scope go to the browser untouched. It is the one piece of this app sitting between it
+and the network, and it is written to get out of the way.
+
+**In development there is no worker.** The build writes it, so `npm start` has no `sw.js`
+and `registerServiceWorker()` returns early on `import.meta.env.PROD`. Offline start is the
+one thing the dev server cannot show you; `npm run build && npm run preview` can.
+
+## 4. The two CSP directives
+
+The policy is `default-src 'none'` and is written twice — a `<meta>` tag for anyone serving
+`dist/` from a host that sends no headers, and a header in
+[`public/_headers`](../public/_headers) for the live site. Both needed two additions, and
+both are the kind of failure that is invisible:
+
+- **`manifest-src 'self'`** — without it the manifest falls back to `default-src 'none'`,
+  the browser refuses to fetch it, the page carries on working perfectly, and the app
+  simply cannot be installed.
+- **`worker-src 'self'`** — the service worker and the image worker would fall back
+  through `child-src` to `script-src 'self'`, which allows them, but that fallback chain
+  has differed between browsers and a worker that fails to register fails silently.
+
+`test/pwa.test.js` holds the two copies to each other, directive for directive, since
+`public/_headers` warns that tightening one alone breaks the live site while every local
+check still passes.
+
+## 5. Caching headers
+
+`/sw.js` is `max-age=0, must-revalidate`. Browsers already bypass the HTTP cache when
+checking for a new worker, but that is their courtesy, and a stale worker is a user stuck
+on an old app with no way to notice. The manifest and the icons get a week: unlike
+`assets/`, their names are fixed, so they can never be `immutable`.
+
+## 6. What is tested
+
+- **`test/pwa.test.js`** (Node) — the manifest has what a browser needs to offer an
+  install, nothing in it ties the app to one path, every icon it promises exists at the
+  size it claims, the page links what iOS reads instead of it, and the two copies of the
+  CSP agree and allow both the manifest and the workers.
+- **`test/e2e/offline-start.js`** (headless Chrome, run last by `npm run test:browser`) —
+  **stops the server**, opens the app again, and requires the welcome form to render: so
+  `index.html`, the bundle and a language catalogue all came out of the cache. It then
+  checks that exactly one build is cached, that it holds the manifest and the maskable
+  icon, and that it holds neither `trackers.json` nor `_headers` nor the worker itself.
+
+The cache it reads was filled during the ordinary app scenario that ran before it, which
+is also how that test confirms registration happens on a plain visit.
+
+## 7. Not done
+
+- **No update prompt.** A new build is picked up the next time the app is fully closed.
+  For a tab left open for weeks, that is a long time on an old version. The worker already
+  answers `skip-waiting`; what is missing is the UI that notices a waiting worker and
+  offers the reload.
+- **No install prompt of our own.** Chrome's `beforeinstallprompt` is not intercepted, so
+  the browser's own affordance is the only one, and iOS — which has no such event — gets
+  no hint that Share → *Add to Home Screen* is worth doing.
+- **No push notifications.** They need a server to push *from*, which is the one thing
+  this project does not have. "Replies to you" is still a roadmap line and still unsolved.
+- **No `navigator.storage.estimate()`**, as DESIGN.md §9 already notes: the cache adds
+  roughly a megabyte to a quota the app does not measure.

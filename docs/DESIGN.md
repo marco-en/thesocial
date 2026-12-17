@@ -1,6 +1,6 @@
 # The Social — Design
 
-Status: draft · Last updated: 2026-12-16
+Status: draft · Last updated: 2026-12-17
 
 A serverless social network that runs entirely in the browser. Peers connect over
 WebRTC, store data in IndexedDB, and sign (and where needed, encrypt) everything
@@ -1259,6 +1259,7 @@ a collapsed card.
   - Background prefetching (§7.2) asks `keepRoom()` what is left and stops there. Without that it would queue every image of everyone followed, and on a full store it would re-download all night what eviction had just removed.
 - In-memory index loaded at startup for fast views. **Still missing**: nothing reads `navigator.storage.estimate()`, so the ceilings above are fixed constants rather than a share of what the browser actually granted, and nothing tells the reader their store is full.
 - `navigator.storage.persist()` to reduce eviction.
+- **Cache Storage**, separately from all of the above: one entry, `the-social/<build>`, holding the app's own files so it starts with no network ([INSTALL.md](INSTALL.md)). About a megabyte, replaced whole on a new build and never grown by use, but it does come out of the same per-origin quota as the stores above — one more reason the ceilings there are not the whole picture.
 - **Deleting a log.** `deleteAuthor(author)` drops every message of one log in a single strict transaction — the one place a validly signed message is deleted on purpose (§7.3). One transaction because a half-purged log would be a gap the store would try to fill from peers. No schema version: the `author` index it uses has been there since v1. The block and mute lists are meta keys (`mutes`, `blockedLogs`).
 - **Web Locks**: a profile can be open in one tab only, so two tabs never write the same log (which would fork it).
 - `?profile=<name>` keeps separate databases and identities for local testing.
@@ -1419,7 +1420,13 @@ Milestones:
     three things have to be decided before it can be (MESSAGING.md §21): whether chat moves
     off the public log at all, where a 1:1's `convoSecret` comes from when it has no shared
     symmetric secret, and how two conversations with one peer share the `chat` channel.
-13. Later: notifications ("replies to you"), PWA/offline.
+13. **PWA/offline is done** ([INSTALL.md](INSTALL.md)): a manifest and generated icons, so
+    the app installs to a home screen and opens without browser chrome; a service worker
+    that precaches one whole build, so it starts with no network at all — which for an app
+    with no backend means an installed copy outlives the host it came from. Notifications
+    ("replies to you") are still later, and still want a server to push from, which is the
+    one thing there is not. Not built alongside: an update prompt (a new build is taken up
+    the next time the app is fully closed) and an install prompt of our own.
 
 ## 14. Open decisions
 

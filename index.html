@@ -26,7 +26,35 @@
     <meta property="og:title" content="The Social" />
     <meta property="og:description" content="A social network with no servers: it runs in your browser and talks straight to other people's." />
     <meta name="twitter:card" content="summary" />
-    <link rel="icon" href="data:," />
+    <!--
+      Installing to a phone's home screen (docs/INSTALL.md): the manifest is what
+      makes the browser offer it, and what the icon, the name and the splash
+      screen come from. Everything in it is relative to the manifest, so dist/
+      still runs from any path.
+    -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon-32.png" sizes="32x32" type="image/png" />
+    <!--
+      iOS reads none of the manifest's icons for the home screen; this is the
+      one it takes. 180×180, and it rounds the corners itself.
+    -->
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <!--
+      The manifest carries one theme colour for every browser; these two carry
+      one per scheme, which is what the app itself does, and they win where they
+      are understood. Light is the paper the light theme uses, dark the surface
+      the dark one does (src/ui/theme.js), so the system bars continue the page
+      rather than cut a stripe across it.
+    -->
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#171a20" media="(prefers-color-scheme: dark)" />
+    <!--
+      Safari ignores `display: standalone`; this is its own spelling of it, and
+      the only way an iPhone opens the app without browser chrome around it.
+    -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="The Social" />
     <!--
       Inline so the placeholder works even when nothing else can load (file://).
       The app replaces #app once it runs.

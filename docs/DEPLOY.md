@@ -39,6 +39,23 @@ recovery when Actions is down:
 npm run build && npx wrangler deploy
 ```
 
+## When a deploy actually reaches people
+
+Pushing replaces the files at the edge at once, but an installed copy is served
+by its own service worker ([INSTALL.md](INSTALL.md)), and that worker holds one
+whole build at a time. The new one downloads in the background on the next
+visit, then **waits**: it takes over the next time every window of the app has
+been closed. A tab left open for a week stays on the build it started with, by
+design — swapping the cache under a running page would hand it lazily loaded
+chunks from a build it is not running.
+
+So a fix is live for new visitors immediately, for installed users on their next
+launch, and for someone with the app permanently open, not until they close it.
+There is no "reload to update" prompt yet; INSTALL.md §7 says what it would take.
+
+Nothing about this changes a rollback: `npm run build && npx wrangler deploy` on
+an older commit publishes an older build, which installs the same way.
+
 ## One-time setup
 
 Done once, by hand, outside this repository. Until all of it is in place a push

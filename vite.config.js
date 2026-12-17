@@ -6,8 +6,15 @@
 // Only the UI needs the build: src/core and src/net are plain ES modules that
 // Node tests and test/browser/ load directly.
 
+import { createHash } from 'node:crypto';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
 /**
  * Scripts only from this origin, never inline; network access limited to
@@ -25,6 +32,15 @@ const CSP = [
   // blob: object URLs of stored images; data: their inline placeholders.
   "img-src 'self' data: blob:",
   "connect-src 'self' wss: ws://localhost:* ws://127.0.0.1:*",
+  // The image worker (src/ui/lib/images.js) and the service worker. Both would
+  // otherwise fall back through child-src to script-src, which allows them —
+  // but that fallback chain has differed between browsers, and a worker that
+  // silently fails to register is a page that silently stops working offline.
+  "worker-src 'self'",
+  // Without this the manifest falls back to default-src 'none' and the browser
+  // refuses to fetch it, which costs the app nothing visible and the ability to
+  // be installed entirely.
+  "manifest-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
   "object-src 'none'",
@@ -44,10 +60,70 @@ function contentSecurityPolicy() {
   };
 }
 
+/** Files in dist/ that the service worker must not precache as part of a build. */
+const NOT_PRECACHED = new Set([
+  '_headers', // Cloudflare configuration; never served
+  'sw.js', // the worker itself, which the browser fetches outside the cache
+  'trackers.json', // deliberately live, not versioned (src/sw.js, public/_headers)
+]);
+
+/** Every file under `dir`, as paths relative to it, sorted. */
+async function filesIn(dir, prefix = '') {
+  const entries = await readdir(path.join(dir, prefix), { withFileTypes: true });
+  const out = [];
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) out.push(...(await filesIn(dir, relative)));
+    else out.push(relative);
+  }
+  return out;
+}
+
+/**
+ * Write dist/sw.js from the src/sw.js template, with the list of files this
+ * build consists of and a hash naming it.
+ *
+ * It runs at `closeBundle` — the last hook there is — and reads the finished
+ * dist/ from disk rather than the Rollup bundle, because half of what has to be
+ * precached (the icons, the manifest, about.html) never enters the bundle: Vite
+ * copies public/ verbatim, and the order in which it does that relative to the
+ * earlier hooks is not ours to rely on. Reading the directory when the build is
+ * over cannot be wrong about what the build produced.
+ *
+ * Build-only, like the CSP above: in development there is no dist/ and
+ * registerServiceWorker() does nothing (src/register-sw.js).
+ */
+function serviceWorker() {
+  return {
+    name: 'service-worker',
+    apply: 'build',
+    async closeBundle() {
+      const dist = path.join(ROOT, 'dist');
+      const files = (await filesIn(dist)).filter((file) => !NOT_PRECACHED.has(file));
+      const source = await readFile(path.join(ROOT, 'src', 'sw.js'), 'utf8');
+      // The names in assets/ are already content hashes, so hashing the list
+      // gives a new build a new name and an unchanged one the same name — and
+      // the worker's own source is in it, so editing src/sw.js also counts as a
+      // new build. Equal bytes, equal cache: a rebuild of unchanged sources
+      // does not make every client re-download the app.
+      const build = createHash('sha256').update(files.join('\n')).update(source).digest('hex').slice(0, 12);
+
+      for (const token of ["'__BUILD__'", '__PRECACHE__']) {
+        if (!source.includes(token)) this.error(`src/sw.js no longer contains ${token}`);
+      }
+      const filled = source
+        .replace("'__BUILD__'", JSON.stringify(build))
+        .replace('__PRECACHE__', JSON.stringify(files, null, 2));
+      await writeFile(path.join(dist, 'sw.js'), filled);
+      this.info(`sw.js: ${files.length} files, build ${build}`);
+    },
+  };
+}
+
 export default defineConfig({
   // Relative asset URLs: dist/ works from any path (the browser tests serve it at /dist/).
   base: './',
-  plugins: [react(), contentSecurityPolicy()],
+  plugins: [react(), contentSecurityPolicy(), serviceWorker()],
   // React + Material UI make one ~200 kB (gzip) bundle; split routes with lazy() once sections grow.
   build: { chunkSizeWarningLimit: 1000 },
   server: { port: 8080, strictPort: true },

@@ -7,11 +7,16 @@
 
 import { createRoot } from 'react-dom/client';
 import { bootstrap, BootError } from './bootstrap.js';
+import { registerServiceWorker } from './register-sw.js';
 import { loadI18n } from './ui/i18n/index.jsx';
 import { Root } from './ui/Root.jsx';
 
 const root = createRoot(document.getElementById('app'));
 const language = loadI18n();
+
+// Neither awaited nor rendered: it waits for `load` on its own, and the app
+// does not depend on it (src/register-sw.js).
+registerServiceWorker();
 
 Promise.all([bootstrap().then((services) => ({ services }), (error) => ({ error })), language]).then(([result, i18n]) => {
   if (!result.error) return root.render(<Root services={result.services} i18n={i18n} />);

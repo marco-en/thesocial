@@ -14,6 +14,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "serve": "node scripts/serve.js",
+    "icons": "node scripts/make-icons.js",
     "test": "node --test \"test/*.test.js\"",
     "test:browser": "node scripts/test-browser.js",
     "test:live": "node scripts/test-live.js",

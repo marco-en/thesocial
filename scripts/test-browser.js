@@ -1,6 +1,7 @@
 // Browser tests in headless Chrome (no dependencies):
 //   1. test/browser/ — IndexedDB, WebRTC, tab and tracker signaling
 //   2. test/e2e/app-scenario.js — two people using the real app (built first, served at /dist/)
+//   3. test/e2e/offline-start.js — the same app again, with the server stopped
 // A mock WebTorrent tracker runs locally; no real tracker is contacted.
 //
 //   npm run test:browser [-- --screenshots <dir>]     (CHROME_PATH to pick a binary)
@@ -12,6 +13,7 @@ import { startMockTracker } from './lib/mock-tracker.js';
 import { launchChrome } from './lib/chrome.js';
 import { buildApp } from './lib/build.js';
 import { runAppScenario } from '../test/e2e/app-scenario.js';
+import { runOfflineStart } from '../test/e2e/offline-start.js';
 
 const UNIT_TIMEOUT_MS = 120_000;
 
@@ -54,6 +56,15 @@ async function main() {
 
     console.log('\n— app scenario');
     const results = await runAppScenario({ chrome, base: base + appPath, trackerUrl: tracker.url, screenshotDir });
+
+    // Last, because it takes the server away from everything else. close()
+    // alone would wait for Chrome's keep-alive sockets to go idle, so the
+    // open ones are dropped too: the point is that nothing can be fetched.
+    console.log('\n— offline start');
+    server.close();
+    server.closeAllConnections();
+    results.push(...(await runOfflineStart({ chrome, url: `${base}${appPath}/?profile=offline&lang=en` })));
+
     for (const r of results) console.log(r.ok ? `✔ ${r.name} (${r.ms} ms)` : `✘ ${r.name}\n    ${r.error}`);
     const failed = results.filter((r) => !r.ok).length;
     console.log(`\n${results.length - failed} passed, ${failed} failed`);
@@ -62,7 +73,7 @@ async function main() {
   } finally {
     await chrome.close();
     await tracker.close();
-    server.close();
+    if (server.listening) server.close(); // the offline phase may already have
   }
 }
 

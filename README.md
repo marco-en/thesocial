@@ -121,6 +121,12 @@ New to it? **https://thesocial.website/about.html** explains in plain language w
 how to use it, and what it cannot do. It is one static page with no JavaScript and nothing
 fetched; the app's top bar links to it.
 
+On a phone, **install it**: Android browsers offer it themselves, and on an iPhone it is
+Share → *Add to Home Screen*. It then opens from an icon like any other app, and starts
+even with no connection — which for an app with no backend means the copy you installed
+keeps working whatever becomes of the address you got it from
+([docs/INSTALL.md](docs/INSTALL.md)).
+
 That address is a convenience, not an authority: it is this repository's `main` branch
 built into static files. Clone it, build it, host it on your own domain, and you are on the
 same network as everyone else — there is nothing to register and no gatekeeper to ask. The
@@ -160,7 +166,9 @@ The Social works today. Posts, follows, likes, profiles, people, threads (replie
 quotes), images, multiple devices for one identity, password-encrypted backup and restore,
 per-author discovery rooms, mute and block, an interface in seven languages with
 right-to-left mirroring, and private messaging — one-to-one and groups, forward secret,
-with hidden recipients.
+with hidden recipients. It also **installs**: your browser will offer to put it on your
+home screen, where it opens like any other app and starts with no network at all
+([docs/INSTALL.md](docs/INSTALL.md)).
 
 What is next: taking chat off the public log (conversation rooms and strands), which has
 design decisions to settle first. The full picture, milestone by milestone, is in
@@ -186,6 +194,9 @@ server, and nobody in it has to be trusted.
   Double Ratchet, sender keys and epochs for groups.
 - **[docs/SEED.md](docs/SEED.md)** — an always-on peer on a server, so that someone who
   connects when nobody else is around still finds a network.
+- **[docs/INSTALL.md](docs/INSTALL.md)** — installing to a home screen, and why an app with
+  no backend should start with no network: the manifest, the generated icons, and a service
+  worker that precaches one whole build at a time.
 - **[docs/DEPLOY.md](docs/DEPLOY.md)** — the release checklist. The live site is built and
   deployed from `main` by
   [.github/workflows/cloudflare.yml](.github/workflows/cloudflare.yml), which publishes
