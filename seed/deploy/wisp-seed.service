@@ -1,4 +1,4 @@
-; An always-on Wisp peer, as a systemd *user* service: no root, no /etc,
+; An always-on peer of The Social, as a systemd *user* service: no root, no /etc,
 ; nothing outside your own home (seed/README.md).
 ;
 ;   mkdir -p ~/.config/systemd/user
@@ -18,7 +18,7 @@
 ; Restart=always, and neither touches WISP_DATA_DIR, where the identity lives.
 
 [Unit]
-Description=Wisp seed peer
+Description=The Social — seed peer
 Documentation=https://github.com/marco-en/wisp/blob/main/docs/SEED.md
 
 [Service]

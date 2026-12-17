@@ -21,6 +21,9 @@
 
 import { baseSubtag, DEFAULT_LANGUAGE, isLanguage } from './languages.js';
 
+// Keeps the old product's name on purpose: renaming the key would lose the
+// chosen language for everyone already using the app, and gain nothing a user
+// can see (docs/RENAME.md §5).
 export const STORAGE_KEY = 'wisp/lang';
 
 /** The saved choice, or null. Never throws: storage can be disabled or full. */

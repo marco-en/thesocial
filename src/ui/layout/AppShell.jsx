@@ -34,7 +34,7 @@ import { BOTTOM_NAV_HEIGHT, NAV_ITEMS, activeSection } from './navigation.jsx';
 const NAV_WIDTH = 176;
 const CONTENT_WIDTH = 640;
 const SOURCE_URL = 'https://github.com/marco-en/wisp'; // the AGPL asks that users can get the source
-// What Wisp is, in plain language (public/about.html, copied to the site root
+// What The Social is, in plain language (public/about.html, copied to the site root
 // by the build). Relative to the page, so it follows the app wherever it is
 // served from — a fragment and a query string are not part of the path, so
 // `#/p/…` and `?profile=bob` both resolve to the same file.
@@ -96,7 +96,7 @@ function SourceLink() {
 }
 
 /**
- * The way in to the page that explains Wisp to someone who has just arrived.
+ * The way in to the page that explains The Social to someone who has just arrived.
  * A new tab rather than a navigation: leaving the app closes every peer
  * connection, and coming back reloads it.
  */
@@ -143,7 +143,10 @@ function TopBar() {
           className="brand"
           sx={{ fontWeight: 750, fontSize: '1.15rem', letterSpacing: '-0.02em', color: 'inherit', textDecoration: 'none', mr: 'auto' }}
         >
-          wisp
+          {/* The wordmark, deliberately not a translated message: the name is
+              the same in every locale, and it is also the address people type
+              (docs/RENAME.md §8). */}
+          The Social
         </Typography>
         <Chip
           component={RouterLink}

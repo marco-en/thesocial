@@ -1,4 +1,4 @@
-// Links to a wisp (DESIGN.md §4.4): building one, and handing it to the
+// Links to a post (DESIGN.md §4.4): building one, and handing it to the
 // browser's share sheet.
 //
 // The address of a post is the thread page's, `#/p/<author>/<id>`, so a link
@@ -26,7 +26,7 @@ export function postUrl({ id, author }, seed = null, location = globalThis.locat
 
 /**
  * The two links §4.4 offers for one post: the plain address, and the same
- * address carrying the wisp itself. `seeded` is null when the post is too big
+ * address carrying the post itself. `seeded` is null when the post is too big
  * to travel in a link, which is the caller's signal to offer only the plain
  * one.
  *

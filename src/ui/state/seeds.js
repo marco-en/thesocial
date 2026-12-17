@@ -19,7 +19,7 @@ export const useSeeds = () => useServices().seeds ?? null;
 
 /**
  * The entry for a message id: the one this device holds, else one a link
- * carried. A blocked or muted author's wisp is not shown even when a link
+ * carried. A blocked or muted author's post is not shown even when a link
  * carries it (§4.4, §7.3): the whole point of a seed is that it needs no
  * peers, which would otherwise make it the one way to push a post at somebody
  * who has refused to carry them.

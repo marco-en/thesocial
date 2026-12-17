@@ -22,7 +22,12 @@ import rtlPlugin from 'stylis-plugin-rtl';
 
 const caches = {};
 
-/** The Emotion cache for a writing direction ('ltr' or 'rtl'). */
+/**
+ * The Emotion cache for a writing direction ('ltr' or 'rtl').
+ *
+ * The cache key is only the prefix of generated class names, so it kept the old
+ * product's name rather than churning every class for nothing (RENAME.md §5).
+ */
 export function styleCacheFor(direction) {
   const key = direction === 'rtl' ? 'rtl' : 'ltr';
   caches[key] ??=

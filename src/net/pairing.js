@@ -79,7 +79,16 @@ export function normalizePairingCode(input) {
 /** For display: groups of five, e.g. "7K2QD-…". */
 export const formatPairingCode = (code) => code.match(/.{1,5}/g).join('-');
 
-/** The room and the frame key a code stands for. */
+/**
+ * The room and the frame key a code stands for.
+ *
+ * FROZEN STRINGS. `wisp/pair/room/…` is hashed into the tracker topic and
+ * `wisp/pair/v1` is the HKDF info for the frame key, so both are part of the
+ * format rather than branding (docs/RENAME.md §4.3). Change either and a
+ * renamed device and an older one derive a different room, or a different key,
+ * and pairing fails by never connecting — which the interface can only report
+ * as "keep both devices on this page" while nothing is wrong with either.
+ */
 export async function pairingSecrets(code) {
   const topic = PAIRING_TOPIC_PREFIX + (await hashB64url(utf8(`wisp/pair/room/${code}`))).slice(0, 22);
   const key = await secretKey(utf8(code), utf8('wisp/pair/v1'), utf8('frames'));

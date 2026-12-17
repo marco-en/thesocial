@@ -1,7 +1,13 @@
 // 日本語。メッセージの書き方は en.js を参照。
 //
-// 「Wisp」は製品名なのでそのまま。英語の造語 rewisp（他人の投稿を自分のフォロワー
-// に流すこと）は「リウィスプ」とカタカナで通し、コメントを添えるものは「引用」。
+// 「The Social」は製品名：翻訳も意訳もしない（「ザ・ソーシャル」「交流」などにしない）。
+// 同時に入力するアドレス（thesocial.website）でもあるため、訳名は読む人にとって別の
+// 製品になる。すべての言語で英語表記のまま、大文字も含めて保つ（docs/RENAME.md §8）。
+//
+// 旧製品名は Wisp で、投稿は「wisp」と呼んでいたが、今は「投稿」。造語 rewisp は
+// 「リウィスプ」をやめて「リポスト」にした。これらのメッセージのキーは旧名のまま
+// （`composer.rewisp` など）— プロトコル上の型名は凍結されているため
+// （docs/RENAME.md §4.1）。キーの名前は変えないこと。
 //
 // 日本語の複数形は一種類（other）だけなので、数で変わるメッセージは other のみ書く。
 
@@ -18,7 +24,7 @@ export const messages = {
   'shell.yourProfile': 'あなたのプロフィール',
   'shell.you': 'あなた',
   'shell.sourceCode': 'ソースコード',
-  'shell.about': 'Wisp について',
+  'shell.about': 'The Social について',
   'shell.peers': { other: 'ピア {count} 台' },
 
   'theme.system': 'テーマ: システムに合わせる',
@@ -161,7 +167,7 @@ export const messages = {
   'person.looking':
     '投稿を探しています。いま持っている人がオンラインにいません。誰かが来れば、このページが埋まります。',
 
-  'profile.welcomeTitle': 'Wisp へようこそ',
+  'profile.welcomeTitle': 'The Social へようこそ',
   'profile.welcomeText':
     'アカウントもサーバーもありません。あなたの身元はこのブラウザーで作られた鍵のペアで、投稿はブラウザー同士で直接届きます。まずは名前をつけて、相手にわかるようにしましょう。',
   'profile.yourProfile': 'あなたのプロフィール',
@@ -191,10 +197,10 @@ export const messages = {
   'composer.replyPlaceholder': '返信を書く',
   'composer.quotePlaceholder': 'ひとこと添える',
   'composer.post': '投稿',
-  'composer.rewisp': 'リウィスプ',
+  'composer.rewisp': 'リポスト',
   'composer.preparing': '準備中…',
   'composer.replyDialogTitle': '返信',
-  'composer.quoteDialogTitle': '引用してリウィスプ',
+  'composer.quoteDialogTitle': '引用してリポスト',
   'composer.replyingTo': '{name} への返信',
   'composer.them': 'この人',
   'composer.sensitive': 'センシティブな内容',
@@ -223,9 +229,9 @@ export const messages = {
   'composer.altLabel': '画像の説明',
 
   'posts.replyAction': '返信（ここに{replies}）',
-  'posts.rewispAction': 'リウィスプ、または引用',
-  'posts.rewispedAction': 'リウィスプ済み: もう一度、取り消し、または引用',
-  'posts.undoRewisp': 'リウィスプを取り消す',
+  'posts.rewispAction': 'リポスト、または引用',
+  'posts.rewispedAction': 'リポスト済み: もう一度、取り消し、または引用',
+  'posts.undoRewisp': 'リポストを取り消す',
   'posts.like': 'いいね',
   'posts.unlike': 'いいねを取り消す',
 
@@ -235,18 +241,18 @@ export const messages = {
   'thread.noReplies':
     '返信はこの端末に届いていません。返信は書いた人のログに置かれるので、まだ途中にあるものもあります。',
   'thread.replyingTo': '返信先: ',
-  'thread.rewispedBy': '{name} がリウィスプしました',
-  'thread.rewispedByTwo': '{first} と {second} がリウィスプしました',
-  'thread.rewispedByMany': { other: '{first} ほか {count} 人がリウィスプしました' },
+  'thread.rewispedBy': '{name} がリポストしました',
+  'thread.rewispedByTwo': '{first} と {second} がリポストしました',
+  'thread.rewispedByMany': { other: '{first} ほか {count} 人がリポストしました' },
   'thread.missingLooking': 'この投稿を探しています。持っている人がオンラインになれば、ここに出ます。',
   'thread.missingNotYet': 'この投稿はまだこの端末に届いていません。',
-  'thread.fromLink': 'この wisp はリンクと一緒に届いたもので、署名は検証済みです。スレッドの残りを探しています。',
+  'thread.fromLink': 'この投稿はリンクと一緒に届いたもので、署名は検証済みです。スレッドの残りを探しています。',
 
-  'share.action': 'この wisp を共有',
-  'share.title': 'wisp',
+  'share.action': 'この投稿を共有',
+  'share.title': '投稿',
   'share.share': '共有…',
   'share.copyLink': 'リンクをコピー',
-  'share.copySeeded': 'wisp を含むリンクをコピー',
+  'share.copySeeded': '投稿を含むリンクをコピー',
   'share.copySeededHint': '誰もオンラインでなくても開けますが、リンクを扱う相手に本文が見えます',
   'share.copied': 'リンクをコピーしました。',
 
@@ -421,8 +427,8 @@ export const messages = {
   'backup.couldNotMake': 'バックアップを作れませんでした: {reason}',
   'backup.restoreTitle': 'バックアップから復元',
   'backup.restoreIntro':
-    'Wisp からダウンロードしたバックアップファイルを選び、それを作ったときのパスワードを入れてください。',
-  'backup.fileTooLarge': 'このファイルは大きすぎるので、Wisp のバックアップではありません。',
+    'The Social からダウンロードしたバックアップファイルを選び、それを作ったときのパスワードを入れてください。',
+  'backup.fileTooLarge': 'このファイルは大きすぎるので、The Social のバックアップではありません。',
   'backup.couldNotRead': 'バックアップを読めませんでした: {reason}',
   'backup.couldNotRestore': 'バックアップを復元できませんでした: {reason}',
   'backup.summary': '<b>{name}</b>（{id}）のバックアップ。作成日 {date}、{posts}、{images}。',
@@ -446,7 +452,7 @@ export const messages = {
   'devices.removedWarning':
     'このブラウザーは、メイン端末であなたの端末一覧から外されました。ここからの投稿はもうあなたのものとして表示されません。もう一度使うには、サイトのデータを消してつなぎ直してください。',
   'devices.mainIntro':
-    'ほかのスマートフォンやパソコンでも、あなたとして Wisp を使えます。各端末は自分の鍵を持ち、どの端末からの投稿・いいね・フォローもあなたのものとして表示されます。',
+    'ほかのスマートフォンやパソコンでも、あなたとして The Social を使えます。各端末は自分の鍵を持ち、どの端末からの投稿・いいね・フォローもあなたのものとして表示されます。',
   'devices.linkedIntro':
     'このブラウザーはあなたの端末のひとつです。端末の追加と削除はメイン端末で行い、プロフィールとバックアップもそちらで扱います。',
   'devices.mainDevice': 'メイン端末',
@@ -456,7 +462,7 @@ export const messages = {
   'devices.add': '端末を追加',
   'devices.addTitle': '端末を追加',
   'devices.addIntro':
-    '新しいスマートフォンかパソコンで Wisp を開き、ようこそ画面で <b>既存のアカウントにつなぐ</b> を選んでください。コードが表示されるので、それをここに入れます。2 台が互いを見つけるまで、このページを離れないでください。',
+    '新しいスマートフォンかパソコンで The Social を開き、ようこそ画面で <b>既存のアカウントにつなぐ</b> を選んでください。コードが表示されるので、それをここに入れます。2 台が互いを見つけるまで、このページを離れないでください。',
   'devices.codeLabel': '新しい端末のコード',
   'devices.badCode': 'コードは英数字 {length} 文字です。新しい端末に表示されているものです。',
   'devices.looking': '新しい端末を探しています…',
@@ -496,7 +502,7 @@ export const messages = {
   'boot.insecureText': 'HTTPS で開いてください。開発中は http://localhost でも構いません。',
   'boot.unsupported': 'このブラウザーには対応していません',
   'boot.unsupportedText':
-    'Wisp は Web Crypto API の Ed25519 と X25519 を使います。新しい版の Chrome、Edge、Firefox、Safari をお使いください。',
+    'The Social は Web Crypto API の Ed25519 と X25519 を使います。新しい版の Chrome、Edge、Firefox、Safari をお使いください。',
   'boot.alreadyOpen': '別のタブで開いています',
   'boot.alreadyOpenText':
     'プロフィール「{profile}」はこのブラウザーの別のタブで開いています。そのタブを使うか、?profile=<名前> を付けて別のプロフィールを開いてください。',
@@ -506,11 +512,11 @@ export const messages = {
   'errors.backup.notMainDevice': 'バックアップはメイン端末で取ります。この端末にはメインの鍵がありません。',
   'errors.backup.passwordTooShort': 'パスワードは {min} 文字以上にしてください。',
   'errors.backup.keysNotExportable': 'このブラウザーは鍵を書き出さないので、バックアップできません。',
-  'errors.backup.tooLarge': 'このファイルは大きすぎるので、Wisp のバックアップではありません。',
-  'errors.backup.notABackup': 'これは Wisp のバックアップファイルではありません。',
+  'errors.backup.tooLarge': 'このファイルは大きすぎるので、The Social のバックアップではありません。',
+  'errors.backup.notABackup': 'これは The Social のバックアップファイルではありません。',
   'errors.backup.wrongPassword': 'パスワードが違うか、ファイルが壊れています。',
   'errors.backup.newerVersion':
-    'このバックアップは新しい版の Wisp で作られています。このページを更新（再読み込み）してからもう一度お試しください。',
+    'このバックアップは新しい版の The Social で作られています。このページを更新（再読み込み）してからもう一度お試しください。',
   'errors.backup.forked':
     'このブラウザーには、その身元のログの別の版がすでに入っています。復元すると枝分かれしてしまうので、何も変更していません。',
 

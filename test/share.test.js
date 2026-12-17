@@ -1,4 +1,4 @@
-// Building a link to a wisp (DESIGN.md §4.4).
+// Building a link to a post (DESIGN.md §4.4).
 //
 // The trap this guards is the query string: `?profile=` and `?trackers=`
 // belong to the tab they were typed in (bootstrap.js), so a link copied from a
@@ -49,7 +49,7 @@ test('a post’s link carries no trace of the tab it was copied from', async () 
 });
 
 test('both links are offered, and the seeded one decodes to the post', async () => {
-  const { entry, profile } = await post('A wisp to share');
+  const { entry, profile } = await post('A post to share');
   const { plain, seeded } = await postLinks(entry, profile, loc());
 
   assert.equal(plain, postUrl({ id: entry.id, author: entry.msg.author }, null, loc()));
@@ -60,7 +60,7 @@ test('both links are offered, and the seeded one decodes to the post', async () 
   const [path, query] = url.hash.slice(1).split('?');
   const [, , author, id] = path.split('/');
   const seed = await decodeSeed(new URLSearchParams(query).get('s'), id, author);
-  assert.equal(seed.post.msg.body.text, 'A wisp to share');
+  assert.equal(seed.post.msg.body.text, 'A post to share');
   assert.equal(seed.profile.msg.body.name, 'Ada');
 });
 
@@ -76,7 +76,7 @@ test('the seed lives in the fragment, which browsers do not send to the host', a
 });
 
 test('only the plain link is offered for a post too big to travel', async () => {
-  // High-entropy text doesn't compress, so the longest wisps run past the cap.
+  // High-entropy text doesn't compress, so the longest posts run past the cap.
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   const noise = Array.from({ length: 4000 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
   const { entry } = await post(noise);
@@ -91,17 +91,17 @@ test('sharing never throws when the browser has no share sheet', async () => {
   try {
     // Node has a navigator without `share`; make the absence explicit anyway.
     Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
-    assert.equal(await shareUrl('https://example.invalid/#/p/a/b', 'A wisp'), false);
+    assert.equal(await shareUrl('https://example.invalid/#/p/a/b', 'A post'), false);
 
     // A sheet the person dismissed is a refusal, not a crash: the caller copies instead.
     Object.defineProperty(globalThis, 'navigator', {
       value: { share: () => Promise.reject(new Error('AbortError')) },
       configurable: true,
     });
-    assert.equal(await shareUrl('https://example.invalid/#/p/a/b', 'A wisp'), false);
+    assert.equal(await shareUrl('https://example.invalid/#/p/a/b', 'A post'), false);
 
     Object.defineProperty(globalThis, 'navigator', { value: { share: () => Promise.resolve() }, configurable: true });
-    assert.equal(await shareUrl('https://example.invalid/#/p/a/b', 'A wisp'), true);
+    assert.equal(await shareUrl('https://example.invalid/#/p/a/b', 'A post'), true);
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: navigator, configurable: true });
   }

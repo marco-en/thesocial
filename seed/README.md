@@ -1,7 +1,7 @@
-# Wisp seed — runbook
+# The Social — seed runbook
 
-An always-on Wisp peer: the deployed app in a headless Chromium, in a tab that never
-closes, so that someone who opens Wisp when nobody else is around still meets a peer that
+An always-on peer of The Social: the deployed app in a headless Chromium, in a tab that never
+closes, so that someone who opens The Social when nobody else is around still meets a peer that
 holds the network. The design, and what it does and does not buy, is
 [docs/SEED.md](../docs/SEED.md).
 
@@ -22,7 +22,7 @@ that is avoidable — see below.
 
 ## 1. A box
 
-1 vCPU, 2 GB RAM, 20 GB disk is plenty — Chromium is the expensive part, not Wisp. Keep the
+1 vCPU, 2 GB RAM, 20 GB disk is plenty — Chromium is the expensive part, not The Social. Keep the
 disk under about 60% full: the browser's storage quota is a share of what is *free*, so a
 full disk shrinks the archive rather than failing loudly.
 
@@ -57,7 +57,7 @@ install` and set `WISP_CHROME` instead:
 | | |
 |---|---|
 | **Debian** | `apt install chromium` — a proper package with its dependencies: `/usr/bin/chromium` |
-| **Ubuntu** | Google Chrome's own `.deb` (`dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb`): `/usr/bin/google-chrome-stable`. **Not** `apt install chromium`, which is a snap — a confined browser cannot open a `--user-data-dir` outside your home, and it fails in a way that looks like a Wisp bug |
+| **Ubuntu** | Google Chrome's own `.deb` (`dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb`): `/usr/bin/google-chrome-stable`. **Not** `apt install chromium`, which is a snap — a confined browser cannot open a `--user-data-dir` outside your home, and it fails in a way that looks like a bug in The Social |
 
 If the browser is there but will not start, it is missing system libraries, and puppeteer's
 troubleshooting page lists them (`libnss3`, `libatk-bridge2.0-0`, `libgbm1`,
@@ -118,7 +118,7 @@ what it does own is the seed's private key (§4).
 - Trackers are outbound `wss://` (TCP 443), used only to pass offers and answers.
 - WebRTC is hole-punched. Both peers send UDP to each other's candidates, and a stateful
   firewall lets the replies back in — UFW's default rules accept
-  `ctstate RELATED,ESTABLISHED` — which is the same mechanism that makes Wisp work on a
+  `ctstate RELATED,ESTABLISHED` — which is the same mechanism that makes The Social work on a
   phone behind a home router.
 - Nothing in the seed binds a TCP port. Chromium's debugging port is bound to `127.0.0.1`
   on an ephemeral port, for the driver only.
@@ -154,7 +154,7 @@ is how you will know whether it is finding anyone.
 is optional; this is a whole configuration:
 
 ```sh
-WISP_NAME=Wisp Seed
+WISP_NAME=The Social — Seed
 WISP_MODE=archive
 WISP_DATA_DIR=/home/you/.wisp-seed
 ```
@@ -169,11 +169,11 @@ WISP_MODE=relay node seed.js
 
 | Variable | Default | What it does |
 |---|---|---|
-| `WISP_URL` | `https://marco-en.github.io/wisp/` | The app to run. Point it at a local `dist/` for a dry run |
+| `WISP_URL` | `https://thesocial.website/` | The app to run. Point it at a local `dist/` for a dry run |
 | `WISP_PROFILE` | `seed` | `?profile=`: which database and identity, 1–32 of `A-Za-z0-9_-` |
-| `WISP_NAME` | `Wisp Seed` | Published as its name. Changing it and restarting republishes |
+| `WISP_NAME` | `The Social — Seed` | Published as its name. Changing it and restarting republishes |
 | `WISP_BIO` | a sentence saying what it is | Likewise. Empty for none |
-| `WISP_DATA_DIR` | `~/.wisp-seed` | Chromium's profile. **This is the identity and the archive** — back it up |
+| `WISP_DATA_DIR` | `~/.wisp-seed` | Chromium's profile. **This is the identity and the archive** — back it up. Keeps the old product's name on purpose (docs/RENAME.md §7) |
 | `WISP_MODE` | `archive` | `archive`: follow people, keep their images. `relay`: follow nobody, text only |
 | `WISP_IMAGES` | from the mode | `always` \| `unmetered` \| `never`, overriding the mode |
 | `WISP_FOLLOW` | — | Author ids to follow, comma-separated, whether or not it has heard of them |

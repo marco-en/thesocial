@@ -475,7 +475,7 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       if (current !== alicePostId) throw new Error('the thread page should show the answered post, highlighted');
     });
 
-    await step('a rewisp by someone you follow brings the post into your feed, saying who passed it on', async () => {
+    await step('a repost by someone you follow brings the post into your feed, saying who passed it on', async () => {
       const carolId = await carol.evaluate('window.__carol.id');
       await bob.page.bringToFront();
       await bob.go(`#/u/${carolId}`);
@@ -485,8 +485,8 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
 
       await carol.evaluate(`window.__carol.rewisp(${js(alicePostId)}, ${js(aliceId)})`);
       await bob.go('#/home');
-      await bob.page.waitFor(bob.postExpr('Hello from Alice! 👋', `?.querySelector('.rewisp-line')?.textContent === 'Carol rewisped'`), {
-        message: "the rewisp line on alice's post",
+      await bob.page.waitFor(bob.postExpr('Hello from Alice! 👋', `?.querySelector('.rewisp-line')?.textContent === 'Carol reposted'`), {
+        message: "the repost line on alice's post",
         timeout: 20_000,
       });
       const cards = await bob.page.evaluate(
@@ -494,20 +494,20 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       );
       if (cards !== 1) throw new Error(`a post already in the feed should gain the line, not a second card (${cards} cards)`);
       await bob.page.waitFor(bob.postExpr('Hello from Alice! 👋', `?.querySelector('.rewisp-count')?.textContent === '1'`), {
-        message: 'the rewisp counted on the post',
+        message: 'the repost counted on the post',
       });
 
-      // A rewisp of a post nobody here has: the feed says so instead of hiding it.
+      // A repost of a post nobody here has: the feed says so instead of hiding it.
       const { id: nobody } = await createIdentity();
       await carol.evaluate(`window.__carol.rewisp(${js('M'.repeat(43))}, ${js(nobody)})`);
       await bob.page.waitFor(
-        `[...document.querySelectorAll('.post.missing')].some((p) => p.querySelector('.rewisp-line')?.textContent === 'Carol rewisped' && p.querySelector('.missing-post'))`,
+        `[...document.querySelectorAll('.post.missing')].some((p) => p.querySelector('.rewisp-line')?.textContent === 'Carol reposted' && p.querySelector('.missing-post'))`,
         { message: 'a placeholder for the post that has not arrived', timeout: 20_000 },
       );
       await bob.page.waitFor(`document.querySelector('.post.missing .post-text') === null`, { message: 'nothing invented for it' });
     });
 
-    await step('a quote rewisp carries the post it quotes', async () => {
+    await step('a quote repost carries the post it quotes', async () => {
       await carol.evaluate(`window.__carol.quote(${js(alicePostId)}, ${js(aliceId)}, 'Worth reading:')`);
       await bob.page.waitFor(bob.postExpr('Worth reading:', `?.querySelector('.quote .post-text')?.textContent === 'Hello from Alice! 👋'`), {
         message: 'the quoted post inside the card',
@@ -530,7 +530,7 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
     });
 
     // The buttons that write them (DESIGN.md §4.3): the reply box under a
-    // thread, the reply dialog on a feed card, and the rewisp menu.
+    // thread, the reply dialog on a feed card, and the repost menu.
     await step('the box under a thread writes a reply, and it reaches the others', async () => {
       await alice.page.bringToFront();
       await alice.go(`#/p/${aliceId}/${alicePostId}`);
@@ -574,7 +574,7 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       await alice.page.waitFor(alice.postExpr('Replying from Bob'), { message: "bob's reply at alice", timeout: 20_000 });
     });
 
-    await step('the rewisp button passes a post on, and the menu takes it back', async () => {
+    await step('the repost button passes a post on, and the menu takes it back', async () => {
       await bob.page.bringToFront();
       await bob.go('#/home');
       await post(bob, 'Something worth passing on');
@@ -583,7 +583,7 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       await alice.go('#/everyone');
       await alice.page.waitFor(alice.postExpr('Something worth passing on'), { message: "bob's post at alice", timeout: 20_000 });
       await alice.page.evaluate(alice.postExpr('Something worth passing on', `.querySelector('.rewisp').click()`));
-      await alice.page.waitFor(`document.querySelector('.rewisp-menu .do-rewisp')?.textContent === 'Rewisp'`, { message: 'the rewisp menu' });
+      await alice.page.waitFor(`document.querySelector('.rewisp-menu .do-rewisp')?.textContent === 'Repost'`, { message: 'the repost menu' });
       if (screenshotDir) await new Promise((r) => setTimeout(r, 400)); // let the menu settle
       await shot(alice.page, '06d-rewisp');
       await alice.click('.rewisp-menu .do-rewisp');
@@ -593,14 +593,14 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       );
       await bob.page.bringToFront();
       await bob.page.waitFor(bob.postExpr('Something worth passing on', `?.querySelector('.rewisp-count')?.textContent === '1'`), {
-        message: 'the rewisp at bob',
+        message: 'the repost at bob',
         timeout: 20_000,
       });
 
-      // Undoing it is a second rewisp saying false: the count goes back down.
+      // Undoing it is a second repost saying false: the count goes back down.
       await alice.page.bringToFront();
       await alice.page.evaluate(alice.postExpr('Something worth passing on', `.querySelector('.rewisp').click()`));
-      await alice.page.waitFor(`document.querySelector('.rewisp-menu .do-rewisp')?.textContent === 'Undo rewisp'`, { message: 'the menu offers undoing' });
+      await alice.page.waitFor(`document.querySelector('.rewisp-menu .do-rewisp')?.textContent === 'Undo repost'`, { message: 'the menu offers undoing' });
       await alice.click('.rewisp-menu .do-rewisp');
       await alice.page.waitFor(alice.postExpr('Something worth passing on', `?.querySelector('.rewisp[aria-pressed=false] .rewisp-count')?.textContent === '0'`), {
         message: 'passed on no longer',
@@ -612,7 +612,7 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       });
     });
 
-    await step('Quote in the rewisp menu writes a post carrying the other one', async () => {
+    await step('Quote in the repost menu writes a post carrying the other one', async () => {
       await alice.page.bringToFront();
       await alice.page.evaluate(alice.postExpr('Something worth passing on', `.querySelector('.rewisp').click()`));
       await alice.page.waitFor(`document.querySelector('.rewisp-menu .do-quote')`, { message: 'Quote in the menu' });
@@ -1176,14 +1176,14 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       assert.ok((await carol.evaluate('window.__carol.dms().length')) >= 2, 'the messages themselves are still there');
     });
 
-    await step('the share menu offers a plain link and one with the wisp in it', async () => {
+    await step('the share menu offers a plain link and one with the post in it', async () => {
       await bob.page.bringToFront();
       await bob.go('#/everyone');
       await bob.page.waitFor(bob.postExpr('Hello from Alice! 👋', `?.querySelector('.share')`), { message: 'the share button' });
       await bob.page.evaluate(bob.postExpr('Hello from Alice! 👋', `.querySelector('.share').click()`));
       await bob.page.waitFor(`document.querySelector('.share-menu .do-copy-link')?.textContent === 'Copy link'`, { message: 'the share menu' });
-      // A text wisp fits a link, so the seeded item is offered beside it.
-      await bob.page.waitFor(`document.querySelector('.share-menu .do-copy-seeded')?.textContent.includes('Copy link with the wisp in it')`, {
+      // A text post fits a link, so the seeded item is offered beside it.
+      await bob.page.waitFor(`document.querySelector('.share-menu .do-copy-seeded')?.textContent.includes('Copy link with the post in it')`, {
         message: 'the seeded item',
       });
       await shot(bob.page, '09a-share-menu');
@@ -1191,7 +1191,7 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       await bob.page.waitFor(`!document.querySelector('.share-menu .do-copy-link')`, { message: 'the menu closes' });
     });
 
-    await step('a seeded link opens a wisp nobody on the network has', async () => {
+    await step('a seeded link opens a post nobody on the network has', async () => {
       // Written here, in Node, and never given to any peer: the only way this
       // post can appear in a browser is the link itself (DESIGN.md §4.4).
       const stranger = await createIdentity();
@@ -1238,10 +1238,10 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       await dave.go(link(`${seed.slice(0, 40)}${seed[40] === 'A' ? 'B' : 'A'}${seed.slice(41)}`));
       await dave.page.waitFor(`document.querySelector('.post.missing .missing-post')`, { message: 'a damaged seed is dropped' });
 
-      // 4. The real seed: the wisp appears, marked as having come from the link.
+      // 4. The real seed: the post appears, marked as having come from the link.
       await dave.go(link(seed));
       await dave.page.waitFor(`document.querySelector('.post.seeded .post-text')?.textContent === 'Carried by the link itself'`, {
-        message: 'the seeded wisp',
+        message: 'the seeded post',
       });
       await dave.page.waitFor(`document.querySelector('.seeded-note')`, { message: 'the note saying it came with the link' });
       // The profile travelled with it, so the card shows a name, not a short id.
@@ -1256,7 +1256,7 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       // person's own feed and profile are untouched by a stranger's link.
       await dave.go('#/home');
       await dave.page.waitFor(`document.querySelector('.welcome')`, { message: 'still no identity of their own' });
-      assert.equal(await dave.text('.post .post-text'), null, 'the seeded wisp is in no feed');
+      assert.equal(await dave.text('.post .post-text'), null, 'the seeded post is in no feed');
       await dave.go('#/everyone');
       await new Promise((r) => setTimeout(r, 200));
       const inEveryone = await dave.page.evaluate(

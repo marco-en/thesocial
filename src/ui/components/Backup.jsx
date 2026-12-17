@@ -44,6 +44,10 @@ function saveFile(bytes, name) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+// `wisp-backup-….wisp`, with the old product's name: the extension and the
+// file's magic are frozen so that backups people already hold keep opening
+// (docs/RENAME.md §4.4), and a `thesocial-backup-….wisp` would only look like a
+// mismatch. The interface calls it a backup from The Social in words instead.
 function backupFileName(id, ts) {
   const d = new Date(ts);
   const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

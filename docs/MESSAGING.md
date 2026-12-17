@@ -1,4 +1,4 @@
-# Wisp — Messaging: DMs and group chat
+# The Social — Messaging: DMs and group chat
 
 Status: **stage A built · stage B built · stage C: group chat built and usable, strands
 proposed** · 2026-12-12
@@ -118,7 +118,7 @@ Three things we do **not** attempt, written here so they are not discovered late
 - **Anonymity.** The sender of a frame is the author of the log it sits in. Hidden
   recipients hide one half of the pair, never both.
 - **Deniability.** Signal's MACs give a recipient no way to prove to a third party who
-  wrote a message. Wisp's frames are Ed25519-signed, because an unsigned message cannot
+  wrote a message. The Social's frames are Ed25519-signed, because an unsigned message cannot
   enter a log at all (§4). A recipient who reveals a message key hands over a
   transferable proof of authorship. This is inherent to self-authenticating logs; it is a
   trade we make for store-and-forward with no server.
@@ -186,6 +186,13 @@ inside one conversation:
   strandClaim = canonicalize({ t: "wisp/strand", convo: <group id>, device: <device key> })
   proof       = Ed25519(device key) over strandClaim
   ```
+
+  The `wisp/` prefix is not a leftover to tidy: it is the namespace `wisp/device` and
+  `wisp/prekey` already use, and those are frozen because they are signed
+  ([RENAME.md](RENAME.md) §4.2). `wisp/strand` is not written anywhere yet, so it *could*
+  be named freely — but a bundle that mixed `wisp/device` with `thesocial/strand` would
+  only invite someone to "fix" the inconsistency in the direction that breaks signatures.
+  One namespace, and it keeps the old product's name.
 
   So members know which member a strand belongs to, and nobody can plant one. The link
   between a strand and an identity never appears in public, because the announcement
@@ -339,7 +346,7 @@ choose the same one without talking about it.
 
 ### 4.4 The ratchet
 
-Standard Double Ratchet, with header encryption, which Wisp wants anyway (§5 here):
+Standard Double Ratchet, with header encryption, which The Social wants anyway (§5 here):
 
 - **DH ratchet**: each side sends a new X25519 public key in the header when it next
   speaks after receiving; `RK, CK = HKDF(RK, X25519(…))`. Every round trip gives
@@ -903,7 +910,7 @@ window is still until the removal reaches the others.
 
 ## 13. Verification, and when keys change
 
-Wisp starts ahead here: **the user ID is the public key**, shown next to every name
+The Social starts ahead here: **the user ID is the public key**, shown next to every name
 already (§3), so there is no trust-on-first-use problem for the identity key and no
 "safety number" to invent. Verifying a contact is comparing the 43-character id, in
 person or over a channel you trust — or scanning it.
@@ -1372,7 +1379,7 @@ For stages B and C:
 - **Metadata about volume** survives stage A and B; only stage C removes it.
 - **A removed device or member keeps what it already had.** Nothing can change that.
 - **Group size is capped at 64.** This is not a design for a public channel; a channel
-  wants a different shape — a log and followers, which Wisp already is.
+  wants a different shape — a log and followers, which The Social already is.
 - **No multi-device ratchet state sync**: each device is its own participant, so "seen on
   my phone" is not a thing any device can know about another.
 

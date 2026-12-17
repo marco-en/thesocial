@@ -1,4 +1,4 @@
-# Wisp — Seed peer
+# The Social — Seed peer
 
 Status: built, not yet deployed · Last updated: 2026-12-11
 
@@ -6,7 +6,7 @@ Built in [seed/](../seed/), with the deployment runbook in
 [seed/README.md](../seed/README.md); nothing in `src/` was changed. §10 lists what the app
 could later do to help, none of it needed to start.
 
-A **seed** is an ordinary Wisp peer that never closes its tab: the real app, in a headless
+A **seed** is an ordinary peer of The Social that never closes its tab: the real app, in a headless
 Chromium on a VPS, driven by a small Node script. It exists for one reason — a network
 with nobody online shows a newcomer an empty feed, and no first user ever has a reason to
 come back. The seed is the peer that is always there to hand them the network.
@@ -15,7 +15,7 @@ It is deliberately *not* a server. It gets no API, no privileged frame, no write
 anyone's log; it speaks the same protocol as a phone in a pocket (DESIGN.md §7) and the rest
 of the network cannot tell it apart from one, except that it is always up. Nothing in
 `src/` needs to know it exists — stage 1 below runs against the deployed app at
-<https://marco-en.github.io/wisp/> with **zero changes to the app**.
+<https://thesocial.website/> with **zero changes to the app**.
 
 ---
 
@@ -78,7 +78,7 @@ to run `npm test`.
   │          └── Chromium --headless=new                        │
   │                --user-data-dir=~/.wisp-seed/chrome          │
   │                └── one tab:                                 │
-  │                    marco-en.github.io/wisp/?profile=seed    │
+  │                    thesocial.website/?profile=seed          │
   │                      · identity + logs in IndexedDB         │
   │                      · WebRTC to peers                      │
   │                      · wss:// to public trackers            │
@@ -196,7 +196,7 @@ being enough:
 | Image cache (unfollowed) | 100 MB LRU | `DEFAULT_CACHE_BYTES` |
 
 A seed at full stretch is 30 WebRTC connections and a few WebSockets: a rounding error on
-any VPS. The expensive part of this deployment is Chromium, not Wisp.
+any VPS. The expensive part of this deployment is Chromium, not The Social.
 
 **Firewall.** Nothing needs opening inbound: the trackers are outbound `wss://`, WebRTC is
 hole-punched, and a stateful firewall's `RELATED,ESTABLISHED` rule is what lets the replies
@@ -232,11 +232,11 @@ root to read.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `WISP_URL` | `https://marco-en.github.io/wisp/` | The app to run. A local `dist/` for a dry run |
+| `WISP_URL` | `https://thesocial.website/` | The app to run. A local `dist/` for a dry run |
 | `WISP_PROFILE` | `seed` | `?profile=`: database and identity name |
-| `WISP_NAME` | `Wisp Seed` | Name used at onboarding |
+| `WISP_NAME` | `The Social — Seed` | Name used at onboarding |
 | `WISP_BIO` | (a sentence saying what it is) | Published once |
-| `WISP_DATA_DIR` | `~/.wisp-seed` | Chromium profile; **this is the identity** |
+| `WISP_DATA_DIR` | `~/.wisp-seed` | Chromium profile; **this is the identity**. Keeps the old name on purpose (RENAME.md §7) |
 | `WISP_MODE` | `archive` | `archive` or `relay` (§4) |
 | `WISP_IMAGES` | from the mode | `always` \| `unmetered` \| `never` |
 | `WISP_FOLLOW` | — | Comma-separated author ids to follow at any cost |
@@ -287,7 +287,7 @@ directly, once, in the runbook:
   dependencies (`/usr/bin/chromium`). On Ubuntu, Google Chrome's own `.deb`
   (`/usr/bin/google-chrome-stable`), because Ubuntu's `chromium` is a snap and a confined
   browser cannot open a `--user-data-dir` outside the user's home — it fails in a way that
-  looks like a Wisp bug.
+  looks like a bug in The Social.
 - **If it won't start**, it is missing system libraries, which puppeteer's troubleshooting
   page lists (`libnss3`, `libatk-bridge2.0-0`, `libgbm1`, `libxkbcommon0`,
   `libpango-1.0-0`, `libasound2`…) — the only line in the runbook that really wants
@@ -383,7 +383,7 @@ test.
   retroactively. Worth saying out loud because it is the question everyone asks about a
   node like this.
 - **The trackers see its IP** and every room it joins, as with any peer.
-- **AGPL §13.** The seed is a modified/extended deployment of Wisp being run for others to
+- **AGPL §13.** The seed is a modified/extended deployment of The Social being run for others to
   use over a network. Keeping `seed/` in this repository, which is public, is what keeps
   that obligation satisfied without further thought.
 - **Not a single point of failure, if there are two.** Two seeds, different providers,

@@ -1,4 +1,4 @@
-# Wisp — Design
+# The Social — Design
 
 Status: draft · Last updated: 2026-12-16
 
@@ -65,7 +65,7 @@ plain ES modules with no dependencies, loaded directly by Node and by the browse
 | [src/core/crypto.js](../src/core/crypto.js) | Ed25519 sign/verify, X25519 sealed boxes (hidden recipients), password and shared-secret encryption, key export/import, the ratchet's primitives (X25519 agreement, HKDF, HMAC, AES-GCM) |
 | [src/core/feed.js](../src/core/feed.js) | Message format, per-type body schemas, `createMessage`, `verifyMessage` |
 | [src/core/refs.js](../src/core/refs.js) | What a message points at: a reply's parent and root, a quoted post, a rewisp target |
-| [src/core/seed.js](../src/core/seed.js) | Links that carry a wisp: encoding a signed post into a URL, proving it is the one the link names, and the side store it lives in (§4.4) |
+| [src/core/seed.js](../src/core/seed.js) | Links that carry a post: encoding a signed post into a URL, proving it is the one the link names, and the side store it lives in (§4.4) |
 | [src/core/identity.js](../src/core/identity.js) | Keypairs, load-or-create from a backend; on a linked device, the root id it belongs to |
 | [src/core/devices.js](../src/core/devices.js) | Which logs belong to which person: `device` links in root logs, removal, `rootOf`, `logsOf` (§3.2) |
 | [src/core/backup.js](../src/core/backup.js) | Identity backup: encrypted `.wisp` file with keys, own logs (devices included), own images, and conversations with their pictures; open, check, restore (§3.1) |
@@ -107,9 +107,9 @@ plain ES modules with no dependencies, loaded directly by Node and by the browse
 | [src/ui/i18n/](../src/ui/i18n/) | The interface's language: which one to show and remembering it, the message catalogues (one lazy chunk per language), plurals and placeholders, dates and sizes, error codes from `core`/`net` (§10) |
 | [src/ui/App.jsx](../src/ui/App.jsx) | Providers and hash routes: `#/home`, `#/everyone`, `#/people`, `#/messages`, `#/messages/<id>` (one conversation, with a person or a group), `#/network`, `#/me`, `#/u/<id>`, `#/p/<author>/<id>` (a post and its thread) |
 | [src/ui/layout/](../src/ui/layout/) | App bar, side navigation (wide screens), bottom navigation (phones); `NAV_ITEMS` lists the sections |
-| [src/ui/state/](../src/ui/state/) | Hooks over the services: `useServices`, `useViews` (derived data), `useNetworkState`, `usePublish`, `useToast`, `useWantAuthor` (ask for a log a placeholder is waiting for), `useEntry`/`useName`/`useSeedFromLink` (a wisp that came in a link), `useChats`/`useConversation` (conversations) and `useAttachmentUrl` (fetch and decrypt a DM's picture), `useEmitterVersion` (any core emitter → re-render), `usePersistentState` |
-| [src/ui/lib/](../src/ui/lib/) | Client-side image resizing (worker included), sizes and formats, sharing a link to a wisp, formatting helpers |
-| [src/ui/components/](../src/ui/components/) | Shared pieces: post card and its reply/rewisp/like/share buttons, feed and post lists, quote cards and placeholders, composer (posts, replies and quotes, in a card or a dialog), sharing a link to a wisp, profile form, devices and linking, backup and restore, avatars, follow and message buttons, message bubbles and the conversation box, groups (making one, who is in it, adding, renaming, leaving), mute and block, status dots, copy/code boxes |
+| [src/ui/state/](../src/ui/state/) | Hooks over the services: `useServices`, `useViews` (derived data), `useNetworkState`, `usePublish`, `useToast`, `useWantAuthor` (ask for a log a placeholder is waiting for), `useEntry`/`useName`/`useSeedFromLink` (a post that came in a link), `useChats`/`useConversation` (conversations) and `useAttachmentUrl` (fetch and decrypt a DM's picture), `useEmitterVersion` (any core emitter → re-render), `usePersistentState` |
+| [src/ui/lib/](../src/ui/lib/) | Client-side image resizing (worker included), sizes and formats, sharing a link to a post, formatting helpers |
+| [src/ui/components/](../src/ui/components/) | Shared pieces: post card and its reply/rewisp/like/share buttons, feed and post lists, quote cards and placeholders, composer (posts, replies and quotes, in a card or a dialog), sharing a link to a post, profile form, devices and linking, backup and restore, avatars, follow and message buttons, message bubbles and the conversation box, groups (making one, who is in it, adding, renaming, leaving), mute and block, status dots, copy/code boxes |
 | [src/ui/pages/](../src/ui/pages/) | One component per section; the network section is split into cards |
 
 Conventions:
@@ -349,7 +349,7 @@ Modelled on Secure Scuttlebutt.
 | `post`    | `{ text?, images?, sensitive?, reply?, quote? }`: text, 1–4 images (§4.1), or both; `reply` makes it a reply, `quote` a quote rewisp (§4.3) |
 | `follow`  | `{ target, following: bool }` |
 | `like`    | `{ target, value: bool }` |
-| `rewisp`  | `{ target, value: bool }` — passing someone's post on unchanged (§4.3) |
+| `rewisp`  | `{ target, value: bool }` — passing someone's post on unchanged (§4.3); the interface calls this a **repost** |
 | `dm`      | encrypted envelope (§7) |
 | `chat`    | `{ k: [ { t, h, w } … ], c }`: a ratcheted frame (docs/MESSAGING.md §5) |
 | `prekeys` | `{ ik, spk, spkSig, exp }`: a device's messaging keys (docs/MESSAGING.md §4.2) |
@@ -357,6 +357,17 @@ Modelled on Secure Scuttlebutt.
 | `block`   | `{ target, value: bool }` — refusing to carry or show someone (§7.3; designed, written nowhere yet) |
 
 State changes are new messages, never edits; the latest one wins.
+
+**Names on the wire do not follow the product's name.** The project was called Wisp, a
+post was "a wisp" and passing one on was "to rewisp"; it is now The Social, and the
+interface says *post* and *repost*. The wire kept the old words, deliberately: the type
+`rewisp`, the signed claims `wisp/device` and `wisp/prekey` (below), the pairing strings
+`wisp/pair/room/…` and `wisp/pair/v1`, and the backup magic `WISPBAK1` are **frozen**.
+Each is inside a hash, a signature or a file somebody already holds, and the validation
+rule below is what makes renaming one unrecoverable rather than merely awkward — a
+renamed type is rejected, and the `seq`/`prev` chain then turns every later message of
+that log into a gap, silently and permanently, for every client that has not updated. The
+reasoning, and the full list, is in [RENAME.md](RENAME.md) §4. Do not tidy these.
 
 `chat` and `prekeys` landed by the two-release rule below, for messaging stage B
 (docs/MESSAGING.md §18): release 1 accepted, stored and replicated both and wrote
@@ -638,7 +649,7 @@ themselves — the box under a thread, the reply dialog on a feed card (and the 
 clears), the rewisp menu passing a post on and taking it back, and Quote writing a post
 that carries another.
 
-### 4.4 Links to a wisp
+### 4.4 Links to a post
 
 *Built, in the fragment form below ([src/core/seed.js](../src/core/seed.js),
 [src/ui/lib/share.js](../src/ui/lib/share.js), [src/ui/state/seeds.js](../src/ui/state/seeds.js),
@@ -667,7 +678,7 @@ shared — which the rest of this section turns out to depend on.
 |--------------|---------------|
 | Holds the post | The thread, at once |
 | Runs the app, doesn't hold the post | The §4.3 placeholder with its searching dot; the post appears if the log arrives |
-| A browser that has never run Wisp | An identity is created silently (`bootstrap`), so nothing gates the page — but it stays a placeholder until the author's **whole log, from seq 1,** has arrived |
+| A browser that has never run The Social | An identity is created silently (`bootstrap`), so nothing gates the page — but it stays a placeholder until the author's **whole log, from seq 1,** has arrived |
 | Nobody online holds the log | A placeholder, for good |
 
 The last two rows are what the seed is for, and the third is structural: the store needs
@@ -724,7 +735,7 @@ counts the use when it opens.
 **What a seed is worth beyond links.** It needs no peers, no trackers and no network: a
 seeded link renders when the whole network is dark. That fixes the fourth row of the
 table above, which nothing else in this design does — a seeded link is a permanent,
-verifiable, serverless copy of one wisp. Images render too, from the inline `thumb` of
+verifiable, serverless copy of one post. Images render too, from the inline `thumb` of
 §4.1, with no blob transfer: a blurred placeholder at the right aspect ratio and the
 right reserved size, since the post declares both.
 
@@ -743,22 +754,22 @@ device cannot see the top of.
 **Sizes**, measured (`test/seed.test.js`). A message's `author`, `prev` and `sig` are
 about 175 characters of incompressible base64, so the floor is around 320 characters of
 code whatever the post says; 200 characters of prose make it 434, and the longest
-possible wisp about 1,500. Seeding the author's `profile` message as well costs about 200
+possible post about 1,500. Seeding the author's `profile` message as well costs about 200
 more and is worth it, since the card then shows a name instead of a short id. A real
 thumbnail is base64 of compressed image bytes, so it is noise the seed has to carry
 whole: one image comes to about 1.8 KB and two to about 3 KB, while four run past any
 length a chat client will leave alone. So the seed is written only while the code fits a
 cap — 4,000 characters by default, which takes one or two images — and above it the plain
 link is offered instead. A QR code would want to stay under about 800, so it is offered
-for text wisps only *(not built: no QR encoder is bundled, and invite codes don't have
+for text posts only *(not built: no QR encoder is bundled, and invite codes don't have
 one either, §5)*.
 
 **Only verifiable seeds.** The whole value is that the reader checks the signature. A link
 carrying unsigned "preview text" would let anyone put words in someone's mouth on a page
-that looks like Wisp, so there is no such form: either the seed verifies against the id in
+that looks like The Social, so there is no such form: either the seed verifies against the id in
 the path, or the page falls back to the placeholder.
 
-**Two commands, not one.** "Copy link" and "Copy link with the wisp in it" are different
+**Two commands, not one.** "Copy link" and "Copy link with the post in it" are different
 decisions and are offered as such. A plain link tells every service it passes through an
 author id and a message id; a seeded one tells them the content. For a public post that is
 the point, but it is the sharer's choice to make. A `dm` is never seedable.
@@ -773,10 +784,10 @@ have published since.
 
 **Search engines, and why the fragment is where the seed lives — or isn't.** Crawlers
 ignore fragments: since the `#!` scheme was retired, `…/#/p/<a>/<id>` is crawled as the
-app's own URL, so under hash routing every wisp collapses into one indexable page. But
+app's own URL, so under hash routing every post collapses into one indexable page. But
 dropping the `#` alone buys nothing, because **Googlebot fetches over plain HTTP and
 supports neither WebSockets nor WebRTC**: during a crawl the app can reach no tracker and
-no peer, so a path-routed Wisp would index its own spinner. The crawler has to be handed
+no peer, so a path-routed copy of the app would index its own spinner. The crawler has to be handed
 the post in the HTTP response, which means the seed has to move out of the fragment and
 into the query string, behind a host that rewrites unknown paths to `index.html`. Then the
 page is self-contained, and a JS-set `<title>`, `<meta name="description">` and
@@ -786,7 +797,7 @@ That is a real trade, not a free win:
 
 - **The host sees the content.** In the fragment, the seed never leaves the browser, and
   the host never learns which post was shared. In the query string, its access logs and
-  any CDN in front of it see the text of every shared wisp, for every reader and not only
+  any CDN in front of it see the text of every shared post, for every reader and not only
   for crawlers. §1 is about not depending on infrastructure we operate, not about hiding
   public posts, so this is compatible — but it is a choice, not a consequence. It is also
   the reason the built form keeps the seed in the fragment: of the two, only that one can
@@ -796,11 +807,11 @@ That is a real trade, not a free win:
   that rewrites. A redirect rule is still static hosting, so §1 holds.
 - **Preview cards stay impossible.** Slack, WhatsApp and the rest run no JavaScript at
   all — they are not Googlebot — so no routing change and no seed produces an unfurl card
-  for a wisp. *As built*, `index.html` carries static, generic Open Graph tags, so the card
-  describes Wisp rather than being blank, and no `og:url`, so none of them contradicts the
+  for a post. *As built*, `index.html` carries static, generic Open Graph tags, so the card
+  describes The Social rather than being blank, and no `og:url`, so none of them contradicts the
   fragment the link carries. That is the end of it.
 
-**The consent asymmetry.** Under hash routing a wisp cannot be indexed. With seeded path
+**The consent asymmetry.** Under hash routing a post cannot be indexed. With seeded path
 links, the **sharer** decides whether someone else's post enters a search engine; the
 author never agreed and cannot object. Nothing can prevent it: anyone holding the post can
 mint the seed, and a `noindex` field in the body would cost two releases (§4), be advisory
@@ -808,7 +819,7 @@ only, and be trivial to strip. The defensible reading is that a public post is p
 the seed only makes quoting it convenient and *verifiable* — but it is written here as a
 known consequence rather than discovered later.
 
-**Publishing a wisp on purpose** is the author-consented answer to the same wish, and the
+**Publishing a post on purpose** is the author-consented answer to the same wish, and the
 only one that gets preview cards: an export that writes one small static HTML file —
 the post as markup, real Open Graph tags, a real `<img>` for the display version, the
 signed message inline, and a link into the app — for the author to put on a host of their
@@ -825,7 +836,7 @@ be fragment-shaped.
 one refused for a bad signature, for an id that doesn't match the path, for the wrong log
 in the path, for a message that isn't a post (so never a `dm`), for a damaged or empty
 code, and for a payload that expands past the cap; a borrowed profile dropped while the
-post stands; the cap declining to write a code for the longest wisps and for four images;
+post stands; the cap declining to write a code for the longest posts and for four images;
 the side store bounded, with reading counting as a use; a seeded post absent from
 `clock()`, from the store, and from every name, count and feed `views` derives; and the
 refs a reply written from a seeded post carries, including the claimed root it passes on.
@@ -837,7 +848,7 @@ sheet. End to end, on the built app (`test/e2e/app-scenario.js`): the share menu
 both items; then, in a browser with no identity and a post **no peer has ever held** —
 written in the test rather than published — the plain link showing the placeholder, a
 properly signed decoy under the wrong id refused, a damaged seed refused, and the real
-seed rendering the wisp with its author's name and the blurred placeholder from its inline
+seed rendering the post with its author's name and the blurred placeholder from its inline
 thumbnail, marked `.post.seeded` with the `.seeded-note` beside it, while staying out of
 that browser's feeds and listings.
 
@@ -1341,8 +1352,8 @@ English is bundled; the other six are **lazy `import()` chunks** (~9 KB gzipped 
   a delivery service we do not have (MESSAGING.md §6.2, §20).
 - IPs are visible to peers by default (inherent to WebRTC). Relay-only mode hides them (§5), but needs a relay of one's own, and the trackers still see the IP and which rooms it joins.
 - WebRTC gathers candidates on every local interface, so a peer can learn the real IP of someone behind a VPN. Relay-only mode is the fix.
-- A shared wisp never gets a preview card in a chat app: those scrapers run no JavaScript, and no server holds the post (§4.4).
-- Whether a wisp can be found by a search engine is the sharer's decision, not the author's (§4.4).
+- A shared post never gets a preview card in a chat app: those scrapers run no JavaScript, and no server holds the post (§4.4).
+- Whether a post can be found by a search engine is the sharer's decision, not the author's (§4.4).
 - **A block is a public message**: the target learns who blocked them, and it cannot be taken back, only countermanded by a second message, with both staying in the log for good (§7.3).
 - **A block subtracts edges only from the device that makes it.** Nothing can stop a post spreading among people who want it; a network where one could is a network with a chokepoint (§7.3).
 - Mutes live in `meta` and are not in a backup (§3.1), so a restore loses them, while blocks come back with the log. Putting them in the manifest would cost a version of it.
@@ -1394,7 +1405,7 @@ Milestones:
 8. Multi-device: device logs, pairing by code, removal (done, §3.2).
 9. Threads: replies, rewisps and quote rewisps (§4.3). Release 1 (accept, store, replicate, show) done; release 2 (the buttons that write them) done. Nesting, thread rooms and the `threads` frame come with social-distance replication.
 10. Interface languages: English, French, Italian, Spanish, Chinese, Japanese and Arabic, with right-to-left mirroring and a switcher that remembers the choice (done, §10).
-11. Links to wisps (§4.4): the share affordance and seeded links that render with no network
+11. Links to posts (§4.4): the share affordance and seeded links that render with no network
     at all, done. Path routing and an indexable seed are the open decision below; the
     publish-to-web export and a QR code are not built.
 12. Messaging ([MESSAGING.md](MESSAGING.md)): stage A done (§8), stage B — forward
@@ -1413,7 +1424,7 @@ Milestones:
 - **Defaults for privacy**: per-author rooms on by default (recommended), or opt-in.
 - **Replies in the home feed** (§4.3): the plan keeps out replies to people you don't follow (half a conversation). Mastodon shows them all, Twitter hides them; worth revisiting once there is enough traffic to judge.
 - **Thread rooms** (§4.3): whether they ship with social-distance replication or earlier, and whether they follow the author-rooms switch or get one of their own.
-- **Whether wisps should be findable** (§4.4): hash routing keeps the seed out of the host's logs and keeps every wisp out of search; path routing with the seed in the query string is the only arrangement a search engine can index, and costs the move off GitHub Pages to a host that rewrites. The two are not a middle ground — they are a decision about what kind of network this is, sharpened by the author never having agreed to either. Whether the author's own publish-to-web export ships alongside is a separate question.
+- **Whether posts should be findable** (§4.4): hash routing keeps the seed out of the host's logs and keeps every post out of search; path routing with the seed in the query string is the only arrangement a search engine can index, and costs the move off GitHub Pages to a host that rewrites. The two are not a middle ground — they are a decision about what kind of network this is, sharpened by the author never having agreed to either. Whether the author's own publish-to-web export ships alongside is a separate question.
 - **Whether a refusal is public at all** (§7.3): mute alone keeps every refusal private, and
   therefore uncountable — which leaves nothing to replace reporting with, since the whole
   substitute is that many declarations arrive and a client can read them. A public `block`

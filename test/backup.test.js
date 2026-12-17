@@ -104,7 +104,7 @@ test('a wrong password, another file, or damage is refused with a readable reaso
   const { bytes } = await backupOf(alice);
 
   await assert.rejects(openBackup(bytes, 'wrong password'), (err) => err instanceof BackupError && /Wrong password/.test(err.message));
-  await assert.rejects(openBackup(new TextEncoder().encode('{"hello":"world"}'), PASSWORD), /not a Wisp backup/);
+  await assert.rejects(openBackup(new TextEncoder().encode('{"hello":"world"}'), PASSWORD), /not a backup file from The Social/);
   await assert.rejects(openBackup(bytes.slice(0, 12), PASSWORD), /damaged/);
   await assert.rejects(openBackup(bytes.slice(0, bytes.length - 1), PASSWORD), /Wrong password, or the file is damaged/);
   const flipped = bytes.slice();

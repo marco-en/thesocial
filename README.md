@@ -1,11 +1,24 @@
-# Wisp
+# The Social
 
 **A free, open source, peer-to-peer social network that nobody owns.**
 
-Wisp is one web page. You open it, and it runs on your own device and talks **straight to
-other people's devices** — browser to browser, with nothing in between. There is no server
-holding your posts, no company in the middle, no algorithm deciding what you see, and
-nothing — including you — being sold.
+**[thesocial.website](https://thesocial.website/)**
+
+The Social is one web page. You open it, and it runs on your own device and talks
+**straight to other people's devices** — browser to browser, with nothing in between.
+There is no server holding your posts, no company in the middle, no algorithm deciding
+what you see, and nothing — including you — being sold.
+
+The name is a claim. Everything else sold as a social network is a company's product with
+an audience attached: the posts sit on their machines, the order is theirs to choose, the
+account is theirs to close, and the person using it is the thing being sold. Strip that
+out — no servers, no owner, no algorithm, no advertising — and what is left is people
+talking to each other, which is the only part that was ever social. This is the only one
+of these that is actually that, so it gets to be called The Social.
+
+Fittingly, nobody can own the name either. "The Social" is two ordinary words and no
+trademark office would grant anyone a monopoly on them — which is the correct arrangement
+for a network that nobody owns. Take the name with the code if you fork it.
 
 ```
         the usual way                      peer to peer
@@ -24,8 +37,8 @@ Every line of it is here, in this repository, under the
 description of the product — it *is* the product. Read it, audit it, run your own copy,
 fork it, improve it.
 
-**[Open Wisp](https://marco-en.github.io/wisp/)** ·
-[What it is, in plain language](https://marco-en.github.io/wisp/about.html) ·
+**[Open The Social](https://thesocial.website/)** ·
+[What it is, in plain language](https://thesocial.website/about.html) ·
 [The code](src/) · [The design](docs/DESIGN.md)
 
 ## Why this is not another social network
@@ -72,7 +85,7 @@ in the order they wrote it.
 
 **No ads, and none possible.** There is no ad space to sell and no profile of you to sell
 it against. The data that would be the product never leaves your machine in the first
-place. Wisp cannot be monetised without being rebuilt into something else.
+place. The Social cannot be monetised without being rebuilt into something else.
 
 **Private messages that hide who you talk to.** Direct messages and group chat are
 end-to-end encrypted with forward secrecy — one key per message, thrown away on use — and
@@ -81,31 +94,37 @@ whom. Keys are published in signed, append-only logs, so nobody can swap one sil
 behind your back — and when the other side runs a client too old to ratchet, the
 conversation says so rather than letting you assume otherwise.
 
-**Moderation without a moderator.** There is nobody who can ban anyone, so Wisp does not
+**Moderation without a moderator.** There is nobody who can ban anyone, so The Social does not
 pretend otherwise. You mute, which is private and local, or you block, which is a public
 statement other people's clients can count. Refusal is distributed, like everything else
 here.
 
 **The one honest compromise.** Two browsers cannot find each other out of thin air: WebRTC
-needs a moment of introduction. This is the only place where Wisp touches infrastructure at
-all — it borrows public WebTorrent trackers it does not run to put two peers in touch, and
-once the connection exists the tracker is out of the loop. A tracker learns that some IP is
-interested in some author; it never sees a post, a key or a message, and it carries no data
-between peers. Wisp also falls back to invite codes you copy and paste, which need no
-infrastructure whatsoever: two people and a chat window are enough to join the network.
+needs a moment of introduction. This is the only place where The Social touches
+infrastructure at all — it borrows public WebTorrent trackers it does not run to put two
+peers in touch, and once the connection exists the tracker is out of the loop. A tracker
+learns that some IP is interested in some author; it never sees a post, a key or a message,
+and it carries no data between peers. The Social also falls back to invite codes you copy
+and paste, which need no infrastructure whatsoever: two people and a chat window are enough
+to join the network.
 
 ## Try it
 
-Live at **https://marco-en.github.io/wisp/** — no sign-up, no email address, no password
-given to anyone. Pick a name and you are in.
+Live at **https://thesocial.website/** — no sign-up, no email address, no password given to
+anyone. Pick a name and you are in.
 
-New to it? **https://marco-en.github.io/wisp/about.html** explains in plain language what
-Wisp is, how to use it, and what it cannot do. It is one static page with no JavaScript and
-nothing fetched; the app's top bar links to it.
+Type that address rather than searching for it. The name is two of the commonest words on
+the web and a search engine will send you anywhere but here; the address is short on
+purpose, and it is the thing to pass to other people.
+
+New to it? **https://thesocial.website/about.html** explains in plain language what this is,
+how to use it, and what it cannot do. It is one static page with no JavaScript and nothing
+fetched; the app's top bar links to it.
 
 That address is a convenience, not an authority: it is this repository's `main` branch
 built into static files. Clone it, build it, host it on your own domain, and you are on the
-same network as everyone else — there is nothing to register and no gatekeeper to ask.
+same network as everyone else — there is nothing to register and no gatekeeper to ask. The
+domain is where to find this copy, not where the network lives.
 
 To run it yourself:
 
@@ -137,7 +156,7 @@ open `http://localhost:8080/?trackers=ws://127.0.0.1:8000`.
 
 ## Where it stands
 
-Wisp works today. Posts, follows, likes, profiles, people, threads (replies, rewisps and
+The Social works today. Posts, follows, likes, profiles, people, threads (replies, reposts and
 quotes), images, multiple devices for one identity, password-encrypted backup and restore,
 per-author discovery rooms, mute and block, an interface in seven languages with
 right-to-left mirroring, and private messaging — one-to-one and groups, forward secret,
@@ -206,12 +225,12 @@ http://localhost:8080/test/browser/.
 
 Copyright (C) 2026 marco-en
 
-Wisp is free software: you can redistribute it and/or modify it under the terms of the GNU
-Affero General Public License as published by the Free Software Foundation, either version
-3 of the License, or (at your option) any later version. See [LICENSE](LICENSE).
+The Social is free software: you can redistribute it and/or modify it under the terms of
+the GNU Affero General Public License as published by the Free Software Foundation, either
+version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE).
 
-In short: anyone may use, study, change and share Wisp, but whoever distributes a modified
-version, or runs one as a service that others use over a network, must make its source code
-available under the same license. The AGPL closes the loophole that lets a company take
-free software, run it as a service and keep its changes — the exact move that turns an open
-project into somebody's platform. Nobody gets to take this private.
+In short: anyone may use, study, change and share The Social, but whoever distributes a
+modified version, or runs one as a service that others use over a network, must make its
+source code available under the same license. The AGPL closes the loophole that lets a
+company take free software, run it as a service and keep its changes — the exact move that
+turns an open project into somebody's platform. Nobody gets to take this private.

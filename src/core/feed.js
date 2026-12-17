@@ -194,6 +194,15 @@ const BODY_VALIDATORS = {
   // Passing a post on unchanged (DESIGN.md §4.3). Unlike a like, which is only
   // ever shown on a post the client already holds, a rewisp has to be able to
   // fetch its target, so it carries a ref and not a bare message id.
+  //
+  // FROZEN NAME. The interface calls this "repost" and the product is no
+  // longer called Wisp (docs/RENAME.md §4.1), but the type name on the wire
+  // stays `rewisp` permanently. Validation rejects an unknown type, and
+  // because it also checks `seq` and `prev`, the first message of a renamed
+  // type makes *every later message of that log* look like a gap to any client
+  // that has not updated. The fork is silent and does not heal. There is no
+  // deadline by which every copy of a forkable static page has updated, so the
+  // two-release rule cannot close this window. Do not rename it.
   rewisp: (b) => hasExactKeys(b, ['target', 'value']) && isRef(b.target) && typeof b.value === 'boolean',
   // Refusing to carry or show someone (DESIGN.md §7.3). A bare author id, not
   // a ref: a block is about a log, and a log is what rooms and gossip are
@@ -227,7 +236,16 @@ function structuralError(msg) {
   return null;
 }
 
-/** What a device key signs to agree to be a device of `root`: the `proof` of a device message. */
+/**
+ * What a device key signs to agree to be a device of `root`: the `proof` of a
+ * device message.
+ *
+ * FROZEN STRING. `wisp/device` is inside the bytes that get signed, so it is
+ * part of the format and not branding (docs/RENAME.md §4.2). Renaming it would
+ * invalidate every device claim that exists — the signatures are over the old
+ * bytes and cannot be re-made without every original key re-signing — and
+ * multi-device identities would break across the whole network at once.
+ */
 export const deviceClaim = (root) => utf8(canonicalize({ t: 'wisp/device', root }));
 
 /** The proof a device gives to be linked to `root` (DESIGN.md §3.2). */
@@ -241,6 +259,10 @@ export const isDeviceProof = (key, proof, root) => verify(key, proof, deviceClai
  * §4.2). Inside a signed log the signature is redundant; it is there so that a
  * bundle quoted out of a log — in a contact code, say — still verifies on its
  * own.
+ *
+ * FROZEN STRING, for the same reason as `wisp/device` above: `wisp/prekey` is
+ * signed, so renaming it would invalidate every published bundle and break
+ * private messaging setup network-wide (docs/RENAME.md §4.2).
  */
 export const prekeyClaim = ({ ik, spk, exp }) => utf8(canonicalize({ t: 'wisp/prekey', ik, spk, exp }));
 

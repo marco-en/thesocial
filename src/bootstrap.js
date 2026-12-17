@@ -101,7 +101,7 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
     throw new BootError('boot.alreadyOpen', 'boot.alreadyOpenText', { profile: profileName });
   }
 
-  if (profileName !== 'default') document.title = `${profileName} · Wisp`;
+  if (profileName !== 'default') document.title = `${profileName} · The Social`;
 
   const backend = new IdbBackend(`p2p-social/${profileName}`);
   await backend.open();

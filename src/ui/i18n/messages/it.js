@@ -1,8 +1,15 @@
 // Italiano. Vedi en.js per le regole di scrittura di un messaggio.
 //
-// «Wisp» è il nome del prodotto e non si traduce. «Rewisp» è il verbo proprio
-// dell'applicazione (far passare il messaggio di qualcun altro): resta com'è,
-// come fu «retweet», e si coniuga intorno.
+// «The Social» è il nome del prodotto: NON SI TRADUCE e non si adatta — né «Il
+// Social», né «La Social», né «La Rete». È anche l'indirizzo che si digita
+// (thesocial.website), quindi un nome tradotto è un altro prodotto per chi lo
+// legge. Mantenere la grafia inglese, maiuscole comprese, in tutte le lingue
+// (vedi docs/RENAME.md §8).
+//
+// Il prodotto si chiamava Wisp e un messaggio era «un wisp»: ora è «un post», e
+// il verbo «rewisp» è diventato «ripubblicare». Le chiavi di questi messaggi
+// conservano il vecchio nome (`composer.rewisp`…) perché il tipo sul filo è
+// congelato (docs/RENAME.md §4.1): non rinominarle.
 
 export const messages = {
   'nav.home': 'Home',
@@ -17,7 +24,7 @@ export const messages = {
   'shell.yourProfile': 'Il tuo profilo',
   'shell.you': 'Tu',
   'shell.sourceCode': 'Codice sorgente',
-  'shell.about': 'Informazioni su Wisp',
+  'shell.about': 'Informazioni su The Social',
   'shell.peers': { one: '{count} peer', other: '{count} peer' },
 
   'theme.system': 'Tema: sistema',
@@ -171,7 +178,7 @@ export const messages = {
   'person.looking':
     'Cerco i suoi messaggi. Nessuno di chi li ha è online in questo momento; questa pagina si riempirà appena lo sarà.',
 
-  'profile.welcomeTitle': 'Benvenuto su Wisp',
+  'profile.welcomeTitle': 'Benvenuto su The Social',
   'profile.welcomeText':
     'Non ci sono account né server. La tua identità è una coppia di chiavi creata in questo browser, e i messaggi viaggiano direttamente da un browser all’altro. Scegli un nome per farti riconoscere.',
   'profile.yourProfile': 'Il tuo profilo',
@@ -201,10 +208,10 @@ export const messages = {
   'composer.replyPlaceholder': 'Scrivi una risposta',
   'composer.quotePlaceholder': 'Aggiungi qualcosa di tuo',
   'composer.post': 'Pubblica',
-  'composer.rewisp': 'Rewisp',
+  'composer.rewisp': 'Ripubblica',
   'composer.preparing': 'Preparazione…',
   'composer.replyDialogTitle': 'Rispondi',
-  'composer.quoteDialogTitle': 'Rewisp con un commento',
+  'composer.quoteDialogTitle': 'Ripubblica con un commento',
   'composer.replyingTo': 'In risposta a {name}',
   'composer.them': 'questa persona',
   'composer.sensitive': 'Sensibile',
@@ -237,9 +244,9 @@ export const messages = {
   'composer.altLabel': 'Descrizione dell’immagine',
 
   'posts.replyAction': 'Rispondi ({replies} qui)',
-  'posts.rewispAction': 'Rewisp, o cita',
-  'posts.rewispedAction': 'Rewispato: fallo passare di nuovo, annulla, o cita',
-  'posts.undoRewisp': 'Annulla il rewisp',
+  'posts.rewispAction': 'Ripubblica, o cita',
+  'posts.rewispedAction': 'Ripubblicato: fallo passare di nuovo, annulla, o cita',
+  'posts.undoRewisp': 'Annulla la ripubblicazione',
   'posts.like': 'Mi piace',
   'posts.unlike': 'Non mi piace più',
 
@@ -249,21 +256,21 @@ export const messages = {
   'thread.noReplies':
     'Nessuna risposta è arrivata a questo dispositivo. Le risposte vivono nel registro di chi le ha scritte, quindi alcune possono essere ancora in viaggio.',
   'thread.replyingTo': 'In risposta a ',
-  'thread.rewispedBy': '{name} ha rewispato',
-  'thread.rewispedByTwo': '{first} e {second} hanno rewispato',
+  'thread.rewispedBy': '{name} ha ripubblicato',
+  'thread.rewispedByTwo': '{first} e {second} hanno ripubblicato',
   'thread.rewispedByMany': {
-    one: '{first} e {count} altro hanno rewispato',
-    other: '{first} e altri {count} hanno rewispato',
+    one: '{first} e {count} altro hanno ripubblicato',
+    other: '{first} e altri {count} hanno ripubblicato',
   },
   'thread.missingLooking': 'Cerco questo messaggio. Comparirà qui appena qualcuno che lo ha sarà online.',
   'thread.missingNotYet': 'Questo messaggio non è ancora arrivato a questo dispositivo.',
-  'thread.fromLink': 'Questo wisp è arrivato con il link, e la sua firma è valida. Sto cercando il resto della conversazione.',
+  'thread.fromLink': 'Questo post è arrivato con il link, e la sua firma è valida. Sto cercando il resto della conversazione.',
 
-  'share.action': 'Condividi questo wisp',
-  'share.title': 'Un wisp',
+  'share.action': 'Condividi questo post',
+  'share.title': 'Un post',
   'share.share': 'Condividi…',
   'share.copyLink': 'Copia il link',
-  'share.copySeeded': 'Copia il link con il wisp dentro',
+  'share.copySeeded': 'Copia il link con il post dentro',
   'share.copySeededHint': 'Si apre anche se nessuno è in linea, e mostra il testo a chiunque gestisca il link',
   'share.copied': 'Link copiato.',
 
@@ -447,8 +454,8 @@ export const messages = {
   },
   'backup.couldNotMake': 'Non è stato possibile fare il backup: {reason}',
   'backup.restoreTitle': 'Ripristina da un backup',
-  'backup.restoreIntro': 'Scegli un file di backup scaricato da Wisp e inserisci la password con cui è stato fatto.',
-  'backup.fileTooLarge': 'Questo file è troppo grande per essere un backup di Wisp.',
+  'backup.restoreIntro': 'Scegli un file di backup scaricato da The Social e inserisci la password con cui è stato fatto.',
+  'backup.fileTooLarge': 'Questo file è troppo grande per essere un backup di The Social.',
   'backup.couldNotRead': 'Non è stato possibile leggere il backup: {reason}',
   'backup.couldNotRestore': 'Non è stato possibile ripristinare il backup: {reason}',
   'backup.summary': 'Backup di <b>{name}</b> ({id}), fatto il {date}: {posts} e {images}.',
@@ -472,7 +479,7 @@ export const messages = {
   'devices.removedWarning':
     'Questo browser è stato rimosso dai tuoi dispositivi dal dispositivo principale. Ciò che pubblichi qui non compare più come tuo. Per usarlo di nuovo, cancella i dati di questo sito e collegalo un’altra volta.',
   'devices.mainIntro':
-    'Usa Wisp come te stesso sugli altri tuoi telefoni e computer. Ogni dispositivo riceve una chiave propria; i tuoi messaggi, «mi piace» e «segui» da ognuno di essi compaiono come tuoi.',
+    'Usa The Social come te stesso sugli altri tuoi telefoni e computer. Ogni dispositivo riceve una chiave propria; i tuoi messaggi, «mi piace» e «segui» da ognuno di essi compaiono come tuoi.',
   'devices.linkedIntro':
     'Questo browser è uno dei tuoi dispositivi. È il dispositivo principale che aggiunge e rimuove dispositivi, e che gestisce profilo e backup.',
   'devices.mainDevice': 'Dispositivo principale',
@@ -482,7 +489,7 @@ export const messages = {
   'devices.add': 'Aggiungi un dispositivo',
   'devices.addTitle': 'Aggiungi un dispositivo',
   'devices.addIntro':
-    'Sul nuovo telefono o computer, apri Wisp e scegli <b>Collega a un account esistente</b> nella pagina di benvenuto. Mostrerà un codice: inseriscilo qui. Tieni entrambi i dispositivi su questa pagina finché non si saranno trovati.',
+    'Sul nuovo telefono o computer, apri The Social e scegli <b>Collega a un account esistente</b> nella pagina di benvenuto. Mostrerà un codice: inseriscilo qui. Tieni entrambi i dispositivi su questa pagina finché non si saranno trovati.',
   'devices.codeLabel': 'Codice dal nuovo dispositivo',
   'devices.badCode': 'Il codice è di {length} lettere e cifre, come lo mostra il nuovo dispositivo.',
   'devices.looking': 'Cerco il nuovo dispositivo…',
@@ -524,7 +531,7 @@ export const messages = {
   'boot.insecureText': 'Apri questa applicazione in HTTPS, o su http://localhost mentre sviluppi.',
   'boot.unsupported': 'Questo browser non è supportato',
   'boot.unsupportedText':
-    'Wisp ha bisogno di Ed25519 e X25519 nella Web Crypto API. Usa una versione recente di Chrome, Edge, Firefox o Safari.',
+    'The Social ha bisogno di Ed25519 e X25519 nella Web Crypto API. Usa una versione recente di Chrome, Edge, Firefox o Safari.',
   'boot.alreadyOpen': 'Già aperto in un’altra scheda',
   'boot.alreadyOpenText':
     'Il profilo «{profile}» è aperto in un’altra scheda di questo browser. Usa quella scheda, o apri un profilo diverso aggiungendo ?profile=<nome> all’indirizzo.',
@@ -536,11 +543,11 @@ export const messages = {
   'errors.backup.passwordTooShort': 'Usa una password di almeno {min} caratteri.',
   'errors.backup.keysNotExportable':
     'Questo browser non esporta le tue chiavi, quindi non è possibile farne un backup.',
-  'errors.backup.tooLarge': 'Questo file è troppo grande per essere un backup di Wisp.',
-  'errors.backup.notABackup': 'Questo non è un file di backup di Wisp.',
+  'errors.backup.tooLarge': 'Questo file è troppo grande per essere un backup di The Social.',
+  'errors.backup.notABackup': 'Questo non è un file di backup di The Social.',
   'errors.backup.wrongPassword': 'Password sbagliata, o file danneggiato.',
   'errors.backup.newerVersion':
-    'Questo backup è stato fatto da una versione più recente di Wisp. Aggiorna questa pagina (ricaricala) e riprova.',
+    'Questo backup è stato fatto da una versione più recente di The Social. Aggiorna questa pagina (ricaricala) e riprova.',
   'errors.backup.forked':
     'Questo browser tiene già una versione diversa del registro di questa identità. Ripristinarlo lo biforcherebbe, quindi non è stato cambiato nulla.',
 

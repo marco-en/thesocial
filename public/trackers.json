@@ -1,5 +1,5 @@
 {
-  "about": "WebTorrent trackers for Wisp. Clients fetch this file at start and every 6 hours, and keep using a tracker for 30 days after it leaves the list. Check them with `npm run check:trackers`. See DESIGN.md §5.1.",
+  "about": "WebTorrent trackers for The Social. Clients fetch this file at start and every 6 hours, and keep using a tracker for 30 days after it leaves the list. Check them with `npm run check:trackers`. See DESIGN.md §5.1.",
   "checked": "2026-12-06",
   "trackers": [
     "wss://tracker.openwebtorrent.com",

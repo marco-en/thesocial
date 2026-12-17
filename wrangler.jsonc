@@ -1,6 +1,6 @@
 // Cloudflare Workers — static assets only, no server code.
 //
-// Wisp is a static site (vite.config.js builds dist/), so this Worker has no
+// The Social is a static site (vite.config.js builds dist/), so this Worker has no
 // `main`: Cloudflare serves the files from its edge and nothing of ours runs
 // there. That keeps DESIGN.md §1 — "no backend we operate" — intact. A CDN is
 // not a backend: it answers with bytes we published and holds no state.
@@ -15,7 +15,10 @@
 // validation of this file. Deploying from the dashboard needs neither.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "wisp",
+  // Renamed from "wisp" with the product (docs/RENAME.md §6). Cloudflare has no
+  // rename: deploying this publishes a *new* Worker, and the old one keeps
+  // serving until it is deleted in the dashboard.
+  "name": "the-social",
   "compatibility_date": "2026-12-13",
 
   "assets": {
@@ -28,7 +31,7 @@
     // in DESIGN.md §4.4: it is the rewrite GitHub Pages cannot do, and the
     // prerequisite for path routing and indexable seeds. It also moves the
     // seed from the fragment into the query string, which puts the text of
-    // every shared wisp into Cloudflare's logs. Of the two forms only the
+    // every shared post into Cloudflare's logs. Of the two forms only the
     // fragment can be undone later, so this stays "none" until that decision
     // is actually taken.
     "not_found_handling": "none",

@@ -1,8 +1,13 @@
 // 简体中文。消息的书写规则见 en.js。
 //
-// “Wisp” 是产品名称，不翻译。英文里自创的动词 “rewisp”（把别人的消息转给自己的
-// 关注者）在中文里用“转发”，因为这是中文用户已经熟悉的说法；带评论的那种叫
-// “引用转发”。
+// “The Social” 是产品名称：不要翻译，也不要意译成“社交”“社交网络”之类。它同时是
+// 要输入的网址（thesocial.website），译名对读者来说就是另一个产品。所有语言都保留
+// 英文原样，包括大小写（见 docs/RENAME.md §8）。
+//
+// 产品原名 Wisp，一条消息曾叫“一条 wisp”，现在就叫“帖子”；自创动词 “rewisp” 在
+// 中文里一直用“转发”，带评论的那种叫“引用转发”，这次不变。这些消息的键仍沿用旧名
+// （`composer.rewisp` 等），因为协议里的类型名是冻结的（docs/RENAME.md §4.1）：
+// 不要改键名。
 //
 // 中文只有一种复数形式（other），所以按数量变化的消息只写 other。
 
@@ -19,7 +24,7 @@ export const messages = {
   'shell.yourProfile': '你的个人资料',
   'shell.you': '你',
   'shell.sourceCode': '源代码',
-  'shell.about': '关于 Wisp',
+  'shell.about': '关于 The Social',
   'shell.peers': { other: '{count} 个对端' },
 
   'theme.system': '主题：跟随系统',
@@ -156,7 +161,7 @@ export const messages = {
   'person.lookingWithPeers': { other: '正在寻找他们的消息：他们的房间里有 {count} 个对端，正在连接…' },
   'person.looking': '正在寻找他们的消息。此刻没有拥有这些消息的人在线；一旦有人在线，本页就会填上。',
 
-  'profile.welcomeTitle': '欢迎来到 Wisp',
+  'profile.welcomeTitle': '欢迎来到 The Social',
   'profile.welcomeText':
     '这里没有账号，也没有服务器。你的身份是在这个浏览器里生成的一对密钥，消息直接在浏览器之间传递。取个名字，让别人认出你。',
   'profile.yourProfile': '你的个人资料',
@@ -234,13 +239,13 @@ export const messages = {
   'thread.rewispedByMany': { other: '{first} 和另外 {count} 人转发了' },
   'thread.missingLooking': '正在寻找这条消息。只要有拥有它的人在线，它就会出现在这里。',
   'thread.missingNotYet': '这条消息还没有到达本设备。',
-  'thread.fromLink': '这条 wisp 随链接一起送到，签名已通过验证。正在寻找该主题的其余内容。',
+  'thread.fromLink': '这条帖子随链接一起送到，签名已通过验证。正在寻找该主题的其余内容。',
 
-  'share.action': '分享这条 wisp',
-  'share.title': '一条 wisp',
+  'share.action': '分享这条帖子',
+  'share.title': '一条帖子',
   'share.share': '分享…',
   'share.copyLink': '复制链接',
-  'share.copySeeded': '复制含这条 wisp 的链接',
+  'share.copySeeded': '复制含这条帖子的链接',
   'share.copySeededHint': '即使无人在线也能打开，但会把内容显示给处理该链接的各方',
   'share.copied': '链接已复制。',
 
@@ -404,8 +409,8 @@ export const messages = {
   },
   'backup.couldNotMake': '无法创建备份：{reason}',
   'backup.restoreTitle': '从备份恢复',
-  'backup.restoreIntro': '选择一个从 Wisp 下载的备份文件，并输入创建它时用的密码。',
-  'backup.fileTooLarge': '这个文件太大，不可能是 Wisp 备份。',
+  'backup.restoreIntro': '选择一个从 The Social 下载的备份文件，并输入创建它时用的密码。',
+  'backup.fileTooLarge': '这个文件太大，不可能是 The Social 的备份。',
   'backup.couldNotRead': '无法读取备份：{reason}',
   'backup.couldNotRestore': '无法恢复备份：{reason}',
   'backup.summary': '<b>{name}</b>（{id}）的备份，创建于 {date}：{posts}，{images}。',
@@ -427,7 +432,7 @@ export const messages = {
   'devices.removedWarning':
     '这个浏览器已在你的主设备上从你的设备列表中移除。你在这里发的内容不再显示为你的。要再次使用它，请清除本站数据并重新关联。',
   'devices.mainIntro':
-    '在你的其他手机和电脑上以你自己的身份使用 Wisp。每台设备都有自己的密钥；你从任何一台发出的消息、点赞和关注都显示为你的。',
+    '在你的其他手机和电脑上以你自己的身份使用 The Social。每台设备都有自己的密钥；你从任何一台发出的消息、点赞和关注都显示为你的。',
   'devices.linkedIntro': '这个浏览器是你的设备之一。添加和移除设备由主设备完成，你的个人资料和备份也在那里管理。',
   'devices.mainDevice': '主设备',
   'devices.holdsMainKey': '持有你的主密钥',
@@ -436,7 +441,7 @@ export const messages = {
   'devices.add': '添加设备',
   'devices.addTitle': '添加设备',
   'devices.addIntro':
-    '在新的手机或电脑上打开 Wisp，在欢迎页选择 <b>关联到已有账号</b>。它会显示一段代码：把它输入到这里。在两台设备互相找到彼此之前，都别离开这个页面。',
+    '在新的手机或电脑上打开 The Social，在欢迎页选择 <b>关联到已有账号</b>。它会显示一段代码：把它输入到这里。在两台设备互相找到彼此之前，都别离开这个页面。',
   'devices.codeLabel': '来自新设备的代码',
   'devices.badCode': '代码由 {length} 个字母和数字组成，就是新设备显示的那串。',
   'devices.looking': '正在寻找新设备…',
@@ -474,7 +479,7 @@ export const messages = {
   'boot.insecureText': '请通过 HTTPS 打开本应用，开发时也可以用 http://localhost。',
   'boot.unsupported': '不支持这个浏览器',
   'boot.unsupportedText':
-    'Wisp 需要 Web Crypto API 里的 Ed25519 和 X25519。请使用较新版本的 Chrome、Edge、Firefox 或 Safari。',
+    'The Social 需要 Web Crypto API 里的 Ed25519 和 X25519。请使用较新版本的 Chrome、Edge、Firefox 或 Safari。',
   'boot.alreadyOpen': '已在另一个标签页中打开',
   'boot.alreadyOpenText':
     '配置“{profile}”已在本浏览器的另一个标签页中打开。请使用那个标签页，或者在地址后加上 ?profile=<名称> 打开另一个配置。',
@@ -484,10 +489,10 @@ export const messages = {
   'errors.backup.notMainDevice': '备份要在主设备上做：这台设备没有你的主密钥。',
   'errors.backup.passwordTooShort': '请使用至少 {min} 个字符的密码。',
   'errors.backup.keysNotExportable': '这个浏览器不会导出你的密钥，所以无法备份它们。',
-  'errors.backup.tooLarge': '这个文件太大，不可能是 Wisp 备份。',
-  'errors.backup.notABackup': '这不是 Wisp 的备份文件。',
+  'errors.backup.tooLarge': '这个文件太大，不可能是 The Social 的备份。',
+  'errors.backup.notABackup': '这不是 The Social 的备份文件。',
   'errors.backup.wrongPassword': '密码错误，或者文件已损坏。',
-  'errors.backup.newerVersion': '这个备份是由更新版本的 Wisp 创建的。请更新本页面（重新加载）后再试。',
+  'errors.backup.newerVersion': '这个备份是由更新版本的 The Social 创建的。请更新本页面（重新加载）后再试。',
   'errors.backup.forked': '这个浏览器已经保存着该身份日志的另一个版本。恢复会让它分叉，所以什么都没有改动。',
 
   'errors.pairing.cancelled': '已取消。',

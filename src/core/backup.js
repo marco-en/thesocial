@@ -49,6 +49,11 @@ import { imagesOf, variantsOf } from './images.js';
 import { isAuthorId } from './feed.js';
 import { isAutomatic, linkDevices } from './devices.js';
 
+// FROZEN. These are the first 8 bytes of, and the extension on, every backup
+// file anyone already holds, so they outlive the rename to The Social
+// (docs/RENAME.md §4.4). A new magic may be introduced if it ever earns its
+// keep, but `WISPBAK1` has to stay *accepted* forever: the alternative is that
+// a user's own valid backup is met with "This is not a backup file".
 const MAGIC = 'WISPBAK1';
 const VERSION = 2;
 /** Versions this build can read. */
@@ -179,9 +184,9 @@ export async function createBackup({ identity, store, blobs = null, chats = null
  */
 export async function openBackup(file, password) {
   const bytes = file instanceof Uint8Array ? file : new Uint8Array(file);
-  if (bytes.length > MAX_BACKUP_BYTES) throw new BackupError('This file is too large to be a Wisp backup.', 'backup.tooLarge');
+  if (bytes.length > MAX_BACKUP_BYTES) throw new BackupError('This file is too large to be a backup from The Social.', 'backup.tooLarge');
   if (bytes.length < MAGIC.length || fromAscii(bytes.subarray(0, MAGIC.length)) !== MAGIC) {
-    throw new BackupError('This is not a Wisp backup file.', 'backup.notABackup');
+    throw new BackupError('This is not a backup file from The Social.', 'backup.notABackup');
   }
 
   let params, ct;
@@ -205,7 +210,7 @@ export async function openBackup(file, password) {
   }
   if (Number.isInteger(manifest?.v) && manifest.v > VERSION) {
     throw new BackupError(
-      'This backup was made by a newer version of Wisp. Update this page (reload it) and try again.',
+      'This backup was made by a newer version of The Social. Update this page (reload it) and try again.',
       'backup.newerVersion',
     );
   }

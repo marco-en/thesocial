@@ -1,5 +1,5 @@
 // A local stand-in for a WebTorrent tracker, implementing the part of the
-// protocol Wisp uses: announce with offers, forwarding offers to random
+// protocol The Social uses: announce with offers, forwarding offers to random
 // peers in the swarm, relaying answers, and 'stopped'.
 //
 //   node scripts/lib/mock-tracker.js [port]     run standalone (default 8000)

@@ -1,4 +1,4 @@
-// Links that carry a wisp (DESIGN.md §4.4): the codec that puts a signed post
+// Links that carry a post (DESIGN.md §4.4): the codec that puts a signed post
 // in a URL, and the side store that holds one without the log it belongs to.
 //
 // The point of the codec is that the reader checks everything: the signature,
@@ -16,7 +16,7 @@ import { MemoryBackend } from '../src/core/memory-backend.js';
 import { createIdentity } from '../src/core/identity.js';
 
 /** An identity with a store, a profile and one post. */
-async function author({ text = 'A wisp worth sharing' } = {}) {
+async function author({ text = 'A post worth sharing' } = {}) {
   const identity = await createIdentity();
   const store = new Store(new MemoryBackend());
   await store.open();
@@ -120,19 +120,19 @@ test('refuses a payload that expands past the cap', async () => {
 });
 
 test('declines to write a code longer than the cap', async () => {
-  // High-entropy text doesn't compress, so a long wisp runs past the cap and
+  // High-entropy text doesn't compress, so a long post runs past the cap and
   // the caller is told to offer a plain link instead.
   const big = await author({ text: noisy(4000) });
   assert.equal(await encodeSeed(big.post), null);
 
   const small = await author({ text: 'Short' });
   const code = await encodeSeed(small.post);
-  assert.ok(code.length < SEED_CHAR_CAP, `a text wisp fits: ${code.length} chars`);
+  assert.ok(code.length < SEED_CHAR_CAP, `a text post fits: ${code.length} chars`);
   // The cap is the caller's, so a tighter one refuses what the default takes.
   assert.equal(await encodeSeed(small.post, null, { cap: 10 }), null);
 });
 
-test('a text wisp makes a link of a usable length', async () => {
+test('a text post makes a link of a usable length', async () => {
   // Prose, not a repeated character: `author`, `prev` and `sig` don't compress
   // at all and real text barely does, so this is the length people would see.
   const words = 'the quick brown fox jumps over a lazy dog while nobody watches the river turn gold'.split(' ');
@@ -145,7 +145,7 @@ test('a text wisp makes a link of a usable length', async () => {
   const bare = await encodeSeed(post);
   const withProfile = await encodeSeed(post, profile);
 
-  // The figures §4.4 quotes, with room to move: the point is that a text wisp
+  // The figures §4.4 quotes, with room to move: the point is that a text post
   // is a link people can paste, and that a name costs little.
   assert.ok(bare.length > 300 && bare.length < 600, `bare seed: ${bare.length} chars`);
   assert.ok(withProfile.length - bare.length < 320, `a profile costs ${withProfile.length - bare.length} chars`);
@@ -174,7 +174,7 @@ test('the side store keeps what it is given, newest use last', async () => {
   seeds.add(post, profile);
 
   assert.equal(seeds.size, 2);
-  assert.equal(seeds.get(post.id).msg.body.text, 'A wisp worth sharing');
+  assert.equal(seeds.get(post.id).msg.body.text, 'A post worth sharing');
   assert.ok(seeds.has(profile.id));
   assert.equal(seeds.get('missing'), null);
   assert.equal(seeds.profileOf(post.msg.author).id, profile.id);
@@ -228,7 +228,7 @@ test('a seeded post stays out of the clock, the counts and the feeds', async () 
   assert.equal(views.everyoneFeed?.().length ?? 0, 0);
 
   // And it is still there to render, which is the whole point.
-  assert.equal(seeds.get(stranger.post.id).msg.body.text, 'A wisp worth sharing');
+  assert.equal(seeds.get(stranger.post.id).msg.body.text, 'A post worth sharing');
 });
 
 test('a reply written from a seeded post carries the right refs', async () => {

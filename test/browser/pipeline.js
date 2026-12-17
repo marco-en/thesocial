@@ -34,7 +34,7 @@ async function photo(width, height, { type = 'image/jpeg', quality = 0.92, noise
   }
   ctx.fillStyle = '#fff';
   ctx.font = `700 ${Math.round(height / 8)}px sans-serif`;
-  ctx.fillText('Wisp', width / 10, height / 2);
+  ctx.fillText('The Social', width / 10, height / 2);
   const blob = await canvas.convertToBlob({ type, quality });
   return new File([blob], name, { type });
 }

@@ -1,10 +1,10 @@
-// Sharing a link to a wisp (DESIGN.md §4.4).
+// Sharing a link to a post (DESIGN.md §4.4).
 //
 // Two links, offered as two items, because they are two different decisions:
 //
 //   Copy link              the address alone. Every service the link passes
 //                          through learns an author id and a message id.
-//   Copy link with the wisp the address carrying the signed post, so it opens
+//   Copy link with the post the address carrying the signed post, so it opens
 //                          with no peers and no network at all — and so those
 //                          same services learn its content.
 //

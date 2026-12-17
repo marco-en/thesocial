@@ -2,6 +2,11 @@
 // out (docs/SEED.md §6). Everything has a default, so `node seed.js` with no
 // configuration at all runs an archive seed against the deployed app.
 //
+// The product is now called The Social, but these variables are still `WISP_*`
+// and the data directory is still `~/.wisp-seed`: they are the interface a
+// deployed seed is already configured against, and renaming them would stop
+// every running seed at its next restart (docs/RENAME.md §7).
+//
 // The variables normally come from a file — `seed.env` beside this script, or
 // `--env <file>` — read with Node's own `process.loadEnvFile`, which lets a
 // real environment variable override the file. So a seed is configured by a
@@ -28,12 +33,12 @@ const MODES = ['archive', 'relay'];
 
 const DEFAULT_BIO =
   'An always-on peer. It keeps a copy of what it hears and passes it on, so that ' +
-  'someone opening Wisp when nobody else is around still finds the network. It never posts.';
+  'someone opening The Social when nobody else is around still finds the network. It never posts.';
 
 /** `seed.env` beside this script: the configuration of a seed that has one. */
 const DEFAULT_ENV_FILE = fileURLToPath(new URL('seed.env', import.meta.url));
 
-export const USAGE = `wisp-seed — an always-on Wisp peer (see seed/README.md)
+export const USAGE = `wisp-seed — an always-on peer of The Social (see seed/README.md)
 
   node seed.js [--env <file>]
 
@@ -99,7 +104,7 @@ function oneOf(value, allowed, fallback, name) {
 /** @returns {object} the checked configuration. Throws ConfigError on a bad value. */
 export function config(env = process.env) {
   const mode = oneOf(env.WISP_MODE, MODES, 'archive', 'WISP_MODE');
-  const url = env.WISP_URL || 'https://marco-en.github.io/wisp/';
+  const url = env.WISP_URL || 'https://thesocial.website/';
   try {
     const parsed = new URL(url);
     if (!['http:', 'https:'].includes(parsed.protocol)) fail(`WISP_URL must be http(s): ${url}`);
@@ -122,8 +127,13 @@ export function config(env = process.env) {
     url,
     profile,
     trackers,
-    name: (env.WISP_NAME || 'Wisp Seed').trim().slice(0, 64),
+    name: (env.WISP_NAME || 'The Social — Seed').trim().slice(0, 64),
     bio: (env.WISP_BIO ?? DEFAULT_BIO).trim(),
+    // `~/.wisp-seed`, and the `WISP_*` names above, keep the old product's name
+    // deliberately (docs/RENAME.md §7): they are this seed's contract with its
+    // operator. Change the default data directory and a restarted seed finds an
+    // empty one, generates a *new identity*, and everybody who followed the old
+    // one is following a key that no longer posts.
     dataDir: resolve(env.WISP_DATA_DIR || resolve(homedir(), '.wisp-seed')),
     mode,
     // Archive keeps and serves the images of the people it follows; relay holds

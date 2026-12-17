@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// An always-on Wisp peer (docs/SEED.md): the real app in a headless Chromium,
-// in a tab that never closes, so that someone who opens Wisp when nobody else
+// An always-on peer of The Social (docs/SEED.md): the real app in a headless Chromium,
+// in a tab that never closes, so that someone who opens The Social when nobody else
 // is around still meets a peer that holds the network.
 //
 // The seed has no privileges and no API. It runs the code every browser runs

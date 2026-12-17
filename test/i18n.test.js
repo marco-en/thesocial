@@ -486,17 +486,41 @@ test('every message renders without leaving a placeholder or a stray tag', () =>
   }
 });
 
-test('“Wisp” is never translated, and the catalogues agree on the product’s own words', () => {
+test('“The Social” is never translated, and the catalogues agree on the product’s own words', () => {
   // The name is the name. A translated one in a message would read as a
-  // different application.
+  // different application — and this name needs the guard more than "Wisp"
+  // did, because it looks like an ordinary phrase that a translator would
+  // helpfully render (docs/RENAME.md §8).
+  let checked = 0;
   for (const [code, catalogue] of Object.entries(CATALOGUES)) {
     for (const [key, entry] of Object.entries(en)) {
-      if (typeof entry !== 'string' || !entry.includes('Wisp')) continue;
+      if (typeof entry !== 'string' || !entry.includes('The Social')) continue;
+      checked++;
       const translated = catalogue[key];
       assert.ok(
-        typeof translated === 'string' && translated.includes('Wisp'),
-        `${code}/${key} should still name Wisp`,
+        typeof translated === 'string' && translated.includes('The Social'),
+        `${code}/${key} should still name The Social`,
       );
+    }
+  }
+  // The loop above is vacuous if the name ever stops appearing in en.js, which
+  // is how this test quietly stopped guarding anything during the rename.
+  assert.ok(checked > 0, 'en.js should name the product somewhere');
+});
+
+test('no catalogue invents a translated or declined form of the name', () => {
+  // The forms a well-meaning translator reaches for first, in the languages
+  // where the name reads as an article plus an adjective.
+  const WRONG = ['La Social', 'El Social', 'Le Social', 'Il Social', 'Lo Social', 'ザ・ソーシャル', 'الاجتماعي'];
+  for (const [code, catalogue] of Object.entries(CATALOGUES)) {
+    for (const [key, entry] of Object.entries(catalogue)) {
+      const texts = typeof entry === 'string' ? [entry] : Object.values(entry ?? {});
+      for (const text of texts) {
+        if (typeof text !== 'string') continue;
+        for (const wrong of WRONG) {
+          assert.ok(!text.includes(wrong), `${code}/${key} translates the product’s name: “${wrong}”`);
+        }
+      }
     }
   }
 });

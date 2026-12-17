@@ -1,4 +1,4 @@
-// Links that carry a wisp (docs/DESIGN.md §4.4).
+// Links that carry a post (docs/DESIGN.md §4.4).
 //
 //   #/p/<author>/<id>?s=<base64url(deflate-raw(JSON { m: post, p?: profile }))>
 //
@@ -8,7 +8,7 @@
 // equal the id in the path, which binds the payload to the address it travels
 // under. An edited seed is dropped rather than shown. There is no unsigned
 // form — a link carrying unsigned "preview text" would let anyone put words
-// in someone's mouth on a page that looks like Wisp.
+// in someone's mouth on a page that looks like The Social.
 //
 // A seeded message is a message outside its chain, which §4 forbids storing:
 // `Store#ingest` answers `gap` and changes nothing. So it goes in a SeedStore
@@ -27,7 +27,7 @@ import { b64url, fromB64url, utf8, fromUtf8, pipeBytes } from './encoding.js';
 import { MAX_MESSAGE_BYTES, isAuthorId, isMessageId, verifyMessage } from './feed.js';
 
 /**
- * The most code we are willing to *write* into a link (§4.4). A text wisp
+ * The most code we are willing to *write* into a link (§4.4). A text post
  * needs about 500 characters whatever it says, since `author`, `prev` and
  * `sig` are incompressible base64; this leaves room for one image with a full
  * thumbnail, and refuses the four-image posts that chat clients truncate.

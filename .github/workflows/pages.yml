@@ -1,6 +1,12 @@
 # Build the app and publish dist/ to GitHub Pages on every push to main.
 # One-time setup: repository Settings → Pages → Source: GitHub Actions.
-# Live at https://marco-en.github.io/wisp/
+# Live at https://thesocial.website/
+#
+# The custom domain comes from public/CNAME, which Vite copies into dist/ — not
+# from the repository settings, which this workflow's upload would overwrite on
+# every deploy (docs/RENAME.md §6). Settings → Pages → Enforce HTTPS still has
+# to be on: the app needs a secure context for WebCrypto and WebRTC, so over
+# plain HTTP it is a blank page rather than a degraded one.
 
 name: Deploy to GitHub Pages
 
