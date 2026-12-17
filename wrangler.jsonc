@@ -20,7 +20,7 @@
   // rename: deploying this publishes a *new* Worker, and the old one keeps
   // serving until it is deleted in the dashboard.
   "name": "the-social",
-  "compatibility_date": "2026-12-13", 
+  "compatibility_date": "2026-12-13",
 
   // The address, declared here rather than as a DNS record kept by hand:
   // Cloudflare creates the record and issues the certificate for a
