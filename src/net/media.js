@@ -14,6 +14,15 @@
 //   - Everything else is fetched when the UI asks (a post near the screen,
 //     the viewer zooming in) and lives in the cache.
 //
+// Video (DESIGN.md §4.5, §7.4) is half here. A video's poster is an ordinary
+// image and goes through everything above unchanged; its manifest and segments
+// are references no log spells out, so they come from a `VideoIndex` behind
+// `addSource()`, which this reads a manifest into as soon as the blob arrives.
+// The policy that belongs with them — a class of its own in the eviction order,
+// a `playing` priority with a readahead window, keeping the opening rather than
+// the whole — is not written yet, so a video's bytes are cache class for
+// everyone, including their author, and nothing prefetches them.
+//
 // Two of those are kept with different force (src/core/blobs.js): a followed
 // author's image can be fetched from the network again, so the ceiling may
 // spend it, while your own images and DM attachments have no other holder and
@@ -22,7 +31,8 @@
 // Events: 'change' (hash) when a blob's status changes.
 
 import { Emitter } from '../core/emitter.js';
-import { ImageIndex, imagesOf, variantsOf } from '../core/images.js';
+import { ImageIndex, imageVariantsOf, imagesOf } from '../core/images.js';
+import { VideoIndex } from '../core/videos.js';
 import { quoteOf, rewispOf } from '../core/refs.js';
 import { linkDevices } from '../core/devices.js';
 import { followsOf } from '../core/views.js';
@@ -39,6 +49,7 @@ export class Media extends Emitter {
   #prefetch;
   #isMetered;
   #index;
+  #videos;
   #sources = []; // where blob references come from besides signed posts (addSource)
   // Rebuilt together whenever what we keep may have changed.
   #keepers = null; // Set(every log of me and of the people I follow)
@@ -67,6 +78,10 @@ export class Media extends Emitter {
     this.#prefetch = PREFETCH_MODES.includes(prefetch) ? prefetch : 'unmetered';
     this.#isMetered = isMetered;
     this.#index = new ImageIndex(store);
+    // A video's manifest and segments are references the logs do not spell
+    // out, so they come in the way DM attachments do (DESIGN.md §4.5).
+    this.#videos = new VideoIndex(store);
+    this.addSource((hash) => this.#videos.blobRef(hash));
   }
 
   start() {
@@ -78,7 +93,7 @@ export class Media extends Emitter {
       this.#store.on('message', (entry) => this.#onMessage(entry)),
       this.#store.on('purged', (author) => this.#onPurged(author)),
       this.#exchange.on('change', (hash) => this.emit('change', hash)),
-      this.#blobs.on('blob', (hash) => this.emit('change', hash)),
+      this.#blobs.on('blob', (hash) => this.#onBlob(hash)),
     );
     this.#schedulePrefetch();
     return this;
@@ -92,6 +107,11 @@ export class Media extends Emitter {
 
   get index() {
     return this.#index;
+  }
+
+  /** The manifests this device has verified, and the segments they name (§4.5). */
+  get videos() {
+    return this.#videos;
   }
 
   get prefetch() {
@@ -118,6 +138,10 @@ export class Media extends Emitter {
 
   /** Fetch a blob a signed post or a source references, ahead of background prefetching. */
   request(hash) {
+    // It may be a manifest already in the store — from an earlier session, or
+    // because the blob arrived before the post that names it did. Nothing
+    // emitted a 'blob' event for it, so this is the other place it gets read.
+    this.#readManifest(hash);
     this.#want(hash, PRIORITY.visible);
   }
 
@@ -172,6 +196,7 @@ export class Media extends Emitter {
   #onMessage(entry) {
     const { author, type } = entry.msg;
     this.#index.add(entry);
+    this.#videos.add(entry);
     // A follow of ours, or a device joining someone's logs: who we keep images of may change.
     if (type === 'device' || (type === 'follow' && this.#keepers?.has(author))) this.#invalidate();
     // A post we or a followed person passed on, or that post arriving at last.
@@ -181,13 +206,37 @@ export class Media extends Emitter {
   }
 
   /**
-   * A whole log was dropped: blocking (DESIGN.md §7.3). Its image references
-   * go with it, so those blobs stop being kept and stop being fetchable, and
-   * the bytes already here are deleted rather than left to age out of the
-   * cache — somebody blocking a person does not mean to keep their pictures.
+   * A blob arrived. If it is a manifest, reading it is what turns one hash
+   * into a list of them (DESIGN.md §4.5): until then a video's segments are
+   * not blobs anybody here is allowed to ask for.
+   */
+  #onBlob(hash) {
+    this.emit('change', hash);
+    this.#readManifest(hash);
+  }
+
+  /**
+   * Parse a manifest held by the blob store, if `hash` is one still wanted.
+   * Safe to call for any hash and any number of times: a manifest is read once
+   * and a bad one is remembered as bad (`VideoIndex.addManifest`).
+   */
+  #readManifest(hash) {
+    if (!this.#videos.needsManifest(hash) || !this.#blobs.has(hash)) return;
+    this.#blobs
+      .get(hash)
+      .then((bytes) => bytes && this.#videos.addManifest(hash, bytes) && this.emit('change', hash))
+      .catch(() => {});
+  }
+
+  /**
+   * A whole log was dropped: blocking (DESIGN.md §7.3). Its image and video
+   * references go with it, so those blobs stop being kept and stop being
+   * fetchable, and the bytes already here are deleted rather than left to age
+   * out of the cache — somebody blocking a person does not mean to keep their
+   * pictures.
    */
   #onPurged(author) {
-    const gone = this.#index.drop(author);
+    const gone = [...this.#index.drop(author), ...this.#videos.drop(author)];
     this.#invalidate();
     if (gone.length) {
       this.#exchange.forget?.(gone);
@@ -217,9 +266,10 @@ export class Media extends Emitter {
         // Only our own: a post we passed on is ours to serve. What the people
         // we follow passed on is prefetched with the feed, not kept.
         if (person !== this.#me) continue;
-        for (const image of imagesOf(this.#store.get(id)?.msg)) {
-          for (const variant of variantsOf(image)) this.#passedOn.add(variant.hash);
-        }
+        // Posters included: a post we passed on is ours to serve, and a video's
+        // poster is an image like any other (§4.5). Its segments are not here,
+        // because nothing keeps video bytes yet (§7.4).
+        for (const variant of imageVariantsOf(this.#store.get(id)?.msg)) this.#passedOn.add(variant.hash);
       }
     }
     this.#targetIds = new Set(this.#targets);

@@ -45,7 +45,7 @@
 import { concatBytes, fromUtf8, isB64url, utf8 } from './encoding.js';
 import { HASH_LENGTH, PBKDF2_ITERATIONS, decryptBytesWithPassword, encryptBytesWithPassword, exportKeyPairs, importKeyPairs } from './crypto.js';
 import { identityFromKeyPairs, saveIdentity } from './identity.js';
-import { imagesOf, variantsOf } from './images.js';
+import { imageVariantsOf } from './images.js';
 import { isAuthorId } from './feed.js';
 import { isAutomatic, linkDevices } from './devices.js';
 
@@ -97,11 +97,19 @@ function readJson(bytes, offset, maxLength = Infinity) {
   return [JSON.parse(fromUtf8(bytes.subarray(offset + 4, end))), bytes.subarray(end)];
 }
 
-/** Every image version (display and zoom) the messages reference, each hash once, in log order. */
+/**
+ * Every image version the messages reference, each hash once, in log order:
+ * display and zoom, and a video's poster (§4.5), which is an image.
+ *
+ * A video's own bytes are **not** here. A backup carrying a few minutes of
+ * video is a file of a different order from one carrying images, and whether
+ * it should is an open question (§13) rather than something to let follow from
+ * this function.
+ */
 function imageHashes(messages) {
   const hashes = new Set();
   for (const msg of messages) {
-    for (const image of imagesOf(msg)) for (const { hash } of variantsOf(image)) hashes.add(hash);
+    for (const { hash } of imageVariantsOf(msg)) hashes.add(hash);
   }
   return [...hashes];
 }

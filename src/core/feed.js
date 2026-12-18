@@ -46,8 +46,12 @@ const MESSAGE_FIELDS = ['author', 'body', 'prev', 'seq', 'sig', 'ts', 'type'];
 const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/** obj is a plain object whose keys are all of `required` plus any of `optional`. */
-function hasExactKeys(obj, required, optional = []) {
+/**
+ * obj is a plain object whose keys are all of `required` plus any of
+ * `optional`. Exported for the video manifest (`src/core/videos.js`), which is
+ * not a signed message but is read with the same discipline.
+ */
+export function hasExactKeys(obj, required, optional = []) {
   if (!isPlainObject(obj)) return false;
   return required.every((k) => hasOwn(obj, k)) && Object.keys(obj).every((k) => required.includes(k) || optional.includes(k));
 }

@@ -9,6 +9,7 @@ import { signDeviceClaim } from '../src/core/feed.js';
 import { Swarm } from '../src/net/swarm.js';
 import { BlobStore } from '../src/core/blobs.js';
 import { hashB64url } from '../src/core/crypto.js';
+import { canonicalize, utf8 } from '../src/core/encoding.js';
 import { BlobExchange } from '../src/net/blob-exchange.js';
 import { Media } from '../src/net/media.js';
 
@@ -125,6 +126,54 @@ export async function fakeImage(size = 1000, { fill = Math.floor(Math.random() *
   const bytes = new Uint8Array(size).map((_, i) => (i * 31 + fill) & 0xff);
   const hash = await hashB64url(bytes);
   return { bytes, hash, image: { hash, type: 'image/webp', width: 1280, height: 960, bytes: size, thumb: 'A'.repeat(40), ...fields } };
+}
+
+/**
+ * A fake video: the manifest blob, its segments' bytes, and the `video` field a
+ * post would carry. Returns { video, manifest: { hash, bytes }, segments:
+ * [{ hash, bytes }] }, where every `bytes` is a Uint8Array ready to `put`.
+ *
+ * `total` defaults to exactly what the manifest lists, so a test that wants the
+ * post to under-declare passes a smaller one.
+ */
+export async function fakeVideo({ segments = 3, segmentBytes = 2000, initBytes = 300, ms = 3000, total, ...fields } = {}) {
+  const blob = async (size, fill) => {
+    const bytes = new Uint8Array(size).map((_, i) => (i * 17 + fill) & 0xff);
+    return { bytes, hash: await hashB64url(bytes) };
+  };
+  const init = await blob(initBytes, 0);
+  const media = [];
+  for (let i = 0; i < segments; i++) media.push(await blob(segmentBytes, i + 1));
+  const manifest = {
+    v: 1,
+    mime: 'video/mp4',
+    codecs: 'avc1.640028,mp4a.40.2',
+    width: 1280,
+    height: 720,
+    ms,
+    init: { h: init.hash, b: initBytes },
+    seg: media.map((seg) => ({ h: seg.hash, b: segmentBytes, ms: Math.round(ms / segments) })),
+  };
+  const manifestBytes = utf8(canonicalize(manifest));
+  const { bytes: posterBytes, hash: posterHash, image } = await fakeImage(1500, { fill: 9, width: 1280, height: 720 });
+  const { thumb, ...poster } = image;
+  return {
+    manifest: { hash: await hashB64url(manifestBytes), bytes: manifestBytes, object: manifest },
+    segments: [init, ...media],
+    poster: { hash: posterHash, bytes: posterBytes },
+    video: {
+      hash: await hashB64url(manifestBytes),
+      bytes: manifestBytes.length,
+      type: 'video/mp4',
+      width: 1280,
+      height: 720,
+      ms,
+      total: total ?? initBytes + segments * segmentBytes,
+      poster,
+      thumb: 'A'.repeat(40),
+      ...fields,
+    },
+  };
 }
 
 /** Connect two nodes; `a` initiates. Returns [connOfA, connOfB]. */
