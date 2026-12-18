@@ -45,12 +45,44 @@ const LIVE = url('trackers.json');
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) =>
+    caches.open(CACHE).then(async (cache) => {
+      // Not addAll, and the reason is a redirect. The host canonicalises the two
+      // document names — `index.html` → `/` and `about.html` → `/about`, a 307
+      // each (wrangler.jsonc `html_handling: "auto-trailing-slash"`) — so a
+      // plain fetch of them follows the redirect and the response that arrives
+      // is flagged `redirected`. A worker may not answer a *navigation* with
+      // such a response: the browser fails the load outright, which is exactly
+      // what documentFor() would hand back below. So each response is copied
+      // into a clean one and the cache holds no redirect at all.
+      //
       // `reload` so that an install never picks up a stale copy from the HTTP
-      // cache. addAll is all-or-nothing: a build half in the cache is worse
+      // cache. All the fetches first and the puts only after, which keeps
+      // addAll's one property worth having: a build half in the cache is worse
       // than no cache, so a single failure leaves the old worker in place.
-      cache.addAll(PRECACHE.map((file) => new Request(url(file), { cache: 'reload' }))),
-    ),
+      const entries = await Promise.all(
+        PRECACHE.map(async (file) => {
+          const response = await fetch(new Request(url(file), { cache: 'reload' }));
+          if (!response.ok) throw new Error(`precache ${file}: ${response.status}`);
+          // Drain the body here rather than handing the live stream on. Two
+          // reasons, and the first is not optional: a response whose body is
+          // never read holds its connection, and a browser allows only a
+          // handful per origin — leaving all of these open at once deadlocks
+          // the install, because the fetches still queued can never get a
+          // socket. Reading it also detaches the bytes from the wire response,
+          // which is what lets the copy below exist at all.
+          const body = await response.blob();
+          const headers = new Headers(response.headers);
+          // The body above is already decoded, so the wire response's encoding
+          // headers would describe it wrongly and the replay would fail trying
+          // to decompress plain bytes. Cloudflare compresses; the dev server
+          // does not, which is one more reason this never showed up locally.
+          headers.delete('content-encoding');
+          headers.delete('content-length');
+          return [url(file), new Response(body, { status: 200, statusText: 'OK', headers })];
+        }),
+      );
+      await Promise.all(entries.map(([key, response]) => cache.put(key, response)));
+    }),
   );
 });
 
