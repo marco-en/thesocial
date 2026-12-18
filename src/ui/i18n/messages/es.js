@@ -326,6 +326,10 @@ export const messages = {
   'images.alt': 'ALT',
   'images.sensitive': 'Contenido sensible',
 
+  'video.video': 'Vídeo',
+  'video.sizeAndLength': '{size} · {length}',
+  'video.playsLater': 'Esta versión de la aplicación todavía no reproduce vídeos.',
+
   'network.discovery': 'Descubrimiento',
   'network.internet': 'Internet',
   'network.internetDesc':

@@ -1315,6 +1315,58 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       assert.equal(inEveryone, false, 'and in no listing');
     });
 
+    // Video (DESIGN.md §4.5), the first of its two releases: a `video` body is
+    // accepted and shown, and nothing plays it yet. Carried by a link again,
+    // because that is the one way to put a video in a browser before anything
+    // can write one — and it proves the card needs no byte of the video to
+    // render, which is the whole reason the field is accepted a release early.
+    await step('a post with a video shows its placeholder, its length and its size', async () => {
+      const stranger = await createIdentity();
+      const strangerStore = new Store(new MemoryBackend());
+      await strangerStore.open();
+      const profile = await strangerStore.publish(stranger, 'profile', { name: 'Yves', enc: stranger.encryptionPublicKey });
+      const clip = {
+        // Hashes of bytes no peer holds: neither the manifest nor the poster
+        // can ever arrive, so everything on screen comes from the signed post.
+        hash: await hashB64url(utf8('a manifest only this link knows about')),
+        bytes: 4096,
+        type: 'video/mp4',
+        width: 1280,
+        height: 720,
+        ms: 47_000,
+        total: 12 * 1024 * 1024,
+        poster: {
+          hash: await hashB64url(utf8('a poster only this link knows about')),
+          type: 'image/webp',
+          width: 1280,
+          height: 720,
+          bytes: 120_000,
+        },
+        thumb: 'UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ__73v_-BiOh_AAA',
+        alt: 'A clip nobody can fetch',
+      };
+      const carried = await strangerStore.publish(stranger, 'post', { text: 'A clip, carried by the link', video: clip });
+      const seed = await encodeSeed(carried, profile);
+      assert.ok(seed, 'a post with a video fits a link');
+
+      await daveUi.go(`#/p/${carried.msg.author}/${carried.id}?s=${seed}`);
+      await daveUi.page.waitFor(`document.querySelector('.post.seeded .post-video')`, { message: 'the video card' });
+      // The blurred placeholder is inline in the post, so there is something to
+      // look at with no transfer at all.
+      await daveUi.page.waitFor(`document.querySelector('.post.seeded .post-video img')?.src.startsWith('data:image/webp')`, {
+        message: 'the blurred placeholder from the inline thumb',
+      });
+      // What it would cost, from the signed numbers, before a byte is spent.
+      const card = await daveUi.text('.post.seeded .post-video');
+      assert.ok(card.includes('12 MB'), `the size, from the signed total: ${card}`);
+      assert.ok(card.includes('0:47'), `the length, from the signed ms: ${card}`);
+      assert.ok(card.includes('ALT'), 'and that it has a description');
+      // Release 1 does not play: no element that could, and the card says so.
+      assert.equal(await daveUi.page.evaluate(`!!document.querySelector('.post-video video, .post-video audio')`), false, 'nothing plays yet');
+      assert.ok((await daveUi.text('.post-video .video-not-yet')).includes('doesn’t play videos yet'), 'the card says playing comes later');
+      await shot(daveUi.page, '09c-video-card');
+    });
+
     // Blocking and muting (DESIGN.md §7.3). Carol is the one blocked, not
     // Alice: the last step needs Alice's profile at Bob, and a block deletes it.
     await step('muting hides someone from your feeds and nothing else', async () => {

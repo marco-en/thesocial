@@ -7,8 +7,8 @@
 //   S2  does init + fragments, concatenated, play in a <video> with no MSE?
 //
 // Everything it learns goes into the report at the bottom of the page, which is
-// written to be pasted into DESIGN.md §4.6 in place of "Every number below is a
-// proposal, not a measurement."
+// written to be pasted into DESIGN.md §4.6, in place of the support figures its
+// opening note says to re-check before building.
 
 import { segment, join } from './mp4.js';
 

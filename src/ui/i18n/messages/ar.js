@@ -430,6 +430,10 @@ export const messages = {
   'images.alt': 'ALT',
   'images.sensitive': 'محتوى حساس',
 
+  'video.video': 'فيديو',
+  'video.sizeAndLength': '{size} · {length}',
+  'video.playsLater': 'هذه النسخة من التطبيق لا تشغّل الفيديو بعد.',
+
   'network.discovery': 'الاستكشاف',
   'network.internet': 'الإنترنت',
   'network.internetDesc':

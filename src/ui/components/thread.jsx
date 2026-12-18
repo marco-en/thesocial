@@ -22,6 +22,7 @@ import { useI18n, useT } from '../i18n/index.jsx';
 import { StatusDot } from './common.jsx';
 import { UserAvatar } from './UserAvatar.jsx';
 import { PostImages } from './PostImages.jsx';
+import { PostVideo } from './PostVideo.jsx';
 import { AuthorLink, ShortId } from './people.jsx';
 
 /** The page of a post: its thread. A ref's author names the log to look in. */
@@ -129,6 +130,7 @@ export function QuoteCard({ quote, className = 'quote' }) {
         </Typography>
       )}
       {body.images && <PostImages images={body.images} sensitive={body.sensitive === true} />}
+      {body.video && <PostVideo video={body.video} sensitive={body.sensitive === true} />}
     </Box>
   );
 }

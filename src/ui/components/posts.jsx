@@ -37,6 +37,7 @@ import { ShareButton } from './Share.jsx';
 import { EmptyState } from './common.jsx';
 import { UserAvatar } from './UserAvatar.jsx';
 import { PostImages } from './PostImages.jsx';
+import { PostVideo } from './PostVideo.jsx';
 import { AuthorLink, FollowIfNot, ShortId } from './people.jsx';
 import { ComposerDialog } from './Composer.jsx';
 import { MissingPost, QuoteCard, ReplyLine, RewispLine, postPath, refOf } from './thread.jsx';
@@ -104,6 +105,7 @@ export function PostCard({ entry, rewispedBy = [], highlight = false, seeded = f
               </Typography>
             )}
             {body.images && <PostImages images={body.images} sensitive={body.sensitive === true} />}
+            {body.video && <PostVideo video={body.video} sensitive={body.sensitive === true} />}
             {quote && <QuoteCard quote={quote} />}
             <PostActions entry={entry} author={author} />
           </Box>

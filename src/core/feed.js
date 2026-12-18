@@ -23,12 +23,23 @@ export const LIMITS = Object.freeze({
   imageSide: 8192, // px, either side
   thumbLength: 1000, // base64url chars
   altLength: 420,
+  // Video (docs/DESIGN.md §4.5): the post names a manifest blob, the manifest
+  // names the segments. `ms` and `total` are in the signed post so a reader can
+  // refuse a video, and say what it would have cost, without fetching a byte.
+  videoMs: 60_000,
+  videoBytes: 25 * 1024 * 1024, // init segment and every media segment together
+  manifestBytes: 1024 * 1024, // the blob ceiling of §7.2, as zoomBytes is
   // Key entries in one `chat` body: one per recipient device, plus one per
   // other device of the sender's own (docs/MESSAGING.md §5, §17).
   chatKeys: 32,
 });
 
 export const IMAGE_TYPES = Object.freeze(['image/webp', 'image/jpeg']);
+
+// What a manifest's segments may be muxed as (DESIGN.md §4.5). `video/mp4`
+// means fragmented MP4: an initialisation segment and fragments that a player
+// can concatenate, not an ordinary progressive file.
+export const VIDEO_TYPES = Object.freeze(['video/mp4', 'video/webm']);
 
 const MESSAGE_FIELDS = ['author', 'body', 'prev', 'seq', 'sig', 'ts', 'type'];
 
@@ -139,7 +150,10 @@ const hasVariantFields = (v, maxBytes) =>
   v.bytes >= 1 &&
   v.bytes <= maxBytes;
 
-const isZoomVariant = (v) => hasExactKeys(v, VARIANT_FIELDS) && hasVariantFields(v, LIMITS.zoomBytes);
+/** A stored version on its own: exactly the variant fields, under `maxBytes`. */
+const isVariant = (v, maxBytes) => hasExactKeys(v, VARIANT_FIELDS) && hasVariantFields(v, maxBytes);
+
+const isZoomVariant = (v) => isVariant(v, LIMITS.zoomBytes);
 
 /** An image in a post: the display version, a placeholder, an optional zoom version and alt text. */
 const isImage = (img) =>
@@ -158,17 +172,53 @@ const isImageList = (list) =>
   list.every(isImage) &&
   new Set(list.map((img) => img.hash)).size === list.length;
 
-// text and images are each optional, but a post has at least one of them.
+const isCount = (v, max) => Number.isInteger(v) && v >= 1 && v <= max;
+
+/**
+ * The video of a post (DESIGN.md §4.5): `hash`/`bytes` name the manifest blob
+ * that lists the segments, `poster` is an ordinary display-size image variant,
+ * and `thumb` is the inline placeholder of §4.1 so a card has something to show
+ * before any byte arrives.
+ *
+ * `ms` and `total` describe bytes this message does not carry, so nothing here
+ * can check them against anything. They are the reader's only protection
+ * against being asked to spend a data allowance on something nobody declared,
+ * which is why they are signed and why they are bounded.
+ */
+const isVideo = (v) =>
+  hasExactKeys(v, ['hash', 'bytes', 'type', 'width', 'height', 'ms', 'total', 'poster', 'thumb'], ['alt']) &&
+  isB64url(v.hash, HASH_LENGTH) &&
+  isCount(v.bytes, LIMITS.manifestBytes) &&
+  VIDEO_TYPES.includes(v.type) &&
+  isSide(v.width) &&
+  isSide(v.height) &&
+  isCount(v.ms, LIMITS.videoMs) &&
+  isCount(v.total, LIMITS.videoBytes) &&
+  isVariant(v.poster, LIMITS.imageBytes) &&
+  // One hash, one size: the manifest and the poster are different blobs and
+  // are fetched at different declared sizes, so they cannot be the same one.
+  v.poster.hash !== v.hash &&
+  isB64url(v.thumb) &&
+  v.thumb.length >= 16 &&
+  v.thumb.length <= LIMITS.thumbLength &&
+  (v.alt === undefined || isText(v.alt, LIMITS.altLength));
+
+// text, images and video are each optional, but a post has at least one of them.
 // sensitive is only ever `true` (absent otherwise), so a post has one signed form.
 // `reply` makes the post a reply and `quote` a quote rewisp (DESIGN.md §4.3);
 // both may be present. A post with a quote and nothing of its own is therefore
 // impossible: that is what a `rewisp` is for.
+//
+// A post carries at most one video and never both a video and images (§4.5):
+// four videos in a card is a layout problem, a bandwidth problem and an
+// autoplay pattern this project exists not to have.
 const isPostBody = (b) =>
-  hasExactKeys(b, [], ['text', 'images', 'sensitive', 'reply', 'quote']) &&
-  (b.text !== undefined || b.images !== undefined) &&
+  hasExactKeys(b, [], ['text', 'images', 'video', 'sensitive', 'reply', 'quote']) &&
+  (b.text !== undefined || b.images !== undefined || b.video !== undefined) &&
   (b.text === undefined || isText(b.text, LIMITS.postLength)) &&
   (b.images === undefined || isImageList(b.images)) &&
-  (b.sensitive === undefined || (b.sensitive === true && b.images !== undefined)) &&
+  (b.video === undefined || (isVideo(b.video) && b.images === undefined)) &&
+  (b.sensitive === undefined || (b.sensitive === true && (b.images !== undefined || b.video !== undefined))) &&
   (b.reply === undefined || isReplyRefs(b.reply)) &&
   (b.quote === undefined || isRef(b.quote));
 

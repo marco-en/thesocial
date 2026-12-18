@@ -293,6 +293,10 @@ export const messages = {
   'images.alt': 'ALT',
   'images.sensitive': '敏感内容',
 
+  'video.video': '视频',
+  'video.sizeAndLength': '{size} · {length}',
+  'video.playsLater': '这个版本的应用还不能播放视频。',
+
   'network.discovery': '发现',
   'network.internet': '互联网',
   'network.internetDesc':

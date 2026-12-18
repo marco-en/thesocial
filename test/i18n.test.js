@@ -309,6 +309,14 @@ test('times and sizes are written in the chosen language, not the machine’s lo
   // A clock that is behind doesn't produce a negative age.
   assert.equal(en_.timeAgo(now + 60_000, now), 'now');
 
+  // A video's length reads as a clock: minutes unpadded, seconds padded, and
+  // hours only when there are any (DESIGN.md §4.5).
+  assert.equal(en_.duration(0), '0:00');
+  assert.equal(en_.duration(47_000), '0:47');
+  assert.equal(en_.duration(47_400), '0:47');
+  assert.equal(en_.duration(185_000), '3:05');
+  assert.equal(en_.duration(3_725_000), '1:02:05');
+
   for (const { code } of LANGUAGES) {
     const f = formats(code);
     for (const text of [f.timeAgo(now - 5 * 60_000, now), f.date(now), f.shortDate(now), f.dateTime(now)]) {
@@ -320,6 +328,11 @@ test('times and sizes are written in the chosen language, not the machine’s lo
     assert.ok(f.size(1).includes(f.number(1)), `${code}: a 1-byte file read as 0 KB`);
     assert.ok(f.size(2 * 1024 * 1024).includes(f.number(2)));
     assert.ok(f.megabytes(20 * 1024 * 1024).includes(f.number(20)));
+    // A length is in the language's own digits too, seconds padded to two.
+    const minuteFive = f.duration(65_000);
+    assert.ok(minuteFive.includes(f.number(1)) && minuteFive.includes(f.number(5)), `${code}: 1:05 read as ${minuteFive}`);
+    assert.ok(!minuteFive.includes('{'), `${code} left a placeholder in a length: ${minuteFive}`);
+    assert.equal(f.duration(5_000).split(':').at(-1).length, 2, `${code}: seconds are not padded`);
   }
 
   // The interface language decides, so Japanese dates look Japanese.

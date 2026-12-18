@@ -20,6 +20,25 @@ const bob = await createIdentity();
 
 const profileBody = (id = alice) => ({ name: 'Alice', bio: 'hi', enc: id.encryptionPublicKey });
 
+// A video in a post (DESIGN.md §4.5): the manifest blob's hash and size, the
+// shape and length of what it describes, a poster on the display-image budget
+// and the inline placeholder. `H` is a well-formed hash.
+const H = (c) => c.repeat(43);
+const poster = (fields = {}) => ({ hash: H('p'), type: 'image/webp', width: 1280, height: 720, bytes: 120_000, ...fields });
+const video = (fields = {}) => ({
+  hash: H('m'),
+  bytes: 4_000,
+  type: 'video/mp4',
+  width: 1280,
+  height: 720,
+  ms: 47_000,
+  total: 12 * 1024 * 1024,
+  poster: poster(),
+  thumb: 'T'.repeat(40),
+  ...fields,
+});
+const image = (fields = {}) => ({ hash: H('a'), type: 'image/webp', width: 1280, height: 960, bytes: 200_000, thumb: 'T'.repeat(40), ...fields });
+
 test('first message: seq 1, prev null, valid signature, stable id', async () => {
   const { id, msg } = await createMessage(alice, null, 'profile', profileBody(), { ts: 1000 });
   assert.equal(msg.author, alice.id);
@@ -133,6 +152,7 @@ test('body validators', async () => {
       { text: 'a reply', reply: { parent: ref, root: ref } },
       { text: 'a quote', quote: ref },
       { text: 'both', reply: { parent: ref, root: { id: msgId, author: alice.id } }, quote: ref },
+      { video: video() }, // accepted a release before anything writes one (§4.5)
     ],
     follow: [{ target: bob.id, following: true }, { target: bob.id, following: false }],
     like: [{ target: msgId, value: true }],
@@ -295,6 +315,87 @@ test('a prekeys message carries its own device\'s signature over the bundle', as
     fromUtf8(prekeyClaim(bundle)),
     `{"exp":${bundle.exp},"ik":"${bundle.ik}","spk":"${bundle.spk}","t":"wisp/prekey"}`,
   );
+});
+
+// ------------------------------------------------------- video (DESIGN.md §4.5)
+//
+// Release 1 of two: `video` is accepted, stored, replicated and shown long
+// before the composer can write one, because §4's validation is exact and a
+// field an old client rejects turns every later message of that log into a
+// permanent silent gap. Which makes this test the one that matters most: the
+// field set it pins down cannot be revised without another two-release cycle.
+
+test('a post can carry one video, with text, alt or sensitive alongside it', () => {
+  assert.ok(isValidBody('post', { video: video() }));
+  assert.ok(isValidBody('post', { text: 'look', video: video() }));
+  assert.ok(isValidBody('post', { video: video({ alt: 'A cat jumping off a table' }) }));
+  assert.ok(isValidBody('post', { video: video(), sensitive: true }));
+  assert.ok(isValidBody('post', { video: video({ type: 'video/webm' }) }));
+  // A reply or a quote can be a video, like any other post with something of its own.
+  const ref = { id: H('i'), author: bob.id };
+  assert.ok(isValidBody('post', { video: video(), reply: { parent: ref, root: ref } }));
+  assert.ok(isValidBody('post', { video: video(), quote: ref }));
+  // The bounds themselves are valid at their edge.
+  assert.ok(isValidBody('post', { video: video({ ms: LIMITS.videoMs, total: LIMITS.videoBytes, bytes: LIMITS.manifestBytes }) }));
+  assert.ok(isValidBody('post', { video: video({ ms: 1, total: 1, bytes: 1 }) }));
+  assert.ok(isValidBody('post', { video: video({ width: LIMITS.imageSide, height: LIMITS.imageSide }) }));
+  assert.ok(isValidBody('post', { video: video({ thumb: 'T'.repeat(16) }) }));
+  assert.ok(isValidBody('post', { video: video({ thumb: 'T'.repeat(LIMITS.thumbLength), alt: 'x'.repeat(LIMITS.altLength) }) }));
+});
+
+test('video bodies: every bound is checked', () => {
+  const cases = {
+    // The whole field set is required: nothing here is optional but `alt`.
+    ...Object.fromEntries(
+      Object.keys(video()).map((key) => [`missing ${key}`, { video: Object.fromEntries(Object.entries(video()).filter(([k]) => k !== key)) }]),
+    ),
+    'unknown field': { video: video({ codecs: 'avc1.4d401f' }) }, // the manifest's business, not the post's
+    'video not an object': { video: H('m') },
+    'two videos': { video: [video(), video()] },
+    // One video or some images, never both (§4.5).
+    'with images': { video: video(), images: [image()] },
+    'bad manifest hash': { video: video({ hash: 'short' }) },
+    'manifest over the blob ceiling': { video: video({ bytes: LIMITS.manifestBytes + 1 }) },
+    'empty manifest': { video: video({ bytes: 0 }) },
+    'fractional manifest size': { video: video({ bytes: 4000.5 }) },
+    'mov type': { video: video({ type: 'video/quicktime' }) },
+    'image type': { video: video({ type: 'image/webp' }) },
+    'zero width': { video: video({ width: 0 }) },
+    'too wide': { video: video({ width: LIMITS.imageSide + 1 }) },
+    'fractional height': { video: video({ height: 720.5 }) },
+    'over the duration cap': { video: video({ ms: LIMITS.videoMs + 1 }) },
+    'zero duration': { video: video({ ms: 0 }) },
+    'string duration': { video: video({ ms: '47000' }) },
+    'over the byte cap': { video: video({ total: LIMITS.videoBytes + 1 }) },
+    'zero total': { video: video({ total: 0 }) },
+    'negative total': { video: video({ total: -1 }) },
+    'poster over the display budget': { video: video({ poster: poster({ bytes: LIMITS.imageBytes + 1 }) }) },
+    'poster with a thumb of its own': { video: video({ poster: poster({ thumb: 'T'.repeat(40) }) }) },
+    'poster without bytes': { video: video({ poster: (({ bytes, ...rest }) => rest)(poster()) }) },
+    'poster of a video type': { video: video({ poster: poster({ type: 'video/mp4' }) }) },
+    'poster is the manifest': { video: video({ poster: poster({ hash: H('m') }) }) },
+    'poster is a bare hash': { video: video({ poster: H('p') }) },
+    'thumb too long': { video: video({ thumb: 'T'.repeat(LIMITS.thumbLength + 1) }) },
+    'thumb too short': { video: video({ thumb: 'T'.repeat(15) }) },
+    'thumb not base64url': { video: video({ thumb: 'T'.repeat(30) + '+' }) },
+    'empty alt': { video: video({ alt: ' ' }) },
+    'alt too long': { video: video({ alt: 'x'.repeat(LIMITS.altLength + 1) }) },
+    // `sensitive` still needs something to cover.
+    'sensitive with neither': { text: 'x', sensitive: true },
+  };
+  for (const [name, body] of Object.entries(cases)) {
+    assert.equal(isValidBody('post', body), false, name);
+  }
+});
+
+test('a signed post with a video, the longest alt and the longest thumb fits in one message', async () => {
+  const body = {
+    text: 'y'.repeat(LIMITS.postLength),
+    video: video({ thumb: 'T'.repeat(LIMITS.thumbLength), alt: 'x'.repeat(LIMITS.altLength) }),
+    sensitive: true,
+  };
+  const { msg } = await createMessage(alice, null, 'post', body);
+  assert.equal((await verifyMessage(JSON.parse(JSON.stringify(msg)))).ok, true);
 });
 
 test('a chat message round-trips through create and verify', async () => {

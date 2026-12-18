@@ -64,8 +64,22 @@ export function createFormats(language, t) {
   const megabytes = (bytes) =>
     t('units.mb', { size: Number((bytes / MIB).toFixed(bytes < 10 * MIB ? 1 : 0)) });
 
+  /**
+   * A length of time as a clock reading: "0:47", "3:05", "1:02:09". Each part
+   * is in the language's own digits, and only the first is unpadded, so the
+   * reading is as short as what it measures.
+   */
+  const duration = (ms) => {
+    const seconds = Math.max(0, Math.round(ms / 1000));
+    const parts = [Math.floor(seconds / 60) % 60, seconds % 60];
+    if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
+    return parts
+      .map((part, i) => (i === 0 ? formatNumber(language, part) : formatNumber(language, part, { minimumIntegerDigits: 2, useGrouping: false })))
+      .join(':');
+  };
+
   /** A plain number in the language's digits, for counts shown on their own. */
   const number = (value) => formatNumber(language, value);
 
-  return { date, shortDate, dateTime, timeAgo, size, megabytes, number };
+  return { date, shortDate, dateTime, timeAgo, size, megabytes, duration, number };
 }

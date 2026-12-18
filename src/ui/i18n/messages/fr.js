@@ -333,6 +333,10 @@ export const messages = {
   'images.alt': 'ALT',
   'images.sensitive': 'Contenu sensible',
 
+  'video.video': 'Vidéo',
+  'video.sizeAndLength': '{size} · {length}',
+  'video.playsLater': 'Cette version de l’application ne lit pas encore les vidéos.',
+
   'network.discovery': 'Découverte',
   'network.internet': 'Internet',
   'network.internetDesc':

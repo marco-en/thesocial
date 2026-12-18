@@ -303,6 +303,10 @@ export const messages = {
   'images.alt': 'ALT',
   'images.sensitive': 'センシティブな内容',
 
+  'video.video': '動画',
+  'video.sizeAndLength': '{size}・{length}',
+  'video.playsLater': 'このバージョンのアプリはまだ動画を再生できません。',
+
   'network.discovery': '発見',
   'network.internet': 'インターネット',
   'network.internetDesc':

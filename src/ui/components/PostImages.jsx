@@ -10,6 +10,9 @@
 // placeholder fills each tile until the image arrives, so the feed never
 // jumps. Images load when the post comes near the screen; a sensitive post
 // loads nothing until someone taps "Show".
+//
+// `Badge` and `SensitiveCover` are the overlay vocabulary of a media tile, and
+// PostVideo.jsx (DESIGN.md §4.5) shows the same two things over a poster.
 
 import { lazy, Suspense, useState } from 'react';
 import Box from '@mui/material/Box';
@@ -123,7 +126,8 @@ function Tile({ image, index, count, source, hidden, onOpen, onRetry }) {
   );
 }
 
-function Badge({ children, sx }) {
+/** A caption over a media tile: small, dark, never in the way of a press. */
+export function Badge({ children, sx }) {
   return (
     <Typography
       component="span"
@@ -146,7 +150,8 @@ function Badge({ children, sx }) {
   );
 }
 
-function SensitiveCover({ onShow }) {
+/** What a sensitive post shows instead of its media, until someone asks. */
+export function SensitiveCover({ onShow }) {
   const t = useT();
   return (
     <Box

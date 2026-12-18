@@ -363,7 +363,7 @@ Modelled on Secure Scuttlebutt.
 | Type      | Body |
 |-----------|------|
 | `profile` | `{ name, bio?, enc }` — `enc` is the X25519 public key |
-| `post`    | `{ text?, images?, video?, sensitive?, reply?, quote? }`: text, 1–4 images (§4.1) or one video (§4.5, designed, written nowhere yet), or text with either; `reply` makes it a reply, `quote` a quote rewisp (§4.3) |
+| `post`    | `{ text?, images?, video?, sensitive?, reply?, quote? }`: text, 1–4 images (§4.1) or one video (§4.5, accepted and shown, written nowhere yet), or text with either; `reply` makes it a reply, `quote` a quote rewisp (§4.3) |
 | `follow`  | `{ target, following: bool }` |
 | `like`    | `{ target, value: bool }` |
 | `rewisp`  | `{ target, value: bool }` — passing someone's post on unchanged (§4.3); the interface calls this a **repost** |
@@ -886,11 +886,15 @@ no test watches the swap happen.
 
 ### 4.5 Video in posts
 
-*Designed, **not built**. Nothing accepts, stores, transfers or shows a `video` body, the
-composer cannot write one, and `isPostBody` rejects the field outright. The two-release
-rule of §4 applies in full — release 1 accepts, stores, replicates and shows, release 2
-adds the composer — and §14 records what is still undecided, starting with whether video
-belongs here at all. Every number below is a proposal, not a measurement.*
+*Release 1 of two, begun. `isPostBody` **accepts** a `video` body and a card **shows** it:
+the inline `thumb` in a box of the video's own shape, the size and length the post signed,
+and a line saying that playing comes later (`PostVideo.jsx`). Nothing else of it exists —
+no manifest is fetched, no segment is stored, no byte moves, and the composer cannot write
+one. That order is the point: the field has to be accepted everywhere before anything
+writes it, because §4's validation is exact and a rejected message turns every later
+message of that log into a permanent silent gap. Everything below that is still unbuilt
+says so where it is described, and §14 records what is undecided, starting with whether
+video belongs here at all.*
 
 Video follows images (§4.1) wherever it can: the bytes never enter the log, the post
 carries references, and the bytes travel as content-addressed blobs that any peer can serve
@@ -924,7 +928,8 @@ post: {
 - **`poster` is an ordinary image variant** — same fields, same 350 KB display budget, same blob store, same transfer path, same eviction rules. The feed shows a poster where it would show an image, so a video nobody plays costs exactly one image.
 - **`thumb` is the inline placeholder of §4.1**, so a card has something to show before any byte arrives, and `width`/`height` reserve its box.
 - **`total` and `ms` sit in the signed post**, not only in the manifest. That is the point: a reader's client can refuse a video over the limits without fetching anything, and the card can say *"12 MB · 0:47"* before spending a byte. A feed that quietly spends someone's data allowance is the thing being avoided here, and only a signed number can be trusted to prevent it.
-- Proposed limits: `videoMs` 60 000, `videoBytes` 25 MB, `segmentBytes` 1 MB (the blob ceiling itself), sides as for images. The first two are the subject of the open decision in §14.
+- Limits, in `LIMITS` since release 1: `videoMs` 60 000, `videoBytes` 25 MB, `manifestBytes` 1 MB (the blob ceiling itself, as `zoomBytes` is), sides as for images. The first two are the subject of the open decision in §14, and they can still move freely — until release 2 writes the first video, after which **neither can move in either direction**. A lower cap rejects posts that already exist; a higher one lets a post be written that every client on the old cap rejects. Both make the gap of §4, so both are a two-release change from then on.
+- The manifest and the poster are different blobs with different declared sizes, so a post that gives them the same hash is refused. `thumb` is 16–1000 base64url characters, `alt` is optional and at most 420, and the field set is otherwise complete: every other key is required, since a video missing its poster or its duration is a card that cannot be drawn.
 
 **The manifest** is a blob like any other — fetched like any other, hash-checked like any
 other — and it is the only thing the post names directly:
@@ -971,6 +976,14 @@ URL — exactly what `src/ui/state/media.js` already does for images, with no MS
 Segmenting then earns its keep purely as transfer and storage (§7.4), and MSE becomes a later
 addition for starting before the end has arrived rather than a prerequisite for having video
 at all.
+
+**What a card shows today** is the end of that paragraph taken literally and nothing more:
+the blurred `thumb` in the video's own shape, *"12 MB · 0:47"* from the signed numbers, the
+`ALT` badge when there is a description, and a line saying this version does not play
+videos yet. The play glyph is not a button — a press that cannot do anything is worse than
+a picture of one — and no byte of the video, not even the poster, is requested. A reader on
+this release therefore sees that a video exists and what it would cost, which is the whole
+reason to accept the field a release before anything writes it.
 
 **Nothing autoplays.** A poster, a duration and a play button; the bytes move when somebody
 asks for them. Muted autoplay in a feed is a bandwidth decision made on the reader's behalf
@@ -1536,7 +1549,7 @@ The choice lives in **localStorage** under `wisp/lang`, not with the other setti
 
 `main.jsx` resolves the language and awaits its catalogue **in parallel with `bootstrap()`**, so there is no flash of English before the first render.
 
-**The catalogues** (`i18n/messages/<code>.js`) are flat maps of dotted keys to text. A message is a string, or an object keyed by plural category when the wording depends on a count; the category comes from `Intl.PluralRules` for the language, so Arabic gets its six forms and Chinese and Japanese get one without the catalogue saying which language needs what. Placeholders are `{name}` (`{{` and `}}` are literal braces); a number is written in the language's own digits and grouping; `<b>…</b>` marks the part a sentence should emphasise, which `rich()` turns into `<strong>` so no catalogue holds JSX. Dates, relative times and sizes follow the **chosen interface language**, not the browser's locale (`i18n/formats.js`): reading in one language and seeing dates in another is the bug that avoids.
+**The catalogues** (`i18n/messages/<code>.js`) are flat maps of dotted keys to text. A message is a string, or an object keyed by plural category when the wording depends on a count; the category comes from `Intl.PluralRules` for the language, so Arabic gets its six forms and Chinese and Japanese get one without the catalogue saying which language needs what. Placeholders are `{name}` (`{{` and `}}` are literal braces); a number is written in the language's own digits and grouping; `<b>…</b>` marks the part a sentence should emphasise, which `rich()` turns into `<strong>` so no catalogue holds JSX. Dates, relative times, sizes and lengths of time follow the **chosen interface language**, not the browser's locale (`i18n/formats.js`): reading in one language and seeing dates in another is the bug that avoids.
 
 English is bundled; the other six are **lazy `import()` chunks** (~9 KB gzipped each), loaded when that language is chosen. A key a translation is missing falls back to English rather than going blank.
 
@@ -1684,7 +1697,7 @@ Milestones:
     ("replies to you") are still later, and still want a server to push from, which is the
     one thing there is not. Not built alongside: an update prompt (a new build is taken up
     the next time the app is fully closed) and an install prompt of our own.
-14. **Video** (§4.5, §4.6, §7.4): designed, nothing built. A video is a manifest blob plus
+14. **Video** (§4.5, §4.6, §7.4): release 1 begun, release 2 not. A video is a manifest blob plus
     segments that each fit the existing 1 MB blob ceiling, so the wire protocol is unchanged
     and the work is in policy: a `playing` priority with a readahead window, rarest-first
     outside it, an endgame, the `bhave` bitmap, a keep rule that holds the opening rather
@@ -1695,10 +1708,16 @@ Milestones:
     its own. The second is the library check in §4.6, above all whether audio can be passed
     through on Safari before 26, since the iOS path depends on it; the harness for it is
     built (`test/spike/video/`, with what each number decides in its README) and waiting to
-    be run on real devices. Nothing else should start until it has been. Then release 1 (accept,
-    store, replicate, poster, download-then-play) and release 2 (the composer, recording in
-    the app before importing a file). MSE playback, the availability display and the
-    `bhave` frame can all follow. Whether any of it ships is the open decision below.
+    be run on real devices. **The deploy clock has been started anyway**, because it is the
+    longest pole and costs nothing to start: `isPostBody` accepts a `video` body, and a card
+    shows the placeholder, the size and the length without fetching anything (§4.5, "what a
+    card shows today"). That commit freezes the field set — the one part of this that cannot
+    be revised cheaply — so if the spike's numbers come back wanting a field that is not
+    there, the answer is another two-release cycle, not an edit. The rest of release 1 (a
+    `VideoIndex` behind `Media.addSource()`, a class of its own in the eviction order, and
+    download-then-play) should wait for those numbers; so should release 2 (the composer,
+    recording in the app before importing a file). MSE playback, the availability display and
+    the `bhave` frame can all follow. Whether any of it ships is the open decision below.
 
 ## 14. Open decisions
 
