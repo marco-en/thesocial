@@ -27,13 +27,18 @@ disk under about 60% full: the browser's storage quota is a share of what is *fr
 full disk shrinks the archive rather than failing loudly.
 
 ```sh
-git clone https://github.com/marco-en/wisp ~/wisp     # the seed lives in the repository
+git clone https://github.com/marco-en/thesocial ~/wisp  # the seed lives in the repository
 cd ~/wisp/seed
-npm install                                           # puppeteer, and yauzl (see below)
-npm run browser                                       # the browser it drives
-cp seed.env.example seed.env                          # then edit it; see §2
-node seed.js                                          # watch a few lines, then Ctrl-C
+npm install                                             # puppeteer, and yauzl (see below)
+npm run browser                                         # the browser it drives
+cp seed.env.example seed.env                            # then edit it; see §2
+node seed.js                                            # watch a few lines, then Ctrl-C
 ```
+
+**The clone target is `~/wisp`, not `~/thesocial`.** The repository was renamed; the
+systemd unit's `WorkingDirectory=%h/wisp/seed` was not, for the reason in
+[RENAME.md §7](../docs/RENAME.md) — an operator who moves the directory must edit the unit
+to match.
 
 **`npm run browser` is its own step, and it is not `npx`.** Two things go wrong otherwise,
 both of them on an ordinary Ubuntu box:

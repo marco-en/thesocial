@@ -33,7 +33,7 @@ import { BOTTOM_NAV_HEIGHT, NAV_ITEMS, activeSection } from './navigation.jsx';
 
 const NAV_WIDTH = 176;
 const CONTENT_WIDTH = 640;
-const SOURCE_URL = 'https://github.com/marco-en/wisp'; // the AGPL asks that users can get the source
+const SOURCE_URL = 'https://github.com/marco-en/thesocial'; // the AGPL asks that users can get the source
 // What The Social is, in plain language (public/about.html, copied to the site root
 // by the build). Relative to the page, so it follows the app wherever it is
 // served from — a fragment and a query string are not part of the path, so

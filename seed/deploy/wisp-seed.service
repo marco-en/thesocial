@@ -19,7 +19,7 @@
 
 [Unit]
 Description=The Social — seed peer
-Documentation=https://github.com/marco-en/wisp/blob/main/docs/SEED.md
+Documentation=https://github.com/marco-en/thesocial/blob/main/docs/SEED.md
 
 [Service]
 Type=simple

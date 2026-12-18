@@ -2,11 +2,11 @@
 
 **Status: carried out.** The rename has been applied as described below, and the
 old-origin question in §6 has been answered: the app is served from Cloudflare at
-`thesocial.website`, and GitHub Pages is retired rather than kept as a mirror. What is
-left is not this repository's to take — the Cloudflare account setup
-([DEPLOY.md](DEPLOY.md)), telling existing users to back up, and renaming the repository
-itself. §4 and §5 are now a record of what was deliberately *not* renamed and why — keep
-them.
+`thesocial.website`, and GitHub Pages is retired rather than kept as a mirror. The
+repository has since been renamed to `marco-en/thesocial` and the source links follow it.
+What is left is not this repository's to take — the Cloudflare account setup
+([DEPLOY.md](DEPLOY.md)) and telling existing users to back up. §4 and §5 are now a record
+of what was deliberately *not* renamed and why — keep them.
 
 The project has a domain of its own: **thesocial.website**. The name becomes **The
 Social**. This document is the impact analysis: what the old name actually touches, which
@@ -276,8 +276,9 @@ up stranded, reviving the mirror is still possible and still cheap.
   ([seed/config.js:102](../seed/config.js#L102))
 - README's "Open Wisp" / "Try it" links, and `og:site_name` / `og:title` in
   [index.html](../index.html) and [public/about.html](../public/about.html)
-- The source links in the about page footer (`github.com/marco-en/wisp`), which are the
-  AGPL source offer and so should not be left pointing somewhere stale
+- The source links in the about page footer (`github.com/marco-en/wisp` →
+  `github.com/marco-en/thesocial`), which are the AGPL source offer and so should not be
+  left pointing somewhere stale
 - `wrangler.jsonc` `name: "wisp"` → `the-social`. Cloudflare has no rename: deploying a
   changed `name` publishes a *new* Worker and leaves the old one serving. Harmless here
   only because no Worker called `wisp` was ever deployed — the first Cloudflare deploy was
@@ -398,10 +399,12 @@ Steps 1–5, 7 and the code half of 8 are done. These are not this repository's 
 - **Telling existing users to back up** before the old origin goes quiet (§6, mitigation 2).
   This is the only mitigation taken and the only one that is not automatic: it is a line in
   the about page and a post from the seed, and it is worth nothing unwritten.
-- **Renaming the repository.** It is still `marco-en/wisp`, so the AGPL source links in the
-  about page footer and `seed/deploy/` still point there *on purpose* — they are correct
-  today and would 404 if changed early. Rename the repository first, then update them;
-  GitHub's redirect means there is no rush either way.
+- ~~**Renaming the repository.**~~ Done: it is `marco-en/thesocial`, and the four links
+  that named the old one — the AGPL source offer and the DESIGN.md link in the about page
+  footer, `SOURCE_URL` in `AppShell.jsx`, the clone command in `seed/README.md` and
+  `Documentation=` in `seed/deploy/wisp-seed.service` — were updated in the same commit.
+  GitHub redirects the old URLs indefinitely, so nothing was broken in between. The seed's
+  clone target stays `~/wisp` because the systemd unit's `WorkingDirectory` does.
 - The `wisp-seed` **systemd unit** is unchanged by design (§7). An operator who wants the
   new name must `disable` the old unit and `enable` the new one, and must not change
   `WISP_DATA_DIR`.
