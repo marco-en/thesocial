@@ -41,7 +41,40 @@ npm run build && npx wrangler deploy
 
 ## When a deploy actually reaches people
 
-Pushing replaces the files at the edge at once, but an installed copy is served
+There are two waits here, one after the other, and they have nothing to do with
+each other. The first is Cloudflare's, and it is the one that looks like the
+build is broken.
+
+### The edge
+
+`wrangler deploy` replaces the Worker *version*; it does not tell the edge that
+the bytes behind a path it already holds have changed. For `/assets/*` that is
+free, because the names are content hashes and a new build is a new URL. But
+`/`, `/about`, `/sw.js` and `/trackers.json` keep their names forever and carry
+every change — and a colo still holding the previous `index.html` serves the
+previous *app*, with nothing to show for it: the assets that document names are
+immutable and still there, so nothing 404s and nothing is logged. Requests from
+one place are answered by more than one colo, so refreshing can alternate
+between the new app and the old one. That is why the delay reads as undefined
+rather than as a duration.
+
+Two steps in the workflow deal with it:
+
+- **Purge the edge cache** — one API call after the deploy, `purge_everything`,
+  so no colo can answer from an old copy. It needs `CLOUDFLARE_ZONE_ID` and the
+  **Cache Purge** permission on `CLOUDFLARE_API_TOKEN`. Both optional: without
+  the secret the step skips, and a token that may not purge is a warning, since
+  by then the deploy has already succeeded.
+- **Wait for the edge to serve this build** — the build writes its own id into
+  `dist/sw.js`, so the workflow fetches `/sw.js` until the id coming back is
+  this build's, and prints how many seconds that took, with the `cf-ray` and
+  `cf-cache-status` of every attempt. It reads the runner's colo only, so a pass
+  is evidence rather than proof — but a slow deploy is now a number in the run
+  instead of a feeling, and those are the values Cloudflare support asks for.
+
+### The browser
+
+Past the edge, an installed copy is served
 by its own service worker ([INSTALL.md](INSTALL.md)), and that worker holds one
 whole build at a time. The new one downloads in the background on the next
 visit, then **waits**: it takes over the next time every window of the app has
@@ -51,7 +84,16 @@ chunks from a build it is not running.
 
 So a fix is live for new visitors immediately, for installed users on their next
 launch, and for someone with the app permanently open, not until they close it.
-There is no "reload to update" prompt yet; INSTALL.md §7 says what it would take.
+A refresh is not a close: during a reload the old document is still a controlled
+client, so the waiting worker stays waiting and the refresh returns the build it
+was already on. Closing every window of the app is the only thing that releases
+it today. There is no "reload to update" prompt yet, and nothing in the app
+notices a waiting worker at all; INSTALL.md §7 says what it would take.
+
+**When testing a deploy, this is the part to rule out**: a private window has no
+worker and no cache, so it shows what the edge is actually serving. If the
+private window has the change and your own window does not, the deploy arrived
+and the worker is the wait.
 
 Nothing about this changes a rollback: `npm run build && npx wrangler deploy` on
 an older commit publishes an older build, which installs the same way.
