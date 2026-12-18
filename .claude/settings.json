@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(node scripts/make-social-image.js)"
+      "Bash(node scripts/make-social-image.js)",
+      "Bash(grep -c '^```' docs/DESIGN.md)"
     ]
   }
 }

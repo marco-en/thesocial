@@ -348,7 +348,7 @@ Modelled on Secure Scuttlebutt.
 | Type      | Body |
 |-----------|------|
 | `profile` | `{ name, bio?, enc }` — `enc` is the X25519 public key |
-| `post`    | `{ text?, images?, sensitive?, reply?, quote? }`: text, 1–4 images (§4.1), or both; `reply` makes it a reply, `quote` a quote rewisp (§4.3) |
+| `post`    | `{ text?, images?, video?, sensitive?, reply?, quote? }`: text, 1–4 images (§4.1) or one video (§4.5, designed, written nowhere yet), or text with either; `reply` makes it a reply, `quote` a quote rewisp (§4.3) |
 | `follow`  | `{ target, following: bool }` |
 | `like`    | `{ target, value: bool }` |
 | `rewisp`  | `{ target, value: bool }` — passing someone's post on unchanged (§4.3); the interface calls this a **repost** |
@@ -869,6 +869,185 @@ that browser's feeds and listings.
 falls out of `useEntry` preferring the store, and the seed tests pin the preference, but
 no test watches the swap happen.
 
+### 4.5 Video in posts
+
+*Designed, **not built**. Nothing accepts, stores, transfers or shows a `video` body, the
+composer cannot write one, and `isPostBody` rejects the field outright. The two-release
+rule of §4 applies in full — release 1 accepts, stores, replicates and shows, release 2
+adds the composer — and §14 records what is still undecided, starting with whether video
+belongs here at all. Every number below is a proposal, not a measurement.*
+
+Video follows images (§4.1) wherever it can: the bytes never enter the log, the post
+carries references, and the bytes travel as content-addressed blobs that any peer can serve
+and nobody can swap. One thing differs, and it decides everything else — **a video does not
+fit in a blob**.
+
+`MAX_BLOB_BYTES` is 1 MB, and a blob is hashed whole on arrival against what some signed
+message committed to (§7.2). Raising that ceiling to video sizes would mean holding tens of
+megabytes in memory to hash them, would make one failed transfer cost the whole file, and
+would be refused outright by every peer still running the current cap. So a video is **cut
+into segments that each fit under the ceiling that already exists**, and the post points at
+a small manifest that lists them.
+
+```
+post: {
+  text?, sensitive?, reply?, quote?,
+  video?: {
+    hash, bytes,     // the manifest blob and its size
+    type,            // 'video/mp4' (fragmented) or 'video/webm'
+    width, height,   // 1–8192 px, as an image variant
+    ms,              // duration, ≤ LIMITS.videoMs
+    total,           // init segment + every media segment, ≤ LIMITS.videoBytes
+    poster: { hash, type, width, height, bytes },   // a still, on the display-image budget
+    thumb,           // base64url blurred placeholder, 16–1000 chars
+    alt?             // ≤ 420 chars
+  }
+}
+```
+
+- **`video` excludes `images`, and a post carries at most one.** Four videos in a card is a layout problem, a bandwidth problem, and the autoplay pattern this project exists not to be (§4.6).
+- **`poster` is an ordinary image variant** — same fields, same 350 KB display budget, same blob store, same transfer path, same eviction rules. The feed shows a poster where it would show an image, so a video nobody plays costs exactly one image.
+- **`thumb` is the inline placeholder of §4.1**, so a card has something to show before any byte arrives, and `width`/`height` reserve its box.
+- **`total` and `ms` sit in the signed post**, not only in the manifest. That is the point: a reader's client can refuse a video over the limits without fetching anything, and the card can say *"12 MB · 0:47"* before spending a byte. A feed that quietly spends someone's data allowance is the thing being avoided here, and only a signed number can be trusted to prevent it.
+- Proposed limits: `videoMs` 60 000, `videoBytes` 25 MB, `segmentBytes` 1 MB (the blob ceiling itself), sides as for images. The first two are the subject of the open decision in §14.
+
+**The manifest** is a blob like any other — fetched like any other, hash-checked like any
+other — and it is the only thing the post names directly:
+
+```
+{ v: 1, mime, codecs, width, height, ms,
+  init: { h, b },
+  seg: [ { h, b, ms }, … ] }
+```
+
+`codecs` is the string a player hands to `MediaSource.isTypeSupported`; `init` is the
+initialisation segment every media segment needs in order to decode; each `seg` entry is one
+blob's hash, size and duration. At roughly 60 bytes an entry, a manifest holds thousands of
+segments well inside the 1 MB blob cap, so the format imposes no duration limit of its own.
+The limit is `LIMITS.videoMs` — a policy number, which is where a policy belongs.
+
+**The chain of trust closes at every hop.**
+
+```
+post signature → manifest hash + bytes → init and segment hashes + bytes → BlobStore.put
+```
+
+§7.2's rule is that only a hash a signed post references is ever requested, at the size that
+post declared. Video extends it by exactly one link: *only a hash a signed post, or a
+hash-verified manifest, references — at the size that post or manifest declared*. A peer
+sending anything else fails the check images already fail, and a blob nothing declares a
+size for is still never asked for at all.
+
+**The hook for that second link already exists.** `Media.addSource()` was built for DM
+attachments, whose hashes live inside a sealed payload the blob layer cannot read
+([MESSAGING.md](MESSAGING.md) §8): it answers `(hash) => { bytes, author, keep }` from
+somewhere other than `ImageIndex`. A video's segments are the same shape of problem for a
+different reason, so the data-layer integration is one more source — a `VideoIndex` holding
+the manifests this device has verified, each contributing its segments once it arrives.
+Before the manifest is here, a video is a poster and a duration; after it, it is a list of
+ordinary blobs.
+
+**Playing it, and the shortcut worth taking first.** Playing a video while it is still
+arriving means Media Source Extensions, and on an iPhone that means `ManagedMediaSource`
+rather than plain `MediaSource`. But concatenating a fragmented-MP4 initialisation segment
+with its fragments yields an ordinary playable file, so with `videoBytes` capped the first
+release can hold the segments, join them, and hand the result to `<video>` through an object
+URL — exactly what `src/ui/state/media.js` already does for images, with no MSE anywhere.
+Segmenting then earns its keep purely as transfer and storage (§7.4), and MSE becomes a later
+addition for starting before the end has arrived rather than a prerequisite for having video
+at all.
+
+**Nothing autoplays.** A poster, a duration and a play button; the bytes move when somebody
+asks for them. Muted autoplay in a feed is a bandwidth decision made on the reader's behalf
+and an attention pattern this project has no reason to adopt (§1). `sensitive` applies
+unchanged: the poster is blurred and nothing is fetched until Show.
+
+### 4.6 Posting video (composer)
+
+*Designed, not built, and the only part of this document that depends on a dependency. The
+support figures below were checked in December 2026 and will move; re-check them before
+building.*
+
+Video is re-encoded on the device, for the two reasons images are (§4.2): re-muxing rebuilds
+the container, so GPS position, device serial and capture time do not survive it, and
+re-encoding is the only way to bound the bitrate. The original file never leaves the device.
+
+**The encoder is WebCodecs, and costs nothing.** `VideoEncoder` uses the platform's hardware
+encoder; on a phone that is the difference between a usable composer and a hot, flat battery.
+What WebCodecs does *not* have is any notion of a container — it can neither read the file
+somebody picked nor write one a browser will play. That, and only that, is the
+library-shaped hole.
+
+**The library is [mediabunny](https://mediabunny.dev/)** (MPL-2.0, zero dependencies,
+tree-shakeable, the successor to `mp4-muxer` and `webm-muxer`, both deprecated in its
+favour). Three things in it match this design closely enough to be worth naming:
+
+- `Conversion.init({ video: { width, height, fit, bitrate } })` is resolution reduction and compression in one call — `fit` being `'fill' | 'contain' | 'cover'`, `bitrate` a number or a quality preset.
+- `new Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration })` written to a `StreamTarget` emits **fragmented MP4 in pieces as it encodes**. Set the keyframe interval equal to the fragment duration (2 s) and the fragment boundaries *are* the segment boundaries of §4.5: each segment independently decodable, each a seek point, each about 300 KB at 720p and 1.2 Mbps. Nothing has to parse or re-split the encoder's output — the segmentation falls out of the muxer.
+- Its licence leaves ours alone. MPL-2.0 names AGPL-3.0 a Secondary License (§1.12) and §3.3 permits the combination, so the AGPL over this project stands unchanged; the obligation is per-file — keep mediabunny's licence headers, don't claim its trademark.
+
+It is nonetheless the first dependency in the data path, which §2.1 has so far kept clear of
+them, so it belongs in `src/ui/lib` beside `image-encode.js` and never in `src/core` or
+`src/net`.
+
+**`ffmpeg.wasm` is refused**, and not over its licence — GPLv3 and AGPLv3 are mutually
+compatible, so even an x264 build would be legally fine. It is refused because its core is
+~30 MB against a service worker that precaches one whole build of about a megabyte
+([INSTALL.md](INSTALL.md)), which trades away the one promise that an installed copy keeps
+working with no network; because its multithreaded core needs `SharedArrayBuffer`, hence
+COOP/COEP cross-origin isolation, and silently falls back to single-threaded when it doesn't
+get it; and because software encoding on a phone is slow enough and hot enough to lose the
+post. If it has a place here at all it is on the seed peer ([SEED.md](SEED.md)), which is
+Node and has none of these constraints.
+
+**What the platform actually supports**, and so what the composer has to do:
+
+| Engine | `VideoEncoder` |
+|--------|----------------|
+| Chrome / Edge, Android included | 94+ |
+| Firefox desktop | 130+ |
+| **Firefox for Android** | **no** |
+| **Safari 16.4 – 18.7** | **partial: the video interfaces, not the audio ones** |
+| Safari 26+ | full |
+
+That Safari row is the constraint that shapes the composer rather than any of the above: on
+an iPhone before Safari 26 the video can be encoded and the audio cannot. A social network
+that posts silent clips is not shipping video. The way out is that **`AudioEncoder` is only
+needed to *change* the audio** — the source's already-encoded AAC or Opus frames can be
+demuxed and re-muxed untouched, which needs no codec at all, and at 128 kbps a minute of
+audio is about a megabyte, not worth re-encoding anyway. Whether mediabunny will copy a track
+through like that is the first thing to verify, because the iOS path depends on it.
+
+So, in order:
+
+1. **WebCodecs + mediabunny**, full re-encode — Chromium, Firefox desktop, Safari 26+.
+2. **The same pipeline with the audio passed through** — Safari 16.4–18.7, pending that check.
+3. **`MediaRecorder` over a canvas `captureStream()`** — no library, works nearly everywhere Firefox for Android included, but real time (a 60 s clip costs 60 s of waiting) with `videoBitsPerSecond` as the only control.
+4. **Refused, with a reason** — which §4.2's composer already does for images it cannot handle, so the pattern and its translated strings exist.
+
+**Recording in the app needs none of this.** `MediaRecorder` on a constrained
+`getUserMedia` stream (`{ video: { width: 1280, height: 720, frameRate: 30 } }`,
+`videoBitsPerSecond` about 1.2 Mbps) is already compressed, already reduced, already
+chunked, and encodes while filming, so there is no transcode to wait for. It is the cheap
+half, it is probably the common case on a phone, and it should ship first; importing a file
+is what the library is for.
+
+The rest mirrors §4.2. A single rendition — 720p on the long side, ~1.2 Mbps, audio at 128
+kbps — because a ladder means encoding the same minute several times on a device that has
+better things to do. A poster frame, chosen by the author or taken at the first keyframe,
+encoded through the existing image path so it is an ordinary image variant. Alt text, and
+the Sensitive toggle, both behaving as they do for images. Progress and a cancel button,
+because this is the first thing in the app that takes minutes. The byte display of §4.2
+extends to say what the whole video will cost and what is already stored, since §9 is where
+that number lands. And if the encode cannot finish — memory, a codec that isn't there, a
+tab the system killed — the composer says so and keeps the draft, rather than leaving
+somebody watching a bar that will not move.
+
+**Measure before building**: wall-clock and thermal behaviour for 60 s of 1080p down to 720p
+on a mid-range Android and an iPhone; the tree-shaken bundle delta against the ~1 MB
+precached build; whether audio passthrough works on Safari before 26; and peak memory on a
+long source, because a phone killing the tab mid-encode is the failure that matters most.
+
 ## 5. Discovery and signaling
 
 All signaling sources sit behind one **Discovery** interface:
@@ -1206,6 +1385,50 @@ and the post folds behind its count and opens again on one press.
 *Not covered by a test*: the "who" line that lists the blockers by name, and the note under
 a collapsed card.
 
+### 7.4 Video transfer
+
+*Designed, not built, and dependent on §4.5. Written here because the transfer side is what
+decides whether video is worth having, and because most of it is a change of policy rather
+than of protocol.*
+
+Because a video is a manifest plus segments that each fit `MAX_BLOB_BYTES` (§4.5), **nothing
+on the wire has to change**: `bget`, `bnone` and the chunk frame carry a segment exactly as
+they carry an image, the 16 KB chunking is the same, the hash check on `put` is the same, and
+distinct segments are already independent jobs the scheduler in `blob-exchange.js` can place
+on different peers at once. What changes is scheduling, policy and one added frame.
+
+- **A third priority, above `visible`.** `PRIORITY` is `{ visible: 0, prefetch: 1 }`; playback needs `playing: -1` for the segments the player wants now. Within that tier requests go in playback order across a readahead window of a few seconds, not all at once — the window slides as playback advances, and `drop(priority)` already exists to cancel it when the reader pauses or scrolls away.
+- **Rarest-first outside the window.** For keeping and prefetching, ask for the segment the fewest connected peers hold. It is BitTorrent's rule and it answers video's actual failure mode — the segment nobody kept — while sequential order answers the player's. The two tiers do not conflict because they are different tiers.
+- **An endgame.** With a handful of segments outstanding, request each from every peer that has it and cancel on first arrival. Without it a single slow peer stalls playback at ninety-odd per cent, which is the worst available place to make somebody wait.
+- **In-flight limits become per class.** `maxPerPeer` 2 and `maxTotal` 6 are tuned for 200 KB images; sustaining 1.2 Mbps means more segments in flight across more peers, and no one peer is obliged to be fast.
+- **One new frame, `bhave`.** Asking blind costs a `bnone` round trip and a 60 s refusal per peer *per hash* — for thirty segments across five peers, most of the start-up time. A peer is instead asked once, by manifest hash, and answers with a bitmap of the segments it holds, updating it as more arrive. Unknown frame types are already ignored, so a peer too old to answer simply doesn't, and blind requesting is the fallback: no protocol version bump (§7).
+- **Video bytes are never prefetched by default.** Posters are, with the image policy; the video itself waits to be asked for. Network → Videos: *Never* / *Opening seconds* / *Always, not on mobile data*, defaulting to opening-seconds on an unmetered connection, which is stricter than the image setting and deliberately so.
+- **What is kept is the opening, not the whole.** Images of followed authors are kept for good so their followers can serve them (§7.2); applied to video that fills the store with fifty clips. Instead a followed author's poster and first segments are kept — enough that pressing play starts instantly — and the body of the video lives in the cache and ages out. Your own videos stay in the class nothing evicts, which is also the class that can overrun the ceiling (§9).
+- **Not relayed, as with images**: a segment no connected peer holds stays wanted until one appears.
+
+**Availability is the part that is genuinely different.** A 200 KB image is served by anyone
+who once scrolled past it; a 20 MB video needs a peer holding all of it, or several holding
+overlapping parts. Segmenting is what makes the second case work — **a partial holder is
+still useful** — so availability stops being a yes or no and becomes a proportion, which the
+interface should say out loud (*"0:28 of 0:47 ready"*) and act on: start when enough is in,
+keep pulling, show what is there. A video that cannot be completed shows how far it got and
+goes on trying, rather than parking somebody on a spinner or handing them an error they can
+do nothing with.
+
+Two costs that images never raised, stated here rather than discovered later. **Serving one
+20 MB clip to fifty followers is a gigabyte of upload from somebody's laptop**; follower-to-
+follower exchange is what blunts it, and segmenting is what makes that possible, but the
+author's first hour is expensive and there is no arranging otherwise. And **the seed peer
+([SEED.md](SEED.md)) becomes load-bearing** in a way it is not for text: a seed holding
+video is a content delivery network in all but name, which is the shape this project exists
+to avoid. That is a decision to take deliberately, not a detail to let follow from the code.
+
+One consequence worth being explicit about: a cache of strangers' video is a heavier thing to
+hold than a cache of strangers' images, and §7.3's refusals are the only control over it.
+That argues — independently of the storage arithmetic, which argues the same way — for video
+bytes never being prefetched or kept for anyone outside the follow graph: fetched when
+asked for, cached, and dropped early.
+
 ## 8. Cryptography
 
 - **Signatures**: Ed25519 on every message.
@@ -1266,7 +1489,8 @@ a collapsed card.
   - **`totalBytes`, 512 MB**: *everything*, the kept images included. Images of your own and of the people you follow (and of posts you rewisped or quoted, §4.3) are kept for good, so your followers can serve them while the author is offline — but "for good" used to mean "unmeasured", and the cache limit filtered them out before it counted. Following two hundred people who post pictures then grew this store without any limit at all. Since IndexedDB's quota is **per origin and shared with `messages`, `chatSessions` and `groupChains`**, that growth does not stop at missing images: it eventually fails the strict-durability writes forward secrecy depends on, and a ratchet session that cannot be written back is a conversation that cannot be decrypted. Hence a ceiling over the lot.
   - Past the ceiling the cache is spent first, then followed authors' images, which the network can serve again. **Your own images and DM attachments are never evicted** — nobody else is obliged to hold them, so a store made only of those stays over the ceiling rather than losing a picture that exists nowhere else. The backup (§3.1) is what bounds *that*.
   - Background prefetching (§7.2) asks `keepRoom()` what is left and stops there. Without that it would queue every image of everyone followed, and on a full store it would re-download all night what eviction had just removed.
-- In-memory index loaded at startup for fast views. **Still missing**: nothing reads `navigator.storage.estimate()`, so the ceilings above are fixed constants rather than a share of what the browser actually granted, and nothing tells the reader their store is full.
+- **Video** (§4.5, §7.4; designed, not built) does not fit these ceilings and is the reason they cannot stay constants. One minute of 720p is about 10 MB, so `totalBytes` holds roughly fifty clips against some 2 500 images — which is why a followed author's video is cache class rather than kept (the poster and opening segments excepted, §7.4), and why video needs **a class of its own in the eviction order** rather than competing with images for the same bytes: unprotected video first, then unprotected images, then others' kept video, then others' kept images, and never one's own. Your own videos remain in the class nothing evicts, so they are also what can push the store past its ceiling; the composer's byte display (§4.6) and the backup (§3.1) are the only things bounding that, and a backup carrying a few minutes of video is a file of a different order from one carrying images — it likely needs an option to leave them out.
+- In-memory index loaded at startup for fast views. **Still missing**: nothing reads `navigator.storage.estimate()`, so the ceilings above are fixed constants rather than a share of what the browser actually granted, and nothing tells the reader their store is full. Images made this a wart; video makes it a blocker, and it should be fixed before §4.5 rather than alongside it.
 - `navigator.storage.persist()` to reduce eviction.
 - **Cache Storage**, separately from all of the above: one entry, `the-social/<build>`, holding the app's own files so it starts with no network ([INSTALL.md](INSTALL.md)). About a megabyte, replaced whole on a new build and never grown by use, but it does come out of the same per-origin quota as the stores above — one more reason the ceilings there are not the whole picture.
 - **Deleting a log.** `deleteAuthor(author)` drops every message of one log in a single strict transaction — the one place a validly signed message is deleted on purpose (§7.3). One transaction because a half-purged log would be a gap the store would try to fill from peers. No schema version: the `author` index it uses has been there since v1. The block and mute lists are meta keys (`mutes`, `blockedLogs`).
@@ -1436,6 +1660,17 @@ Milestones:
     ("replies to you") are still later, and still want a server to push from, which is the
     one thing there is not. Not built alongside: an update prompt (a new build is taken up
     the next time the app is fully closed) and an install prompt of our own.
+14. **Video** (§4.5, §4.6, §7.4): designed, nothing built. A video is a manifest blob plus
+    segments that each fit the existing 1 MB blob ceiling, so the wire protocol is unchanged
+    and the work is in policy: a `playing` priority with a readahead window, rarest-first
+    outside it, an endgame, the `bhave` bitmap, a keep rule that holds the opening rather
+    than the whole, and a class of its own in the eviction order. Two things come **before**
+    it rather than with it: ceilings derived from `navigator.storage.estimate()` instead of
+    constants (§9), and the library check in §4.6 — above all whether audio can be passed
+    through on Safari before 26, since the iOS path depends on it. Then release 1 (accept,
+    store, replicate, poster, download-then-play) and release 2 (the composer, recording in
+    the app before importing a file). MSE playback, the availability display and the
+    `bhave` frame can all follow. Whether any of it ships is the open decision below.
 
 ## 14. Open decisions
 
@@ -1451,3 +1686,31 @@ Milestones:
   buys the count and costs the target a list of who blocked them, permanently. Shipping both,
   with Mute first in the menu and the count weighed over hop 1 only, is the position taken
   here rather than a settled answer; so is the default threshold of 2.
+- **Whether there is video at all** (§4.5): the design works, and it works for *short clips* —
+  a minute, 25 MB — not for video in any larger sense. Beyond that the storage ceiling, the
+  author's upload, and the promise that followers carry you all fail together, and no amount
+  of segmenting repairs them; hosting real video needs somebody volunteering storage and
+  bandwidth, which is a server with a different name. So the decision is not "video or no
+  video" but whether a 60-second ceiling is a feature or a disappointment, and whether the
+  first dependency in the data path (§4.6) is worth paying for it. Shipping nothing is a
+  defensible answer and should stay on the table.
+- **Which codecs** (§4.6): H.264 and AAC play everywhere and are patent-encumbered, which for
+  a network nobody owns is a real objection and not a theoretical one. VP9 or AV1 with Opus
+  are royalty-free and smaller, with weaker coverage on Apple's media-source path. There is
+  no option that is both free and universal, so this is a choice about which cost to accept,
+  and it should be made on purpose rather than by whichever encoder answered first.
+- **Whether a video may also be a torrent** (§4.5): the trackers already borrowed for
+  signaling (§5) are the torrent network used for introduction, which costs nothing and
+  carries no bytes. Letting an author *additionally* publish a video as a torrent — a magnet
+  in the post, for mirroring and archiving with ordinary tools — would cost nothing either
+  until somebody used it. What it would cost then is privacy of a kind the rest of this
+  document is careful about: a per-video info-hash announced to a public swarm is an
+  enumerable list of which addresses want which content, and in a swarm the bytes go to
+  whoever asks rather than to the follow graph, so §7.3's refusals stop applying. Adopting
+  WebTorrent as the *transport* is a separate and worse idea — it duplicates a swarm that
+  already exists, and its v1 info-hash is SHA-1 where everything here is SHA-256 — but a
+  magnet as an additional locator the author opts into is a values question, the same shape
+  as findability above. Hashing segments as BEP 52 does (a SHA-256 merkle tree over 16 KB
+  blocks, which is already the chunk size in `blob-exchange.js`) would keep that door open at
+  no cost, and would catch a bad chunk on arrival instead of after the whole segment, which
+  is worth having whatever is decided here.
