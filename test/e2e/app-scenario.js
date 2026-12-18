@@ -635,10 +635,60 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       });
     });
 
-    await step('a second tab with the same profile is refused', async () => {
-      const dup = await chrome.openPage(appUrl('alice'));
-      await dup.waitFor(`document.querySelector('.fatal h1')?.textContent === 'Already open in another tab'`);
-      await dup.close();
+    // One tab at a time writes a profile (DESIGN.md §9), but which tab that is
+    // follows the person: a second tab on the same profile takes it over
+    // rather than refusing to start, and the tab left behind takes it back
+    // when it is returned to. Alice ends this step running again, because
+    // everything after it is hers.
+    await step('a second tab on the same profile takes it over, and the first takes it back', async () => {
+      const dup = ui(await chrome.openPage(appUrl('alice')));
+      await dup.page.waitFor(`document.querySelector('.net-pill')`, { message: 'the second tab runs the profile' });
+      assert.equal(await dup.text('.fatal h1'), null, 'the second tab is not refused');
+      await alice.page.waitFor(`document.querySelector('.standby')`, { message: 'the first tab stands down' });
+
+      await alice.page.bringToFront();
+      await alice.page.waitFor(`!document.querySelector('.standby')`, { message: 'alice takes the profile back on focus' });
+      await dup.page.waitFor(`document.querySelector('.standby')`, { message: 'the second tab stands down in its turn' });
+      await dup.page.close();
+
+      // Her turn starts over on what is in the database now, connections
+      // included: the steps after this one need her peers back.
+      await alice.page.waitFor(`/[1-9]\\d* peer/.test(document.querySelector('.net-pill')?.textContent ?? '')`, {
+        message: 'alice: peers again',
+        timeout: 20_000,
+      });
+    });
+
+    // The other way a turn ends: the browser says it is about to freeze the
+    // tab. A frozen tab answers nothing, so it must not still hold the
+    // profile — it gives it up on the way down, and asks for it back when it
+    // wakes. On its own profiles, so the rest of the scenario is untouched;
+    // bob's page is only there to look at the origin's locks from outside.
+    await step('a tab freezing gives the profile up, and asks for it back when it wakes', async () => {
+      const lockName = 'p2p-social/profile/sleeper';
+      const sleeperLock = (held) =>
+        `navigator.locks.query().then((q) => ${held ? '' : '!'}q.held.some((l) => l.name === ${js(lockName)}))`;
+
+      const sleeper = await chrome.openPage(appUrl('sleeper'));
+      await sleeper.waitFor(`document.querySelector('.welcome input[name=name]')`, { message: 'the sleeper runs' });
+      await bob.page.waitFor(sleeperLock(true), { message: 'its profile is held' });
+
+      await sleeper.lifecycle('frozen');
+      await bob.page.waitFor(sleeperLock(false), { message: 'a freezing tab lets the profile go' });
+
+      // So the tab taking over starts at once, rather than having to take the
+      // lock from a tab that cannot answer.
+      const taker = await chrome.openPage(appUrl('sleeper'));
+      await taker.waitFor(`document.querySelector('.welcome input[name=name]')`, { message: 'the next tab has it' });
+
+      await sleeper.lifecycle('active');
+      await sleeper.bringToFront();
+      await sleeper.waitFor(`!document.querySelector('.standby')`, { message: 'the woken tab asks for it back' });
+      await taker.waitFor(`document.querySelector('.standby')`, { message: 'and the other stands down' });
+
+      await taker.close();
+      await sleeper.close();
+      await alice.page.bringToFront(); // leave the scenario's own tab in front
     });
 
     // The language menu, on its own page so the rest of the scenario keeps

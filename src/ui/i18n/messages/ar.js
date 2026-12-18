@@ -674,10 +674,11 @@ export const messages = {
   'boot.unsupported': 'هذا المتصفح غير مدعوم',
   'boot.unsupportedText':
     'يحتاج The Social إلى Ed25519 و X25519 في واجهة Web Crypto. استخدم إصداراً حديثاً من Chrome أو Edge أو Firefox أو Safari.',
-  'boot.alreadyOpen': 'مفتوح في تبويب آخر',
-  'boot.alreadyOpenText':
-    'الملف «{profile}» مفتوح في تبويب آخر من هذا المتصفح. استخدم ذلك التبويب، أو افتح ملفاً آخر بإضافة ?profile=<الاسم>.',
   'boot.failed': 'حدث خطأ عند بدء التشغيل',
+
+  'standby.title': 'متوقّف مؤقتاً',
+  'standby.text': 'تبويب آخر من هذا المتصفح يستخدم هذا الملف. سيستعيده هذا التبويب بمجرد عودتك إليه.',
+  'standby.resume': 'استخدمه هنا',
 
   'errors.backup.damaged': 'ملف النسخة الاحتياطية هذا تالف أو ناقص.',
   'errors.backup.notMainDevice':

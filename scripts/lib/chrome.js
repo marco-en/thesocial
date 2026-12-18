@@ -155,6 +155,13 @@ export async function launchChrome({ args = [] } = {}) {
         cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: mobile ? 2 : 1, mobile }),
       /** Make this the visible tab: hidden tabs don't render, so IntersectionObserver never fires there. */
       bringToFront: () => cdp.send('Page.bringToFront'),
+      /**
+       * Freeze or unfreeze the page as the browser does to a tab left in the
+       * background ('frozen' | 'active'). A frozen page runs nothing and
+       * answers nothing, which is what the profile handover has to survive
+       * (src/session.js).
+       */
+      lifecycle: (state) => cdp.send('Page.setWebLifecycleState', { state }),
       /** Kill the page's renderer, as a crash or a dead phone would: no pagehide, nothing closed politely. */
       async crash() {
         const crashed = new Promise((resolve) => cdp.onEvent((msg) => msg.method === 'Inspector.targetCrashed' && resolve()));

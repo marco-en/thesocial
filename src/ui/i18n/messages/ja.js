@@ -503,10 +503,11 @@ export const messages = {
   'boot.unsupported': 'このブラウザーには対応していません',
   'boot.unsupportedText':
     'The Social は Web Crypto API の Ed25519 と X25519 を使います。新しい版の Chrome、Edge、Firefox、Safari をお使いください。',
-  'boot.alreadyOpen': '別のタブで開いています',
-  'boot.alreadyOpenText':
-    'プロフィール「{profile}」はこのブラウザーの別のタブで開いています。そのタブを使うか、?profile=<名前> を付けて別のプロフィールを開いてください。',
   'boot.failed': '起動時に問題が起きました',
+
+  'standby.title': '一時停止中',
+  'standby.text': 'このブラウザーの別のタブがこのプロフィールを使っています。このタブに戻れば、すぐにまた使えます。',
+  'standby.resume': 'ここで使う',
 
   'errors.backup.damaged': 'このバックアップファイルは壊れているか、不完全です。',
   'errors.backup.notMainDevice': 'バックアップはメイン端末で取ります。この端末にはメインの鍵がありません。',

@@ -1,6 +1,6 @@
 # The Social — Design
 
-Status: draft · Last updated: 2026-12-17
+Status: draft · Last updated: 2026-12-18
 
 A serverless social network that runs entirely in the browser. Peers connect over
 WebRTC, store data in IndexedDB, and sign (and where needed, encrypt) everything
@@ -58,8 +58,10 @@ plain ES modules with no dependencies, loaded directly by Node and by the browse
 
 | Module | Purpose |
 |--------|---------|
-| [src/main.jsx](../src/main.jsx) | Entry point: starts the services, renders the UI |
-| [src/bootstrap.js](../src/bootstrap.js) | Support checks, one-tab-per-profile lock, storage, identity, networking |
+| [src/main.jsx](../src/main.jsx) | Entry point: language, the session, renders the UI |
+| [src/session.js](../src/session.js) | Whose turn it is to run the profile: taking it over from another tab, standing down for one, taking it back (§9) |
+| [src/profile-lock.js](../src/profile-lock.js) | The lock a turn is held with, and the handover between tabs (§9) |
+| [src/bootstrap.js](../src/bootstrap.js) | Support checks, storage, identity, networking — and taking it all apart again |
 | [src/ui/](../src/ui/) | The interface: React + Material UI (§2.2) |
 | [src/core/encoding.js](../src/core/encoding.js) | base64url, UTF-8, canonical JSON, random ids, bounded decompression |
 | [src/core/crypto.js](../src/core/crypto.js) | Ed25519 sign/verify, X25519 sealed boxes (hidden recipients), password and shared-secret encryption, key export/import, the ratchet's primitives (X25519 agreement, HKDF, HMAC, AES-GCM) |
@@ -1261,7 +1263,7 @@ a collapsed card.
 - `navigator.storage.persist()` to reduce eviction.
 - **Cache Storage**, separately from all of the above: one entry, `the-social/<build>`, holding the app's own files so it starts with no network ([INSTALL.md](INSTALL.md)). About a megabyte, replaced whole on a new build and never grown by use, but it does come out of the same per-origin quota as the stores above — one more reason the ceilings there are not the whole picture.
 - **Deleting a log.** `deleteAuthor(author)` drops every message of one log in a single strict transaction — the one place a validly signed message is deleted on purpose (§7.3). One transaction because a half-purged log would be a gap the store would try to fill from peers. No schema version: the `author` index it uses has been there since v1. The block and mute lists are meta keys (`mutes`, `blockedLogs`).
-- **Web Locks**: a profile can be open in one tab only, so two tabs never write the same log (which would fork it).
+- **Web Locks**: one tab at a time writes a profile, so two tabs never write the same log (which would fork it). The lock is not a refusal, though — ownership follows the person (`src/session.js`). A second tab asks for the profile over a BroadcastChannel, the tab holding it stops and lets go, and the tab left behind shows its last screen frozen until it is returned to, when it asks for the profile back. A tab merely in the background keeps running and keeps its peers: only another tab asking, or the browser announcing it is about to freeze this one, ends a turn. Before it sleeps a tab gives the lock up, since a sleeping tab can answer nothing; one that answers nothing anyway has the lock taken with `steal`, after a pause long enough to tell "asleep" from "busy". Stealing from a tab that is still shutting down is the one thing here that could fork a log, so the asking tab waits 1.5 s on silence but 10 s on an answer — a stop waits for the writes already under way, and a big replication pass is slow — and it asks again every 100 ms, so two tabs opened in the same instant (neither holding anything yet when the other first asks) still end in a handover rather than a theft.
 - `?profile=<name>` keeps separate databases and identities for local testing.
 
 ## 10. The interface's language

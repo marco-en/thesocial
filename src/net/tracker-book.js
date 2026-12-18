@@ -140,14 +140,22 @@ export class TrackerBook extends Emitter {
     return this;
   }
 
-  /** Stop refreshing and save now. */
-  stop() {
+  /**
+   * Stop refreshing and save what is still pending.
+   *
+   * `save: false` drops it instead, for the one caller that must start no
+   * write at all: a page the browser is about to freeze (src/session.js). A
+   * transaction begun there is never committed, and an uncommitted one holds
+   * the object store against every other tab — which would make this, a few
+   * tracker addresses nobody would miss, hang the tab taking over.
+   */
+  stop({ save = true } = {}) {
     this.#stopped = true;
     clearTimeout(this.#refreshTimer);
     if (this.#saveTimer) {
       clearTimeout(this.#saveTimer);
       this.#saveTimer = null;
-      this.#save();
+      if (save) this.#save();
     }
   }
 

@@ -401,7 +401,7 @@ test.
 | Chromium crashes or is killed | The driver's `disconnected` fires | Log `fatal`, exit 1, systemd starts a clean browser; the identity is in the profile dir |
 | Driver crashes | systemd `Restart=always` | A fresh browser on the same profile dir, ten seconds later |
 | Page boot fails (`.fatal`) | No services at all | Its text goes in the log, then exit 1 — a boot failure is a bad deploy or a broken box, not something to retry silently |
-| Stale profile lock (`boot.alreadyOpen`) | Two tabs for one profile | Cannot happen: the driver uses the browser's one existing page and never opens a second |
+| Two tabs for one profile | The second takes the profile over, the first goes to standby and stops seeding | Cannot happen: the driver uses the browser's one existing page and never opens a second |
 | Browser storage eviction | Logs silently gone | `overridePermissions(origin, ['persistent-storage'])` at launch, so `navigator.storage.persist()` is granted; keep the disk under ~60% full, since quota is a share of what's free |
 | Memory creep | Heap grows with the archive | Daily reload, weekly restart, `MemoryMax=1500M` as the backstop |
 | All trackers down | No discovery; invites and existing peers still work | Nothing to do: the tracker book has a reserve learned from peers (§5.1) |

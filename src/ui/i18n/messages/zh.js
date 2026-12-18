@@ -480,10 +480,11 @@ export const messages = {
   'boot.unsupported': '不支持这个浏览器',
   'boot.unsupportedText':
     'The Social 需要 Web Crypto API 里的 Ed25519 和 X25519。请使用较新版本的 Chrome、Edge、Firefox 或 Safari。',
-  'boot.alreadyOpen': '已在另一个标签页中打开',
-  'boot.alreadyOpenText':
-    '配置“{profile}”已在本浏览器的另一个标签页中打开。请使用那个标签页，或者在地址后加上 ?profile=<名称> 打开另一个配置。',
   'boot.failed': '启动时出了问题',
+
+  'standby.title': '已暂停',
+  'standby.text': '本浏览器的另一个标签页正在使用这个配置。回到这个标签页，它就会接着用。',
+  'standby.resume': '在这里使用',
 
   'errors.backup.damaged': '这个备份文件已损坏或不完整。',
   'errors.backup.notMainDevice': '备份要在主设备上做：这台设备没有你的主密钥。',

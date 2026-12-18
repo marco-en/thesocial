@@ -85,6 +85,16 @@ export class IdbBackend {
     this.#db.onversionchange = () => this.#db.close();
   }
 
+  /**
+   * Give the database up. Transactions already under way still finish — the
+   * connection closes once they have — but no new one can be started, so this
+   * is the last thing a shutdown does (src/bootstrap.js).
+   */
+  close() {
+    this.#db?.close();
+    this.#db = null;
+  }
+
   async loadMessages() {
     return done(this.#db.transaction('messages', 'readonly').objectStore('messages').getAll());
   }

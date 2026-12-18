@@ -1,6 +1,11 @@
-// Startup without any UI: checks, profile lock, storage, identity, networking.
-// Returns the services the interface works with, or throws a BootError that
-// the UI shows as a full-page message.
+// Startup without any UI: checks, storage, identity, networking. Returns the
+// services the interface works with, or throws a BootError that the UI shows
+// as a full-page message.
+//
+// Which tab may run this, and when it has to take it all apart again, is
+// src/session.js: bootstrap() builds a running app and hands back the two
+// functions that end it (`halt` and `shutdown`), but decides nothing about
+// whose turn it is.
 //
 // URL parameters:
 //   ?profile=<name>    separate identity and database (e.g. one per tab for testing)
@@ -65,17 +70,27 @@ function trackersFrom(param) {
 }
 
 /**
- * Hold an exclusive Web Lock for this profile for the life of the page, so two
- * tabs never write the same log (which would fork it). False if already held.
+ * The profile this page is for. Throws a BootError on a name that could not be
+ * one, which is worth knowing before anything is opened or taken over.
  */
-function lockProfile(name) {
-  if (!navigator.locks) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    navigator.locks.request(`p2p-social/profile/${name}`, { ifAvailable: true }, (lock) => {
-      resolve(lock !== null);
-      return lock ? new Promise(() => {}) : undefined;
-    });
-  });
+export function profileFrom(params = new URLSearchParams(location.search)) {
+  const name = params.get('profile') ?? 'default';
+  if (!PROFILE_RE.test(name)) throw new BootError('boot.invalidProfile', 'boot.invalidProfileText');
+  return name;
+}
+
+/**
+ * What this browser has to be able to do before the app is worth starting.
+ * Asked before the profile is taken from another tab, so a browser that cannot
+ * run the app never interrupts one that can.
+ */
+export function preflight() {
+  // Asked once per page: neither answer can change while it is open, and
+  // taking the profile back from another tab must not re-run key generation.
+  return (preflight.done ??= (async () => {
+    if (!window.isSecureContext) throw new BootError('boot.insecure', 'boot.insecureText');
+    if (!(await isSupported())) throw new BootError('boot.unsupported', 'boot.unsupportedText');
+  })());
 }
 
 /**
@@ -92,14 +107,8 @@ function isMetered() {
  * @returns {Promise<{ store, blobs, blocks, seeds, chats, sessions, groups, swarm, network, rooms, media, backups, devices, identity, settings, saveSettings, profileName }>}
  */
 export async function bootstrap(params = new URLSearchParams(location.search)) {
-  const profileName = params.get('profile') ?? 'default';
-
-  if (!PROFILE_RE.test(profileName)) throw new BootError('boot.invalidProfile', 'boot.invalidProfileText');
-  if (!window.isSecureContext) throw new BootError('boot.insecure', 'boot.insecureText');
-  if (!(await isSupported())) throw new BootError('boot.unsupported', 'boot.unsupportedText');
-  if (!(await lockProfile(profileName))) {
-    throw new BootError('boot.alreadyOpen', 'boot.alreadyOpenText', { profile: profileName });
-  }
+  const profileName = profileFrom(params);
+  await preflight();
 
   if (profileName !== 'default') document.title = `${profileName} · The Social`;
 
@@ -186,19 +195,75 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
   followConversations();
   if (settings.internet) network.enableInternet();
   if (settings.local) network.enableLocal();
-  // Leaving the page: stop discovery and close every connection, so peers see
-  // us go at once. Left to the browser, the connections would linger at the
-  // peers' end until WebRTC gives up on them (~15 s).
-  window.addEventListener('pagehide', () => {
-    trackerBook?.stop(); // saves what it learned
-    blocks.stop();
-    chats.stop();
-    rooms.stop();
+
+  // ---------------------------------------------------------- taking it apart
+  //
+  // Two halves, because what ends the app differs in how much time it has.
+  //
+  // halt() is the synchronous one, and the one that matters: after it nothing
+  // in this tab writes. No timer is pending, no connection is open, no scan is
+  // scheduled. It is what the page being closed can still manage, and what
+  // another tab needs done before it may take the profile over — a single
+  // forgotten timer waking up in a tab that thinks it is asleep would append
+  // to a log the other tab is also appending to, and fork it.
+  //
+  // shutdown() adds the half that needs to wait: the writes already under way
+  // finish, and only then is the database let go. A page on its way out never
+  // gets this far, which costs nothing — every write was durable in itself.
+
+  // `write: false` starts no write at all, not even a parting one. A page
+  // about to be frozen halts that way: a transaction opened on the way down is
+  // never committed, and an uncommitted transaction holds its object store
+  // against every connection — including the tab taking the profile over,
+  // which would sit at "Starting…" until this one woke up again.
+  let halted = false;
+  const halt = ({ write = true } = {}) => {
+    if (halted) return;
+    halted = true;
+    // Discovery and connections first: no new frame can arrive after this, so
+    // nothing feeds the scans being stopped below. Peers also see us go at
+    // once — left to the browser, our connections would linger at their end
+    // until WebRTC gives up on them (~15 s).
     network.stop();
     swarm.close();
-  });
-  // A page restored from the back/forward cache has nothing running: start over.
-  window.addEventListener('pageshow', (event) => event.persisted && location.reload());
+    trackerBook?.stop({ save: write }); // saves what it learned
+    rooms.stop();
+    media.stop();
+    exchange.stop();
+    blocks.stop();
+    chats.stop();
+    blobs.close();
+  };
 
-  return { store, blobs, blocks, seeds, chats, sessions, groups, swarm, network, rooms, media, backups, devices, identity, settings, saveSettings, profileName };
+  let ending = null;
+  const shutdown = () =>
+    (ending ??= (async () => {
+      halt();
+      // The conversation scan writes as it runs (messaging keys, group epochs):
+      // let the pass that is in flight finish before the door is shut on it.
+      await chats.idle().catch(() => {});
+      backend.close();
+    })());
+
+  return {
+    store,
+    blobs,
+    blocks,
+    seeds,
+    chats,
+    sessions,
+    groups,
+    swarm,
+    network,
+    rooms,
+    media,
+    backups,
+    devices,
+    identity,
+    settings,
+    saveSettings,
+    profileName,
+    halt,
+    shutdown,
+  };
 }

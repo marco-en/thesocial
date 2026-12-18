@@ -532,10 +532,11 @@ export const messages = {
   'boot.unsupported': 'Questo browser non è supportato',
   'boot.unsupportedText':
     'The Social ha bisogno di Ed25519 e X25519 nella Web Crypto API. Usa una versione recente di Chrome, Edge, Firefox o Safari.',
-  'boot.alreadyOpen': 'Già aperto in un’altra scheda',
-  'boot.alreadyOpenText':
-    'Il profilo «{profile}» è aperto in un’altra scheda di questo browser. Usa quella scheda, o apri un profilo diverso aggiungendo ?profile=<nome> all’indirizzo.',
   'boot.failed': 'Qualcosa è andato storto all’avvio',
+
+  'standby.title': 'In pausa',
+  'standby.text': 'Un’altra scheda di questo browser sta usando questo profilo. Questa scheda lo riprende appena ci torni.',
+  'standby.resume': 'Usalo qui',
 
   'errors.backup.damaged': 'Questo file di backup è danneggiato o incompleto.',
   'errors.backup.notMainDevice':

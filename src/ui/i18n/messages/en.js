@@ -557,10 +557,12 @@ export const messages = {
   'boot.unsupported': 'This browser is not supported',
   'boot.unsupportedText':
     'The Social needs Ed25519 and X25519 in the Web Crypto API. Use a current version of Chrome, Edge, Firefox or Safari.',
-  'boot.alreadyOpen': 'Already open in another tab',
-  'boot.alreadyOpenText':
-    'The profile "{profile}" is open in another tab of this browser. Use that tab, or open a different profile by adding ?profile=<name> to the address.',
   'boot.failed': 'Something went wrong while starting',
+
+  // Another tab of the app has taken the profile over (src/session.js)
+  'standby.title': 'Paused',
+  'standby.text': 'Another tab of this browser is using this profile. This tab takes it back as soon as you come back to it.',
+  'standby.resume': 'Use it here',
 
   // ----------------------------------------------------------------- errors
   // Backup (src/core/backup.js)
