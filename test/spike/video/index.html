@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Social — video spike (Stage 0)</title>
+    <style>
+      body { font: 15px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 56rem; padding: 1.5rem; }
+      h1 { font-size: 1.3rem; }
+      p, label { color: #333; }
+      fieldset { border: 1px solid #ccc; border-radius: 6px; margin: 1rem 0; }
+      label { display: inline-block; margin-right: 1.2rem; }
+      input[type='number'] { width: 6rem; }
+      button { font: inherit; padding: 0.4rem 1rem; }
+      pre, textarea { background: #f6f6f6; border: 1px solid #ddd; border-radius: 6px; padding: 0.6rem; }
+      pre { max-height: 26rem; overflow: auto; white-space: pre-wrap; }
+      textarea { width: 100%; height: 14rem; font: 12px/1.4 ui-monospace, monospace; }
+      video { width: 100%; max-height: 22rem; background: #000; border-radius: 6px; }
+      #progress { font-weight: 650; }
+      @media (prefers-color-scheme: dark) {
+        body { background: #111; color: #eee; }
+        p, label { color: #ccc; }
+        pre, textarea { background: #1b1b1b; border-color: #333; color: #eee; }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Video spike — Stage 0</h1>
+    <p>
+      Answers the questions <a href="../../../docs/DESIGN.md">DESIGN.md</a> §4.6 says to answer before any of §4.5 is built:
+      whether this device can re-encode video, how long it takes, whether audio survives without an
+      <code>AudioEncoder</code>, whether the muxer's fragment boundaries can be found, and whether the
+      pieces play again once rejoined — with no Media Source Extensions anywhere.
+    </p>
+    <p>
+      Run it from the dev server (<code>npm start</code> → <code>/test/spike/video/</code>) on each engine that matters:
+      desktop Chrome, desktop Firefox, Android Chrome, and an iPhone — including one on Safari before 26 if you can find it.
+      Not part of <code>npm test</code>, and it will not work from <code>dist/</code>: the built page's
+      content-security policy forbids the CDN this loads mediabunny from.
+    </p>
+
+    <fieldset>
+      <legend>This browser</legend>
+      <pre id="env">…</pre>
+    </fieldset>
+
+    <fieldset>
+      <legend>Source and target</legend>
+      <p>
+        <input type="file" id="file" accept="video/*" capture="environment" />
+      </p>
+      <p>
+        <label>Long side <input type="number" id="width" value="1280" step="160" /> px</label>
+        <label>Bitrate <input type="number" id="bitrate" value="1200" step="100" /> kbps</label>
+        <label>Keyframe / fragment <input type="number" id="gop" value="2" step="1" /> s</label>
+      </p>
+      <p>
+        <button id="run" disabled>Run both spikes</button>
+        <span id="progress"></span>
+      </p>
+    </fieldset>
+
+    <fieldset>
+      <legend>What happened</legend>
+      <pre id="log">Pick a video file.</pre>
+    </fieldset>
+
+    <fieldset>
+      <legend>Playback (S2)</legend>
+      <video id="player" controls playsinline muted></video>
+    </fieldset>
+
+    <fieldset>
+      <legend>Report — paste this into the Stage 0 results table</legend>
+      <textarea id="report" readonly placeholder="Filled in once a run finishes."></textarea>
+    </fieldset>
+
+    <script type="module" src="./spike.js"></script>
+  </body>
+</html>

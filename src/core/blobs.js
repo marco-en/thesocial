@@ -108,6 +108,7 @@ export class BlobStore extends Emitter {
   #originUsage = null; // what the origin holds in all, blobs and everything else
   #quotaReadAt = 0;
   #pressure = 'ok';
+  #bytesHeld = 0; // the sum of #meta's bytes, kept current so pressure costs nothing to check
 
   /**
    * @param {object}   backend
@@ -141,6 +142,7 @@ export class BlobStore extends Emitter {
   async open() {
     for (const meta of await this.#backend.loadBlobMeta()) {
       this.#meta.set(meta.hash, { ...meta, stored: meta.lastUsed });
+      this.#bytesHeld += meta.bytes;
     }
     await this.refreshQuota();
     return this;
@@ -165,8 +167,13 @@ export class BlobStore extends Emitter {
     this.#originUsage = estimate && Number.isFinite(estimate.usage) ? estimate.usage : null;
     if (this.#fromQuota && this.#quota !== null) {
       const { cacheBytes, totalBytes } = ceilingsFor(this.#quota);
+      const moved = cacheBytes !== this.#cacheBytes || totalBytes !== this.#totalBytes;
       this.#cacheBytes = cacheBytes;
       this.#totalBytes = totalBytes;
+      // So that anything showing the ceiling is told when it moves, which
+      // 'pressure' does not cover: the quota can change without the level
+      // changing with it.
+      if (moved) this.emit('limits', this.limits());
     }
     this.#checkPressure();
   }
@@ -205,7 +212,11 @@ export class BlobStore extends Emitter {
   }
 
   #checkPressure() {
-    const level = this.pressure();
+    // `pressure()` asks keep() and mine() about every blob held, and this runs
+    // on every put — so the running total settles the common case first:
+    // own ≤ kept ≤ total, so nothing can be at the ceiling while the whole
+    // store is under it.
+    const level = this.#bytesHeld < this.#totalBytes ? 'ok' : this.pressure();
     if (level === this.#pressure) return;
     this.#pressure = level;
     this.emit('pressure', level);
@@ -228,6 +239,7 @@ export class BlobStore extends Emitter {
    */
   pin(hashes) {
     for (const hash of hashes) this.#pinned.add(hash);
+    this.#checkPressure(); // pinned blobs are ours, and ours are what can fill the store
   }
 
   /**
@@ -240,9 +252,11 @@ export class BlobStore extends Emitter {
     if (!held.length) return [];
     await this.#backend.deleteBlobs(held);
     for (const hash of held) {
+      this.#bytesHeld -= this.#meta.get(hash).bytes;
       this.#meta.delete(hash);
       this.#pinned.delete(hash);
     }
+    this.#checkPressure();
     return held;
   }
 
@@ -265,14 +279,15 @@ export class BlobStore extends Emitter {
    * may evict. `cached + kept === total`.
    */
   usage() {
-    let total = 0;
     let cached = 0;
     let own = 0;
     for (const meta of this.#meta.values()) {
-      total += meta.bytes;
       if (!this.#kept(meta.hash)) cached += meta.bytes;
       else if (this.#own(meta.hash)) own += meta.bytes;
     }
+    // One source of truth for the total, so the cheap gate in #checkPressure
+    // and the breakdown here can never disagree.
+    const total = this.#bytesHeld;
     return { total, cached, kept: total - cached, own };
   }
 
@@ -294,7 +309,10 @@ export class BlobStore extends Emitter {
     if (!meta) return null;
     const bytes = await this.#backend.getBlob(hash);
     if (!bytes) {
-      this.#meta.delete(hash); // lost behind our back (e.g. storage cleared)
+      // Lost behind our back (e.g. storage cleared): forget it here too, or
+      // the running total would count bytes that are not there.
+      this.#bytesHeld -= meta.bytes;
+      this.#meta.delete(hash);
       return null;
     }
     if (touch) {
@@ -320,7 +338,9 @@ export class BlobStore extends Emitter {
     const meta = { hash, bytes: data.length, lastUsed: now, stored: now };
     await this.#backend.putBlob(this.#record(meta), data);
     this.#meta.set(hash, meta);
+    this.#bytesHeld += meta.bytes;
     this.emit('blob', hash);
+    this.#checkPressure();
     this.#schedulePrune();
     return true;
   }
@@ -377,7 +397,10 @@ export class BlobStore extends Emitter {
       return [];
     }
     await this.#backend.deleteBlobs(removed);
-    for (const hash of removed) this.#meta.delete(hash);
+    for (const hash of removed) {
+      this.#bytesHeld -= this.#meta.get(hash).bytes;
+      this.#meta.delete(hash);
+    }
     this.#checkPressure();
     return removed;
   }

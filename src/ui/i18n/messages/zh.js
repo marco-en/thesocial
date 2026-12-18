@@ -24,6 +24,7 @@ export const messages = {
   'shell.yourProfile': '你的个人资料',
   'shell.you': '你',
   'shell.sourceCode': '源代码',
+  'shell.version': '版本',
   'shell.about': '关于 The Social',
   'shell.peers': { other: '{count} 个对端' },
 
@@ -310,6 +311,9 @@ export const messages = {
   'network.imagesUnmetered': '不在移动数据下',
   'network.imagesNever': '从不',
   'network.imagesUsage': '本机存储：{total}，其中 {cached} 是你未关注的人的图片（最多保留 {cap}）。',
+  'network.imagesEvicting': '这已是此浏览器分配给本应用的全部空间，因此最久未查看的图片会让位给新图片。需要时它们会从其他节点重新取回。',
+  'network.imagesFull':
+    '仅你自己的图片和私信附件就占满了这些空间，而这些不会被删除。保存新图片可能开始失败：先做一次备份，再删除一些带图片的帖子来腾出空间。',
 
   'network.invite': '邀请码',
   'network.inviteDesc': '完全不经服务器，直接连接某个人：通过聊天、邮件或任何别的方式交换两段代码。',

@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "Bash(node scripts/make-social-image.js)",
-      "Bash(grep -c '^```' docs/DESIGN.md)"
+      "Bash(grep -c '^```' docs/DESIGN.md)",
+      "Bash(node --test test/blobs.test.js)"
     ]
   }
 }

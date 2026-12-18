@@ -39,6 +39,11 @@ const SOURCE_URL = 'https://github.com/marco-en/thesocial'; // the AGPL asks tha
 // served from — a fragment and a query string are not part of the path, so
 // `#/p/…` and `?profile=bob` both resolve to the same file.
 const ABOUT_URL = 'about.html';
+// The commit this copy was built from (vite.config.js). Empty where there was no
+// git history to read, and then the footer says nothing rather than something
+// untrue. `typeof` because src/ui is also loaded outside Vite, by the browser
+// tests, where the global does not exist at all.
+const COMMIT = typeof __COMMIT__ === 'string' ? __COMMIT__ : '';
 
 export function AppShell() {
   const me = useMe();
@@ -91,6 +96,22 @@ function SourceLink() {
         {t('shell.sourceCode')}
       </Link>
       {' · AGPL-3.0'}
+      {COMMIT && (
+        <Box
+          component="span"
+          className="version"
+          // Quieter than the line above it, and the hash in a monospace face so
+          // that the characters people compare against `git log` are legible.
+          sx={{ display: 'block', mt: 0.5, fontSize: '0.7rem', color: 'text.disabled' }}
+        >
+          {t('shell.version')}{' '}
+          {/* dir: the `+` of a dirty tree would otherwise hop to the other end
+              of the hash in Arabic, where the paragraph runs right to left. */}
+          <Box component="span" dir="ltr" sx={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
+            {COMMIT}
+          </Box>
+        </Box>
+      )}
     </Typography>
   );
 }

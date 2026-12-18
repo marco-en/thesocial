@@ -24,6 +24,7 @@ export const messages = {
   'shell.yourProfile': 'Tu perfil',
   'shell.you': 'Tú',
   'shell.sourceCode': 'Código fuente',
+  'shell.version': 'Versión',
   'shell.about': 'Acerca de The Social',
   'shell.peers': { one: '{count} par', other: '{count} pares' },
 
@@ -345,6 +346,10 @@ export const messages = {
   'network.imagesNever': 'Nunca',
   'network.imagesUsage':
     'Guardado aquí: {total}, de los cuales {cached} son imágenes de personas que no sigues (conservadas hasta {cap}).',
+  'network.imagesEvicting':
+    'Es todo el espacio que este navegador le da a la aplicación, así que las imágenes que viste hace más tiempo dejan sitio a las nuevas. Volverán desde otros pares cuando las necesites.',
+  'network.imagesFull':
+    'Tus propias imágenes y los archivos adjuntos de tus mensajes llenan ese espacio por sí solos, y nada los borra. Guardar imágenes nuevas puede empezar a fallar: haz una copia de seguridad y luego borra algunas publicaciones con imágenes para recuperar espacio.',
 
   'network.invite': 'Códigos de invitación',
   'network.inviteDesc':

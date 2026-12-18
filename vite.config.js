@@ -6,6 +6,7 @@
 // Only the UI needs the build: src/core and src/net are plain ES modules that
 // Node tests and test/browser/ load directly.
 
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -15,6 +16,26 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * The commit this build came from, shown in the page footer so that anyone
+ * looking at a running copy can say which one it is. A `+` marks a working tree
+ * with uncommitted changes, where the hash alone would be a half-truth.
+ *
+ * Empty when there is no git to ask — a tarball, a build host without the
+ * history — and the footer then simply leaves the line out, because an empty or
+ * invented version is worse than none.
+ */
+function commit() {
+  const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    const hash = git('rev-parse', '--short', 'HEAD').trim();
+    const dirty = git('status', '--porcelain').trim() !== '';
+    return dirty ? `${hash}+` : hash;
+  } catch {
+    return '';
+  }
+}
 
 /**
  * Scripts only from this origin, never inline; network access limited to
@@ -127,6 +148,9 @@ export default defineConfig({
   // Relative asset URLs: dist/ works from any path (the browser tests serve it at /dist/).
   base: './',
   plugins: [react(), contentSecurityPolicy(), serviceWorker()],
+  // Read once, when the config loads: the dev server keeps the hash it started
+  // with until it is restarted, which is what a long dev session wants anyway.
+  define: { __COMMIT__: JSON.stringify(commit()) },
   // React + Material UI make one ~200 kB (gzip) bundle; split routes with lazy() once sections grow.
   build: { chunkSizeWarningLimit: 1000 },
   server: { port: 8080, strictPort: true },

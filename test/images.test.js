@@ -119,7 +119,7 @@ test('BlobStore stores bytes under their hash only', async () => {
 
   const reopened = await new BlobStore(backend).open();
   assert.ok(reopened.has(hash), 'kept across reopen');
-  assert.deepEqual(reopened.usage(), { total: 5000, cached: 5000 });
+  assert.deepEqual(reopened.usage(), { total: 5000, cached: 5000, kept: 0, own: 0 });
 });
 
 test('BlobStore evicts least recently used blobs that keep() does not protect', async () => {
@@ -139,7 +139,7 @@ test('BlobStore evicts least recently used blobs that keep() does not protect', 
   // Cached: old, used, fresh = 1200 > 1000: the least recently used goes.
   assert.deepEqual(await blobs.prune(), [old.hash]);
   assert.ok(blobs.has(kept.hash) && blobs.has(used.hash) && blobs.has(fresh.hash));
-  assert.deepEqual(blobs.usage(), { total: 1200, cached: 800 });
+  assert.deepEqual(blobs.usage(), { total: 1200, cached: 800, kept: 400, own: 0 });
   assert.deepEqual(await blobs.prune(), [], 'nothing more to do');
 });
 
@@ -166,7 +166,7 @@ test('BlobStore counts kept blobs against the total ceiling', async () => {
   assert.deepEqual(await blobs.prune(), [stranger.hash, followedOld.hash]);
   assert.ok(blobs.has(mine.hash), 'our own image is never evicted');
   assert.ok(blobs.has(followedNew.hash));
-  assert.deepEqual(blobs.usage(), { total: 800, cached: 0 });
+  assert.deepEqual(blobs.usage(), { total: 800, cached: 0, kept: 800, own: 400 });
   assert.deepEqual(await blobs.prune(), [], 'nothing more to do');
 });
 

@@ -36,6 +36,9 @@ export const messages = {
   'shell.yourProfile': 'Your profile',
   'shell.you': 'You',
   'shell.sourceCode': 'Source code',
+  // Followed by the commit hash of the build (AppShell.jsx), so that a running
+  // copy can be told from another.
+  'shell.version': 'Version',
   'shell.about': 'About The Social',
   'shell.peers': { one: '{count} peer', other: '{count} peers' },
 
@@ -365,6 +368,10 @@ export const messages = {
   'network.imagesNever': 'Never',
   'network.imagesUsage':
     'Stored here: {total}, of which {cached} are images of people you don’t follow (kept up to {cap}).',
+  'network.imagesEvicting':
+    'That is as much as this browser gives the app, so the images you looked at longest ago are making room for new ones. They come back from peers when you need them again.',
+  'network.imagesFull':
+    'Your own images and message attachments fill that space on their own, and nothing deletes those. Saving new ones may start to fail: make a backup, then delete some posts with pictures to get the room back.',
 
   // -------------------------------------------------------- network: invite
   'network.invite': 'Invite codes',

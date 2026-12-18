@@ -27,6 +27,7 @@ export const messages = {
   'shell.yourProfile': 'ملفك الشخصي',
   'shell.you': 'أنت',
   'shell.sourceCode': 'الشيفرة المصدرية',
+  'shell.version': 'الإصدار',
   'shell.about': 'عن The Social',
   'shell.peers': {
     zero: 'لا نظراء',
@@ -449,6 +450,10 @@ export const messages = {
   'network.imagesNever': 'أبداً',
   'network.imagesUsage':
     'على هذا الجهاز: {total}، منها {cached} صور لأشخاص لا تتابعهم (نحتفظ بـ{cap} كحد أقصى).',
+  'network.imagesEvicting':
+    'هذه كل المساحة التي يمنحها هذا المتصفح للتطبيق، لذا تُفسح الصور التي مضى على مشاهدتها أطول وقت المجال لصور جديدة. وستعود من الأقران حين تحتاج إليها.',
+  'network.imagesFull':
+    'صورك ومرفقات رسائلك تملأ هذه المساحة وحدها، ولا شيء يحذفها. قد يبدأ حفظ صور جديدة بالفشل: احتفظ بنسخة احتياطية، ثم احذف بعض المنشورات التي تحتوي صورًا لاستعادة المساحة.',
 
   'network.invite': 'رمز الدعوة',
   'network.inviteDesc':

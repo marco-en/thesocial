@@ -24,6 +24,7 @@ export const messages = {
   'shell.yourProfile': 'あなたのプロフィール',
   'shell.you': 'あなた',
   'shell.sourceCode': 'ソースコード',
+  'shell.version': 'バージョン',
   'shell.about': 'The Social について',
   'shell.peers': { other: 'ピア {count} 台' },
 
@@ -320,6 +321,10 @@ export const messages = {
   'network.imagesAlways': '常に',
   'network.imagesUnmetered': 'モバイル回線以外',
   'network.imagesNever': 'しない',
+  'network.imagesEvicting':
+    'このブラウザーがアプリに与えている容量の上限です。見たのが最も古い画像から、新しい画像のために場所を空けていきます。必要になれば、ほかのピアから取り直せます。',
+  'network.imagesFull':
+    'あなた自身の画像とメッセージの添付だけでその容量が埋まっており、これらは削除されません。新しい画像の保存が失敗し始めることがあります。バックアップを取ってから、画像つきの投稿をいくつか削除すると空きが戻ります。',
   'network.imagesUsage':
     'この端末の使用量: {total}（うち {cached} はフォローしていない人の画像。上限 {cap}）。',
 

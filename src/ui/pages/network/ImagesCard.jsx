@@ -9,7 +9,6 @@ import { useServices } from '../../state/services.jsx';
 import { useEmitterVersion } from '../../state/useEmitter.js';
 import { useI18n } from '../../i18n/index.jsx';
 import { Section } from '../../components/common.jsx';
-import { DEFAULT_CACHE_BYTES } from '../../../core/blobs.js';
 
 const OPTIONS = [
   { value: 'always', label: 'network.imagesAlways' },
@@ -17,12 +16,23 @@ const OPTIONS = [
   { value: 'never', label: 'network.imagesNever' },
 ];
 
+// What the store says about itself, and whether it is worth saying (§9).
+// 'evicting' is the store working as designed, so it explains rather than
+// warns; 'full' is the one state it cannot leave on its own.
+const PRESSURE = {
+  evicting: { label: 'network.imagesEvicting', color: 'text.secondary' },
+  full: { label: 'network.imagesFull', color: 'warning.main' },
+};
+
 export function ImagesCard() {
   const { t, fmt } = useI18n();
   const { media, blobs, settings, saveSettings } = useServices();
   const [mode, setMode] = useState(media.prefetch);
   useEmitterVersion(media, ['change']);
+  useEmitterVersion(blobs, ['pressure', 'limits']);
   const { total, cached } = blobs.usage();
+  const { cacheBytes } = blobs.limits();
+  const pressure = PRESSURE[blobs.pressure()];
 
   const change = async (event) => {
     const value = event.target.value;
@@ -49,9 +59,14 @@ export function ImagesCard() {
         {t('network.imagesUsage', {
           total: fmt.megabytes(total),
           cached: fmt.megabytes(cached),
-          cap: fmt.megabytes(DEFAULT_CACHE_BYTES),
+          cap: fmt.megabytes(cacheBytes),
         })}
       </Typography>
+      {pressure && (
+        <Typography variant="body2" color={pressure.color} className="image-pressure" sx={{ mt: 0.5 }}>
+          {t(pressure.label)}
+        </Typography>
+      )}
     </Section>
   );
 }

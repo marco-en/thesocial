@@ -24,6 +24,7 @@ export const messages = {
   'shell.yourProfile': 'Il tuo profilo',
   'shell.you': 'Tu',
   'shell.sourceCode': 'Codice sorgente',
+  'shell.version': 'Versione',
   'shell.about': 'Informazioni su The Social',
   'shell.peers': { one: '{count} peer', other: '{count} peer' },
 
@@ -346,6 +347,10 @@ export const messages = {
   'network.imagesNever': 'Mai',
   'network.imagesUsage':
     'Memorizzato qui: {total}, di cui {cached} sono immagini di persone che non segui (conservate fino a {cap}).',
+  'network.imagesEvicting':
+    'È tutto lo spazio che questo browser concede all’app, quindi le immagini viste più tempo fa lasciano posto a quelle nuove. Torneranno dagli altri peer quando ti serviranno.',
+  'network.imagesFull':
+    'Le tue immagini e gli allegati dei messaggi riempiono da soli quello spazio, e nulla li cancella. Il salvataggio di nuove immagini può iniziare a fallire: fai un backup, poi elimina qualche post con immagini per recuperare spazio.',
 
   'network.invite': 'Codici d’invito',
   'network.inviteDesc':
