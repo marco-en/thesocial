@@ -65,6 +65,9 @@ const NOT_PRECACHED = new Set([
   '_headers', // Cloudflare configuration; never served
   'sw.js', // the worker itself, which the browser fetches outside the cache
   'trackers.json', // deliberately live, not versioned (src/sw.js, public/_headers)
+  // The link preview card: 57 kB that only a crawler ever asks for. Precaching
+  // it would make every install pay for a picture the app itself never shows.
+  'social-preview.png',
 ]);
 
 /** Every file under `dir`, as paths relative to it, sorted. */

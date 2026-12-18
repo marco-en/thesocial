@@ -815,7 +815,14 @@ That is a real trade, not a free win:
   all — they are not Googlebot — so no routing change and no seed produces an unfurl card
   for a post. *As built*, `index.html` carries static, generic Open Graph tags, so the card
   describes The Social rather than being blank, and no `og:url`, so none of them contradicts the
-  fragment the link carries. That is the end of it.
+  fragment the link carries. What they show is one fixed picture,
+  [`public/social-preview.png`](../public/social-preview.png) — the mark, the name and
+  what the app is — drawn by `npm run social-image`
+  ([scripts/make-social-image.js](../scripts/make-social-image.js)) from the same shapes
+  as the icons, and committed like them. Its URL in the tags is absolute, the one absolute
+  URL in a build that is relative everywhere else, because the crawler reading those tags
+  has nothing else to resolve it against. It is not precached (`vite.config.js`): only a
+  crawler ever asks for it. That is the end of it.
 
 **The consent asymmetry.** Under hash routing a post cannot be indexed. With seeded path
 links, the **sharer** decides whether someone else's post enters a search engine; the

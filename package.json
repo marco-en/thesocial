@@ -1,6 +1,6 @@
 {
   "name": "the-social",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "author": "marco-en",
@@ -15,6 +15,7 @@
     "preview": "vite preview",
     "serve": "node scripts/serve.js",
     "icons": "node scripts/make-icons.js",
+    "social-image": "node scripts/make-social-image.js",
     "test": "node --test \"test/*.test.js\"",
     "test:browser": "node scripts/test-browser.js",
     "test:live": "node scripts/test-live.js",

@@ -17,15 +17,31 @@
     <!--
       Generic, and generic on purpose (docs/DESIGN.md §4.4). A link to a post
       can never preview the post: chat apps run no JavaScript, and no server
-      holds it. These tags only keep the card from being blank. No og:url, so
-      one of these tags never contradicts the fragment the link carries.
+      holds it. These tags say what the app is instead, so that the card is
+      about something rather than blank. No og:url, so one of these tags never
+      contradicts the fragment the link carries.
     -->
     <meta name="description" content="A social network with no servers: it runs in your browser and talks straight to other people's." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="The Social" />
     <meta property="og:title" content="The Social" />
     <meta property="og:description" content="A social network with no servers: it runs in your browser and talks straight to other people's." />
-    <meta name="twitter:card" content="summary" />
+    <!--
+      The card's picture: public/social-preview.png, drawn by
+      `npm run social-image` from the same mark as the icons. Its URL is
+      absolute, and the only absolute URL in a build that is otherwise relative
+      everywhere (vite.config.js `base: './'`), because a link is previewed by a
+      crawler that has only the HTML — several resolve a relative og:image
+      badly or not at all. A fork serving its own copy should change this line
+      and the one in public/about.html; everything else keeps working if it
+      doesn't, because the picture says nothing a fork would have to disown.
+    -->
+    <meta property="og:image" content="https://thesocial.website/social-preview.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Social: no servers, no owner, no algorithm" />
+    <meta name="twitter:card" content="summary_large_image" />
     <!--
       Installing to a phone's home screen (docs/INSTALL.md): the manifest is what
       makes the browser offer it, and what the icon, the name and the splash

@@ -1,6 +1,6 @@
 # Installing: the home screen and offline
 
-Status: draft · Last updated: 2026-12-17
+Status: draft · Last updated: 2026-12-18
 
 The app can be installed. On Android the browser offers it; on an iPhone it is Share →
 *Add to Home Screen*. What you get is an icon that opens The Social with no browser
@@ -69,6 +69,11 @@ no server in the middle of this network. There are four sizes and two purposes:
 
 The generated files are **committed**. The CI build only runs `npm run build`, which copies
 `public/` verbatim, so nothing regenerates them at deploy time.
+
+The same mark, the same rasteriser and a small drawn alphabet
+([`scripts/lib/`](../scripts/lib/)) also make `public/social-preview.png`, the card a link
+to the app shows when it is pasted into a chat — `npm run social-image`, and
+[DESIGN.md §4.4](DESIGN.md#44-links-to-a-post) for why that card can only ever be generic.
 
 **`background_color` is the one unhappy compromise.** It paints the splash screen between
 tapping the icon and the first frame, and a manifest can carry exactly one — no media

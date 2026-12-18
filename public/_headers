@@ -53,6 +53,11 @@
 /icons/*
   Cache-Control: public, max-age=604800
 
+# The link preview card, fetched by crawlers rather than by the app. Same
+# reasoning as the icons: a fixed name, so a week rather than immutable.
+/social-preview.png
+  Cache-Control: public, max-age=604800
+
 # The tracker list (DESIGN.md §5.1) is read at start and every 6 hours, and a
 # tracker stays in use for 30 days after it leaves the list — so an edit here
 # has to reach clients promptly or the overlap window silently shrinks.
