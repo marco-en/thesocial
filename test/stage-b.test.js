@@ -281,6 +281,29 @@ const close = (...people) => people.forEach((person) => person.chats.stop());
 
 // ------------------------------------------------------------------ prekeys
 
+test('a browser that has only looked publishes nothing; the bundle it owes goes out with the first message', async () => {
+  const identity = await createIdentity();
+  const backend = new MemoryBackend();
+  const store = new Store(backend);
+  await store.open();
+  const sessions = await new Sessions({ backend, store, identity }).open();
+  assert.equal(store.latest(identity.author), null, 'opening the site is not a log');
+  assert.equal(bundleOf(store, identity.author), null);
+  assert.ok(sessions.bundle.ik, 'the keys are held all the same, unpublished');
+
+  // The person writes their profile. The bundle follows it, in the same log.
+  await store.publish(identity, 'profile', { name: 'At last', enc: identity.encryptionPublicKey });
+  await until(() => bundleOf(store, identity.author), { message: 'the owed bundle' });
+  assert.equal(store.latest(identity.id).seq, 2, 'the profile, then the bundle');
+  assert.equal(bundleOf(store, identity.author).spk, sessions.bundle.spk);
+  sessions.stop();
+
+  // And a later start, on a log that now holds something, publishes none.
+  const again = await new Sessions({ backend, store, identity }).open();
+  assert.equal(store.latest(identity.id).seq, 2);
+  again.stop();
+});
+
 test('a device publishes a bundle of its own, once, and rotates it on schedule', async () => {
   const me = await createPerson('Alice');
   const published = bundleOf(me.store, me.identity.author);

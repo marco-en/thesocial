@@ -48,7 +48,7 @@ import { PUBLIC_KEY_LENGTH, agree, gcmDecrypt, gcmEncrypt, generateX25519 } from
 import { Emitter } from './emitter.js';
 import { LIMITS, signPrekeyClaim } from './feed.js';
 import { CONTENT_NONCE, openContent, sealContent } from './chat.js';
-import { linkDevices } from './devices.js';
+import { authoredCount, linkDevices } from './devices.js';
 import {
   STATE_VERSION,
   convoIdOf,
@@ -104,6 +104,7 @@ export class Sessions extends Emitter {
   #windows = new Map(); // session id -> the tag window of its receiving chain
   #initialKeys = new Map(); // `${theirIk}/${ourSpk}` -> the header key of a first contact
   #dirty = new Set();
+  #owed = null; // unsubscribe, while a bundle waits for the person's first message
 
   constructor({ backend, store, identity }) {
     super();
@@ -112,7 +113,7 @@ export class Sessions extends Emitter {
     this.#identity = identity;
   }
 
-  /** Load the keys and sessions, then publish a bundle if this device owes one. */
+  /** Load the keys and sessions, then publish a bundle if this device owes one (below). */
   async open({ now = Date.now() } = {}) {
     this.#keys = normalizeKeys(await this.#backend.getMeta(KEYS_KEY));
     if (!this.#keys) {
@@ -123,8 +124,37 @@ export class Sessions extends Emitter {
     // than read: a session misread is a session that encrypts under the wrong
     // key. Leaving it alone costs a handshake, which is recoverable.
     for (const state of await this.#backend.loadChatSessions()) if (state?.v === STATE_VERSION && state.id) this.#index(state);
-    await this.rotate({ now });
+    // A browser that has only looked writes nothing (DESIGN.md §3). Opening
+    // the site creates an identity, and a bundle published there and then is a
+    // log — which open replication (§7) hands to everyone, where it reads as a
+    // nameless person. So every page load, a crawler's included, used to reach
+    // the whole network as somebody. Holding the bundle back costs nothing:
+    // starting a session with such a log needs either its profile key or its
+    // bundle, and until the person writes their profile there is no first
+    // message for either to carry. `authoredCount` is over this person's own
+    // logs, and while it is zero there is nothing to walk.
+    if (authoredCount(this.#store, this.#identity.id) > 0) await this.rotate({ now });
+    else this.#owed = this.#store.on('message', () => this.#publishOwedBundle());
     return this;
+  }
+
+  /** Stop waiting for the person's first message (bootstrap's `halt`). */
+  stop() {
+    this.#owed?.();
+    this.#owed = null;
+  }
+
+  /**
+   * The person has written something, perhaps: publish the bundle held back at
+   * open, once. Unsubscribing first is what keeps the bundle — a message in
+   * the log like any other — from asking again. A failure leaves the log with
+   * no bundle until the next start, which now finds something authored and
+   * publishes one there.
+   */
+  #publishOwedBundle() {
+    if (!this.#owed || authoredCount(this.#store, this.#identity.id) === 0) return;
+    this.stop();
+    this.rotate().catch((err) => console.error('publishing the prekey bundle failed', err));
   }
 
   /** This device's own bundle: what a sender needs to start a session with us. */

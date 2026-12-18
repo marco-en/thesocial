@@ -232,6 +232,7 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
     exchange.stop();
     blocks.stop();
     chats.stop();
+    sessions.stop();
     blobs.close();
   };
 

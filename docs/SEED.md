@@ -156,7 +156,9 @@ Two configurations follow, and the choice is an operator's, not a default:
 | Operator holds | other people's text | other people's text and pictures (§8) |
 
 **How it follows, with no app change.** The People page (`#/people`) lists every author the
-seed knows (`views.knownAuthors()`), each row carrying a `.follow` button whose class
+seed knows of as a person (`views.knownAuthors()`: a log holding nothing but the keys a
+device publishes by itself is a page load, not someone to follow — DESIGN.md §3), each row
+carrying a `.follow` button whose class
 becomes `.follow.on` once followed — a state the driver can read without reading any
 language's text. So: click the first `.follow:not(.on)` on the page, repeatedly, a handful
 per cycle — never a `.follow.on`, which would *unfollow*. Re-querying each time is not

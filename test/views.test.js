@@ -3,9 +3,15 @@ import assert from 'node:assert/strict';
 import { Store } from '../src/core/store.js';
 import { MemoryBackend } from '../src/core/memory-backend.js';
 import { createIdentity } from '../src/core/identity.js';
-import { createMessage } from '../src/core/feed.js';
+import { createMessage, signPrekeyClaim } from '../src/core/feed.js';
 import { buildViews, sortTime, shortId } from '../src/core/views.js';
 import { createDevice } from './helpers.js';
+
+/** A `prekeys` body for `device`, signed by it: the one message a device writes by itself. */
+async function prekeysBody(device) {
+  const bundle = { ik: device.encryptionPublicKey, spk: (await createIdentity()).encryptionPublicKey, exp: Date.now() + 30 * 86_400_000 };
+  return { ...bundle, spkSig: await signPrekeyClaim(device.signingKey, bundle) };
+}
 
 async function setup() {
   const [alice, bob, carol] = await Promise.all([createIdentity(), createIdentity(), createIdentity()]);
@@ -41,6 +47,26 @@ test('follows: latest value wins, followers are derived, self-follows ignored', 
   assert.deepEqual([...v.followersOf(bob.id)], [alice.id]);
   assert.equal(v.followersOf(alice.id).size, 0);
   assert.ok(v.knownAuthors().has(carol.id), 'followed authors without a log are known');
+});
+
+test('a log holding nothing but a device\'s own keys is not a person', async () => {
+  const { alice, bob, carol, store, pub } = await setup();
+  await pub(alice, 'profile', { name: 'Alice', enc: alice.encryptionPublicKey });
+  // What a browser that opened the site and left used to leave behind: one
+  // message, published by the device itself (DESIGN.md §3).
+  await pub(bob, 'prekeys', await prekeysBody(bob));
+  await pub(carol, 'prekeys', await prekeysBody(carol));
+
+  assert.ok(!buildViews(store, alice.id).knownAuthors().has(bob.id), 'a page load is nobody to list');
+
+  // Anything the person wrote themselves makes them one, however little.
+  await pub(bob, 'follow', { target: alice.id, following: true });
+  assert.ok(buildViews(store, alice.id).knownAuthors().has(bob.id), 'someone who followed me is');
+
+  // So does anyone following them: a follow by id arrives before the log does,
+  // and the person it names must be listed to be unfollowed.
+  await pub(alice, 'follow', { target: carol.id, following: true });
+  assert.ok(buildViews(store, alice.id).knownAuthors().has(carol.id), 'and someone I follow');
 });
 
 test('likes: latest value per author wins', async () => {

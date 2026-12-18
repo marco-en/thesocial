@@ -11,7 +11,7 @@
 // what this device happens to hold — a thread lives in the log of everyone who
 // replied, so a reply count is "replies here", never a total.
 
-import { linkDevices } from './devices.js';
+import { isAutomatic, linkDevices } from './devices.js';
 import { quoteOf, replyOf, rewispOf } from './refs.js';
 
 export const SHORT_ID_LENGTH = 8;
@@ -106,6 +106,7 @@ export function buildViews(store, me, { hidden = () => false } = {}) {
   const rewispsByPerson = new Map(); // person -> [{ entry, target }], newest first
   const entries = new Map(); // message id -> entry, counting messages only
   const people = new Set(); // every person with a log
+  const spoke = new Set(); // people with a message of their own in one: see knownAuthors
 
   for (const author of store.authors()) {
     const person = personOf(author);
@@ -116,6 +117,7 @@ export function buildViews(store, me, { hidden = () => false } = {}) {
         if (!links.counts(entry)) break;
         const { type, body, seq } = entry.msg;
         entries.set(entry.id, entry);
+        if (!isAutomatic(type)) spoke.add(person);
         if (type === 'post') {
           posts.push(entry);
           const reply = replyOf(entry.msg);
@@ -362,12 +364,23 @@ export function buildViews(store, me, { hidden = () => false } = {}) {
       );
     },
     /**
-     * Every person we know of: anyone with a log, followed, or followed by
-     * someone. Hidden people are left out, so they are neither listed nor
-     * counted; `blocks` and `blockedBy` still name them, which is what the
-     * Blocks settings read to offer taking it back.
+     * Every person we know of: anyone with a message of their own in a log, or
+     * whom somebody follows. Hidden people are left out, so they are neither
+     * listed nor counted; `blocks` and `blockedBy` still name them, which is
+     * what the Blocks settings read to offer taking it back.
+     *
+     * A log holding nothing but what a device writes by itself — a prekey
+     * bundle, `isAutomatic` in devices.js — is not a person, and nor is a
+     * browser that opened the site once and left (DESIGN.md §3). Those logs
+     * exist in numbers: a bundle used to go out at first run, and open
+     * replication (§7) hands every log to everyone, so each page load, a
+     * crawler's included, reached the whole network as a nameless person.
+     * Nothing published since answers for the ones already out there, which is
+     * why they are filtered here, where the people list and the group picker
+     * both read.
      */
-    knownAuthors: () => new Set([...people, ...followers.keys()].filter((person) => !isHidden(person))),
+    knownAuthors: () =>
+      new Set([...people, ...followers.keys()].filter((person) => !isHidden(person) && (spoke.has(person) || followers.has(person)))),
   };
   return view;
 }

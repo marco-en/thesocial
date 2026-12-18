@@ -285,7 +285,8 @@ replicated. So:
   `ik` is the device's long-term messaging key, `spk` the current prekey, `spkSig` the
   device's Ed25519 signature over `canonicalize({ t: "wisp/prekey", ik, spk, exp })`, and
   `exp` when it should stop being used. Latest message wins, like every other piece of
-  state (§4). A device publishes one at creation and rotates the prekey every 30 days.
+  state (§4). A device publishes one with the first message its person writes and rotates
+  the prekey every 30 days.
   The signature is redundant inside a signed log and is there anyway, so a bundle quoted
   out of a log — in an invite code, say — still verifies on its own.
 
@@ -301,10 +302,16 @@ replicated. So:
   with their private halves. The ring is why a sender using a bundle that has since
   rotated is still understood; it is also the one thing that keeps an *initial* frame
   re-derivable, so the ring's depth is what bounds that window (three rotations, about
-  ninety days). A bundle is published the first time the service opens, and again when
-  the prekey is 30 days old or when what the log says is not what this device holds —
-  which is what a restore looks like, since none of these keys are in a backup (§9). A
-  bundle whose `exp` has passed is not used; `exp` is two rotation periods out.
+  ninety days). A bundle is published the first time the service opens on a log that
+  holds something of the person's, and again when the prekey is 30 days old or when what
+  the log says is not what this device holds — which is what a restore looks like, since
+  none of these keys are in a backup (§9). On a log with nothing in it the service
+  publishes nothing and waits: a browser that has only looked is not a person, and a
+  bundle written at first run made a log of every page load (DESIGN.md §3). It costs that
+  device nothing — a first contact needs either its `profile.enc` or its bundle, and
+  until the person writes a profile neither is there to read — so the bundle goes out
+  with whatever they write first. A bundle whose `exp` has passed is not used; `exp` is
+  two rotation periods out.
 
 - **No one-time prekeys.** They are the part of X3DH that needs a server to hand out
   single-use values, which §1 forbids. What they buy is replay protection for the first

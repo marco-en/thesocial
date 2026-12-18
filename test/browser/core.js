@@ -9,7 +9,7 @@ import { IdbBackend } from '../../src/core/idb-backend.js';
 import { Store } from '../../src/core/store.js';
 import { BlobStore } from '../../src/core/blobs.js';
 import { Chats } from '../../src/core/chats.js';
-import { Sessions } from '../../src/core/sessions.js';
+import { Sessions, bundleOf } from '../../src/core/sessions.js';
 import { Groups } from '../../src/core/groups.js';
 import { makePostImage } from './images.js';
 
@@ -149,6 +149,11 @@ test('a ratcheted conversation survives closing the browser', async () => {
       let bob = await open(otherName, bobKeys);
       await alice.store.publish(aliceKeys, 'profile', { name: 'Alice', enc: aliceKeys.encryptionPublicKey });
       await bob.store.publish(bobKeys, 'profile', { name: 'Bob', enc: bobKeys.encryptionPublicKey });
+      // A device that has only looked publishes no bundle; the one it owes goes
+      // out with the first message its person writes, which is the profile
+      // above (sessions.js). Delivering before it lands would hand over a log
+      // with no bundle in it, and the first frame would be a sealed envelope.
+      await settle(() => bundleOf(alice.store, aliceKeys.author) && bundleOf(bob.store, bobKeys.author), 'both prekey bundles');
       await deliver(alice, bob);
       await deliver(bob, alice);
 
@@ -225,6 +230,11 @@ test('a group conversation survives closing the browser', async () => {
       let bob = await open(otherName, bobKeys);
       await alice.store.publish(aliceKeys, 'profile', { name: 'Alice', enc: aliceKeys.encryptionPublicKey });
       await bob.store.publish(bobKeys, 'profile', { name: 'Bob', enc: bobKeys.encryptionPublicKey });
+      // A device that has only looked publishes no bundle; the one it owes goes
+      // out with the first message its person writes, which is the profile
+      // above (sessions.js). Delivering before it lands would hand over a log
+      // with no bundle in it, and the first frame would be a sealed envelope.
+      await settle(() => bundleOf(alice.store, aliceKeys.author) && bundleOf(bob.store, bobKeys.author), 'both prekey bundles');
       await deliver(alice, bob);
       await deliver(bob, alice);
 

@@ -138,6 +138,16 @@ Conventions:
 - **Backup**: a password-encrypted file containing the keys **and the user's own log**, so restoring never reuses sequence numbers (which would fork the log); see §3.1.
 - **Several devices**: each has a key and a log of its own, linked from the identity's root log; see §3.2.
 - Display names are not unique; the UI always shows a short ID next to the name.
+- **A visit is not a person.** Opening the site creates a keypair, and writes nothing: the
+  one message a device used to publish by itself — its prekey bundle (`docs/MESSAGING.md`
+  §4.2) — now waits for the first thing the person writes, which for most is their profile.
+  Published at first run it made a log of every page load, and open replication (§7) hands
+  every log to everyone, so a crawler, or anyone who looked once and left, reached the whole
+  network as a nameless person. Nothing stops the logs already out there, so
+  `knownAuthors()` ([views.js](../src/core/views.js)) leaves out any log holding nothing but
+  what a device writes by itself (`isAutomatic`) that nobody follows: the people list and
+  the group picker both read it. Their pages (`#/u/<id>`) still render, like any id's —
+  what is refused is a place in a list, not an existence.
 
 ### 3.1 Backup and restore
 
@@ -1553,6 +1563,7 @@ English is bundled; the other six are **lazy `import()` chunks** (~9 KB gzipped 
 | Someone whose posts you don't want to carry | A block purges and refuses their log, leaves their room and drops their images; a mute hides them without telling anyone (§7.3) |
 | Harassment, with no authority to appeal to | No ban exists and none can. Blocks are signed, public and countable, so the blocks of people you follow demote an author for you without anybody adjudicating (§7.3) |
 | Brigading the block count | Only the blocks of people you follow count, never a global total, and they demote behind a line rather than refuse (§7.3, §12) |
+| A crawler, or a page load, arriving as a person | A visit writes nothing: a device's prekey bundle waits for the person's first message, so there is no log to replicate. Any such log — a crawler's that an older build let through, or one made on purpose — is left out of every listing while nothing of the person's is in it and nobody follows them (§3) |
 | A peer that claims to replicate an author and serves nothing (eclipse, "boycott") | Per-room connection cap and usefulness eviction (§6), and `have` read as what a peer will serve (§7, §7.3), so a refusal is a declaration rather than a lie |
 
 **Known limits**
@@ -1560,6 +1571,7 @@ English is bundled; the other six are **lazy `import()` chunks** (~9 KB gzipped 
 - Reply and rewisp counts are local: a thread is spread over the repliers' logs, so no client can know it holds all of it (§4.3). The interface says "replies here" rather than claiming a total.
 - A reply by someone whose log this device doesn't hold is invisible until it arrives; under v1's open replication most do, which is a reason to keep it a while longer.
 - A rewisp or quote of a post nobody online holds stays a placeholder.
+- A log holding nothing but a device's own keys is still carried and still replicated: under open replication (§7) a device holds a log before anything about it can be judged. §3's rule keeps it out of the listings, not off the disk — and nothing can take back the ones older builds put on the network.
 - Devices are added and removed only on the main device; if it is lost without a backup, so is the ability to change them (§3.2).
 - Restoring a backup older than the log can fork it if the person posts before the newer messages arrive from peers (§3.1).
 - **Forward secrecy reaches as far as the other side's client.** A conversation ratchets
