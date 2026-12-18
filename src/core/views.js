@@ -11,7 +11,7 @@
 // what this device happens to hold — a thread lives in the log of everyone who
 // replied, so a reply count is "replies here", never a total.
 
-import { isAutomatic, linkDevices } from './devices.js';
+import { linkDevices } from './devices.js';
 import { quoteOf, replyOf, rewispOf } from './refs.js';
 
 export const SHORT_ID_LENGTH = 8;
@@ -106,7 +106,6 @@ export function buildViews(store, me, { hidden = () => false } = {}) {
   const rewispsByPerson = new Map(); // person -> [{ entry, target }], newest first
   const entries = new Map(); // message id -> entry, counting messages only
   const people = new Set(); // every person with a log
-  const spoke = new Set(); // people with a message of their own in one: see knownAuthors
 
   for (const author of store.authors()) {
     const person = personOf(author);
@@ -117,7 +116,6 @@ export function buildViews(store, me, { hidden = () => false } = {}) {
         if (!links.counts(entry)) break;
         const { type, body, seq } = entry.msg;
         entries.set(entry.id, entry);
-        if (!isAutomatic(type)) spoke.add(person);
         if (type === 'post') {
           posts.push(entry);
           const reply = replyOf(entry.msg);
@@ -364,23 +362,40 @@ export function buildViews(store, me, { hidden = () => false } = {}) {
       );
     },
     /**
-     * Every person we know of: anyone with a message of their own in a log, or
-     * whom somebody follows. Hidden people are left out, so they are neither
-     * listed nor counted; `blocks` and `blockedBy` still name them, which is
-     * what the Blocks settings read to offer taking it back.
+     * Every person worth listing: anyone whose profile has arrived, anyone who
+     * has written a post, and anyone **you** follow. Hidden people are left
+     * out, so they are neither listed nor counted; `blocks` and `blockedBy`
+     * still name them, which is what the Blocks settings read to offer taking
+     * it back.
      *
-     * A log holding nothing but what a device writes by itself — a prekey
-     * bundle, `isAutomatic` in devices.js — is not a person, and nor is a
-     * browser that opened the site once and left (DESIGN.md §3). Those logs
-     * exist in numbers: a bundle used to go out at first run, and open
-     * replication (§7) hands every log to everyone, so each page load, a
-     * crawler's included, reached the whole network as a nameless person.
-     * Nothing published since answers for the ones already out there, which is
-     * why they are filtered here, where the people list and the group picker
-     * both read.
+     * Holding a log earns no place here, however valid its messages, because
+     * two kinds of log are not people (DESIGN.md §3):
+     *
+     *   - **A page load.** Opening the site creates an identity, and the prekey
+     *     bundle a device published at first run made that a log of one
+     *     message. Open replication (§7) hands every log to everyone, so a
+     *     crawler, or anyone who looked once and left, arrived everywhere as a
+     *     nameless row. Builds since publish nothing until the person writes
+     *     something (sessions.js), but the logs already out there stay.
+     *   - **A seed** (docs/SEED.md), whose log holds follows and nothing else.
+     *     It is infrastructure, and an archive seed follows whatever the people
+     *     list hands it — which is why "somebody follows them" cannot be what
+     *     puts a nameless log on the page: the seed's 24 follows would put back
+     *     every page load this rule leaves out. Your own follows do count: a
+     *     follow by id arrives before the log does, and what you chose to
+     *     follow you have to be able to see and undo.
+     *
+     * Nobody is hidden by this — `#/u/<id>` renders for any id, and a post in a
+     * feed still carries its author. What is withheld is a place in a list.
      */
     knownAuthors: () =>
-      new Set([...people, ...followers.keys()].filter((person) => !isHidden(person) && (spoke.has(person) || followers.has(person)))),
+      new Set(
+        [...people, ...followers.keys()].filter(
+          (person) =>
+            !isHidden(person) &&
+            (profiles.has(person) || (postCounts.get(person) ?? 0) + (replyCounts.get(person) ?? 0) > 0 || following.has(person)),
+        ),
+      ),
   };
   return view;
 }

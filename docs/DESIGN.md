@@ -143,11 +143,16 @@ Conventions:
   §4.2) — now waits for the first thing the person writes, which for most is their profile.
   Published at first run it made a log of every page load, and open replication (§7) hands
   every log to everyone, so a crawler, or anyone who looked once and left, reached the whole
-  network as a nameless person. Nothing stops the logs already out there, so
-  `knownAuthors()` ([views.js](../src/core/views.js)) leaves out any log holding nothing but
-  what a device writes by itself (`isAutomatic`) that nobody follows: the people list and
-  the group picker both read it. Their pages (`#/u/<id>`) still render, like any id's —
-  what is refused is a place in a list, not an existence.
+  network as a nameless person. Nothing stops the logs already out there, so holding a log
+  is not what puts somebody in a listing. `knownAuthors()`
+  ([views.js](../src/core/views.js)) — read by the people list and the group picker — asks
+  instead for **a profile, a post, or a follow of your own**. A page load has none of the
+  three. Nor has a seed (`docs/SEED.md`), whose log holds follows and nothing else: it is
+  infrastructure, and since an archive seed follows whatever the people list hands it, "a
+  log somebody follows" would put every page load straight back on the page. Your own
+  follows do count: a follow by id arrives before the log does, and what you chose to follow
+  you have to be able to see and undo. Nobody is hidden by this — `#/u/<id>` renders for any
+  id and a post still carries its author; what is withheld is a place in a list.
 
 ### 3.1 Backup and restore
 
@@ -1563,7 +1568,7 @@ English is bundled; the other six are **lazy `import()` chunks** (~9 KB gzipped 
 | Someone whose posts you don't want to carry | A block purges and refuses their log, leaves their room and drops their images; a mute hides them without telling anyone (§7.3) |
 | Harassment, with no authority to appeal to | No ban exists and none can. Blocks are signed, public and countable, so the blocks of people you follow demote an author for you without anybody adjudicating (§7.3) |
 | Brigading the block count | Only the blocks of people you follow count, never a global total, and they demote behind a line rather than refuse (§7.3, §12) |
-| A crawler, or a page load, arriving as a person | A visit writes nothing: a device's prekey bundle waits for the person's first message, so there is no log to replicate. Any such log — a crawler's that an older build let through, or one made on purpose — is left out of every listing while nothing of the person's is in it and nobody follows them (§3) |
+| A crawler, or a page load, arriving as a person | A visit writes nothing: a device's prekey bundle waits for the person's first message, so there is no log to replicate. Any such log — a crawler's that an older build let through, or one made on purpose — is left out of every listing, which asks for a profile, a post, or a follow of your own, and never for a log or for somebody else's follow (§3) |
 | A peer that claims to replicate an author and serves nothing (eclipse, "boycott") | Per-room connection cap and usefulness eviction (§6), and `have` read as what a peer will serve (§7, §7.3), so a refusal is a declaration rather than a lie |
 
 **Known limits**
@@ -1571,7 +1576,7 @@ English is bundled; the other six are **lazy `import()` chunks** (~9 KB gzipped 
 - Reply and rewisp counts are local: a thread is spread over the repliers' logs, so no client can know it holds all of it (§4.3). The interface says "replies here" rather than claiming a total.
 - A reply by someone whose log this device doesn't hold is invisible until it arrives; under v1's open replication most do, which is a reason to keep it a while longer.
 - A rewisp or quote of a post nobody online holds stays a placeholder.
-- A log holding nothing but a device's own keys is still carried and still replicated: under open replication (§7) a device holds a log before anything about it can be judged. §3's rule keeps it out of the listings, not off the disk — and nothing can take back the ones older builds put on the network.
+- A log that is nobody — a page load's, a seed's — is still carried and still replicated: under open replication (§7) a device holds a log before anything about it can be judged. §3's rule keeps it out of the listings, not off the disk, and nothing can take back the ones older builds put on the network.
 - Devices are added and removed only on the main device; if it is lost without a backup, so is the ability to change them (§3.2).
 - Restoring a backup older than the log can fork it if the person posts before the newer messages arrive from peers (§3.1).
 - **Forward secrecy reaches as far as the other side's client.** A conversation ratchets

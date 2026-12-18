@@ -46,27 +46,33 @@ test('follows: latest value wins, followers are derived, self-follows ignored', 
   assert.deepEqual([...v.followersOf(carol.id)], [bob.id]);
   assert.deepEqual([...v.followersOf(bob.id)], [alice.id]);
   assert.equal(v.followersOf(alice.id).size, 0);
-  assert.ok(v.knownAuthors().has(carol.id), 'followed authors without a log are known');
+  assert.ok(!v.knownAuthors().has(carol.id), 'someone only a stranger follows is nobody to list');
 });
 
-test('a log holding nothing but a device\'s own keys is not a person', async () => {
+test('the people list holds people, not page loads and seeds', async () => {
   const { alice, bob, carol, store, pub } = await setup();
+  const dave = await createIdentity();
   await pub(alice, 'profile', { name: 'Alice', enc: alice.encryptionPublicKey });
-  // What a browser that opened the site and left used to leave behind: one
-  // message, published by the device itself (DESIGN.md §3).
+  // What a browser that opened the site and left leaves behind: one message,
+  // published by the device itself (DESIGN.md §3).
   await pub(bob, 'prekeys', await prekeysBody(bob));
-  await pub(carol, 'prekeys', await prekeysBody(carol));
+  // And what a seed's log holds: follows, including of that page load, because
+  // an archive seed follows whatever the people list hands it (docs/SEED.md).
+  await pub(carol, 'follow', { target: alice.id, following: true });
+  await pub(carol, 'follow', { target: bob.id, following: true });
 
-  assert.ok(!buildViews(store, alice.id).knownAuthors().has(bob.id), 'a page load is nobody to list');
+  let v = buildViews(store, alice.id);
+  assert.ok(!v.knownAuthors().has(bob.id), 'a page load is nobody, seed or no seed');
+  assert.ok(!v.knownAuthors().has(carol.id), 'a log of follows and nothing else is not a person');
+  assert.ok(v.knownAuthors().has(alice.id), 'a profile is');
 
-  // Anything the person wrote themselves makes them one, however little.
-  await pub(bob, 'follow', { target: alice.id, following: true });
-  assert.ok(buildViews(store, alice.id).knownAuthors().has(bob.id), 'someone who followed me is');
-
-  // So does anyone following them: a follow by id arrives before the log does,
-  // and the person it names must be listed to be unfollowed.
-  await pub(alice, 'follow', { target: carol.id, following: true });
-  assert.ok(buildViews(store, alice.id).knownAuthors().has(carol.id), 'and someone I follow');
+  // A post is as good as a profile, and your own follow puts anyone on the
+  // page: a follow by id arrives before the log does.
+  await pub(bob, 'post', { text: 'something of my own at last' });
+  await pub(alice, 'follow', { target: dave.id, following: true });
+  v = buildViews(store, alice.id);
+  assert.ok(v.knownAuthors().has(bob.id), 'someone who posted');
+  assert.ok(v.knownAuthors().has(dave.id), 'someone I follow, before anything of theirs has arrived');
 });
 
 test('likes: latest value per author wins', async () => {

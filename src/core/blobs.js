@@ -27,7 +27,24 @@
 // background prefetching can stop before it fills the store rather than
 // racing eviction for the same bytes (src/net/media.js).
 //
-// Events: 'blob' (hash) when a blob is added.
+// Both ceilings are a share of what the browser actually granted, read from
+// `navigator.storage.estimate()` at open and refreshed occasionally
+// (`ceilingsFor`). They used to be fixed constants, which was wrong in both
+// directions: an origin granted 20 GB held 512 MB of images for no reason,
+// and one granted 600 MB — which a browser low on disk will do — kept a
+// ceiling it could not honour, so the stores carrying messages and ratchet
+// state were squeezed by exactly the growth the ceiling exists to stop. The
+// constants remain as the fallback for a browser that reports no quota, and
+// `RESERVE_BYTES` is what is never spent on blobs whatever the quota says.
+//
+// `pressure()` is what the interface shows: 'ok', 'evicting' (kept images are
+// being spent to stay under the ceiling — recoverable, since peers can serve
+// them again) or 'full' (blobs nothing may evict are over it by themselves,
+// which nothing here can fix without losing a picture that exists nowhere
+// else). DESIGN.md §9.
+//
+// Events: 'blob' (hash) when a blob is added; 'pressure' (level) when
+// `pressure()` changes.
 
 import { Emitter } from './emitter.js';
 import { hashB64url } from './crypto.js';
@@ -37,8 +54,43 @@ export const DEFAULT_CACHE_BYTES = 100 * 1024 * 1024;
 // clear of the ~1 GB a persisted origin gets in the stingiest browser, so the
 // stores that carry messages and ratchet state always have somewhere to go.
 export const DEFAULT_TOTAL_BYTES = 512 * 1024 * 1024;
+
+// How the ceilings follow the granted quota.
+export const QUOTA_SHARE = 0.5; // blobs may take half of it, no more
+export const RESERVE_BYTES = 64 * 1024 * 1024; // never spent on blobs: messages, ratchet state, the build
+export const MIN_TOTAL_BYTES = 64 * 1024 * 1024; // below this images barely work; asked for even on a small quota
+export const MAX_TOTAL_BYTES = 4 * 1024 * 1024 * 1024; // above this, startup and eviction cost more than the images are worth
+// Keeps the proportion the two constants above were chosen with, so a cache of
+// strangers' images stays about a fifth of everything held.
+export const CACHE_SHARE = DEFAULT_CACHE_BYTES / DEFAULT_TOTAL_BYTES;
+
 const TOUCH_PERSIST_MS = 10 * 60_000; // lastUsed is written back at most this often per blob
 const PRUNE_DELAY_MS = 2_000;
+const QUOTA_REFRESH_MS = 10 * 60_000; // the quota moves as the disk fills; re-read it at most this often
+
+/** `navigator.storage.estimate()` where there is one, and nothing in Node. */
+const defaultEstimate = () => globalThis.navigator?.storage?.estimate?.() ?? null;
+
+/**
+ * The ceilings for a granted `quota`, in bytes: half of it for blobs, never
+ * less than `MIN_TOTAL_BYTES`, never more than `MAX_TOTAL_BYTES`, and never so
+ * much that `RESERVE_BYTES` is not left for everything else. A quota too small
+ * to leave the reserve gives 0 — hold nothing but what cannot be evicted,
+ * which is the honest answer rather than a ceiling that cannot be met.
+ *
+ * With the ~1 GB a persisted origin gets in the stingiest browser this returns
+ * the two constants above, which is where they came from.
+ */
+export function ceilingsFor(quota) {
+  if (!Number.isFinite(quota) || quota <= 0) {
+    return { cacheBytes: DEFAULT_CACHE_BYTES, totalBytes: DEFAULT_TOTAL_BYTES };
+  }
+  const totalBytes = Math.max(
+    0,
+    Math.min(Math.max(Math.round(quota * QUOTA_SHARE), MIN_TOTAL_BYTES), MAX_TOTAL_BYTES, quota - RESERVE_BYTES),
+  );
+  return { totalBytes, cacheBytes: Math.round(totalBytes * CACHE_SHARE) };
+}
 
 export class BlobStore extends Emitter {
   #backend;
@@ -50,34 +102,113 @@ export class BlobStore extends Emitter {
   #meta = new Map(); // hash -> { hash, bytes, lastUsed, stored }  (stored: lastUsed as persisted)
   #pruneTimer = null;
   #pruning = null;
+  #estimate;
+  #fromQuota; // false when the caller fixed the ceilings itself (tests, and anything that must not move)
+  #quota = null; // what the browser granted the origin, as last read
+  #originUsage = null; // what the origin holds in all, blobs and everything else
+  #quotaReadAt = 0;
+  #pressure = 'ok';
 
   /**
    * @param {object}   backend
    * @param {object}   [options]
-   * @param {number}   [options.cacheBytes]  room for blobs that keep() doesn't protect
-   * @param {number}   [options.totalBytes]  ceiling on every blob held, kept ones included
+   * @param {number}   [options.cacheBytes]  room for blobs that keep() doesn't protect; omit to follow the quota
+   * @param {number}   [options.totalBytes]  ceiling on every blob held, kept ones included; omit to follow the quota
    * @param {Function} [options.keep]        (hash) => true for blobs evicted only as a last resort
    * @param {Function} [options.mine]        (hash) => true for blobs nothing may evict
+   * @param {Function} [options.estimate]    () => Promise<{ quota, usage }>, for tests
    */
   constructor(backend, {
-    cacheBytes = DEFAULT_CACHE_BYTES,
-    totalBytes = DEFAULT_TOTAL_BYTES,
+    cacheBytes = null,
+    totalBytes = null,
     keep = () => false,
     mine = () => false,
+    estimate = defaultEstimate,
   } = {}) {
     super();
     this.#backend = backend;
-    this.#cacheBytes = cacheBytes;
-    this.#totalBytes = totalBytes;
+    this.#cacheBytes = cacheBytes ?? DEFAULT_CACHE_BYTES;
+    this.#totalBytes = totalBytes ?? DEFAULT_TOTAL_BYTES;
+    // Giving either one pins both: a caller that says how much room there is
+    // means it, and a test that fixes a ceiling must not have it moved by
+    // whatever the machine running the test happens to have granted.
+    this.#fromQuota = cacheBytes == null && totalBytes == null;
     this.#keep = keep;
     this.#mine = mine;
+    this.#estimate = estimate;
   }
 
   async open() {
     for (const meta of await this.#backend.loadBlobMeta()) {
       this.#meta.set(meta.hash, { ...meta, stored: meta.lastUsed });
     }
+    await this.refreshQuota();
     return this;
+  }
+
+  /**
+   * Re-read the granted quota and move the ceilings with it. Called at open
+   * and, at most every `QUOTA_REFRESH_MS`, before a prune — the quota shrinks
+   * as the disk fills, and a ceiling set once at startup would then be one the
+   * browser no longer honours. Never throws: a browser that refuses to
+   * estimate leaves the constants in place.
+   */
+  async refreshQuota() {
+    this.#quotaReadAt = Date.now();
+    let estimate = null;
+    try {
+      estimate = await this.#estimate();
+    } catch {
+      estimate = null; // asked and refused: keep whatever we had
+    }
+    if (estimate && Number.isFinite(estimate.quota)) this.#quota = estimate.quota;
+    this.#originUsage = estimate && Number.isFinite(estimate.usage) ? estimate.usage : null;
+    if (this.#fromQuota && this.#quota !== null) {
+      const { cacheBytes, totalBytes } = ceilingsFor(this.#quota);
+      this.#cacheBytes = cacheBytes;
+      this.#totalBytes = totalBytes;
+    }
+    this.#checkPressure();
+  }
+
+  /**
+   * The ceilings in force and what the browser said about the origin:
+   * { cacheBytes, totalBytes, quota, originUsage, fromQuota }. `quota` and
+   * `originUsage` are null where the browser does not report them.
+   */
+  limits() {
+    return {
+      cacheBytes: this.#cacheBytes,
+      totalBytes: this.#totalBytes,
+      quota: this.#quota,
+      originUsage: this.#originUsage,
+      fromQuota: this.#fromQuota,
+    };
+  }
+
+  /**
+   * 'ok' | 'evicting' | 'full' — what the interface tells the reader (§9).
+   *
+   *   evicting  kept images are at the ceiling, so the oldest of a followed
+   *             author's are being spent to make room. Normal operation, and
+   *             recoverable: a peer can serve them again.
+   *   full      blobs nothing may evict — your own images, DM attachments —
+   *             are over the ceiling by themselves. Eviction has nothing left
+   *             to take, so this is the one state the store cannot leave on
+   *             its own.
+   */
+  pressure() {
+    const { kept, own } = this.usage();
+    if (own >= this.#totalBytes) return 'full';
+    if (kept >= this.#totalBytes) return 'evicting';
+    return 'ok';
+  }
+
+  #checkPressure() {
+    const level = this.pressure();
+    if (level === this.#pressure) return;
+    this.#pressure = level;
+    this.emit('pressure', level);
   }
 
   /**
@@ -87,6 +218,7 @@ export class BlobStore extends Emitter {
   setKeep(keep, mine = null) {
     this.#keep = keep;
     if (mine) this.#mine = mine;
+    this.#checkPressure(); // what counts as kept, and as ours, just changed
   }
 
   /**
@@ -127,15 +259,21 @@ export class BlobStore extends Emitter {
     return this.#meta.has(hash);
   }
 
-  /** Bytes held: { total, cached } (cached = not protected by keep()). */
+  /**
+   * Bytes held: { total, cached, kept, own } — `cached` is what keep() does
+   * not protect, `kept` the rest, and `own` the part of `kept` that nothing
+   * may evict. `cached + kept === total`.
+   */
   usage() {
     let total = 0;
     let cached = 0;
+    let own = 0;
     for (const meta of this.#meta.values()) {
       total += meta.bytes;
       if (!this.#kept(meta.hash)) cached += meta.bytes;
+      else if (this.#own(meta.hash)) own += meta.bytes;
     }
-    return { total, cached };
+    return { total, cached, kept: total - cached, own };
   }
 
   /**
@@ -200,6 +338,10 @@ export class BlobStore extends Emitter {
   async #prune() {
     clearTimeout(this.#pruneTimer);
     this.#pruneTimer = null;
+    // The quota moves with the free disk, so the ceiling this prune enforces
+    // is re-read before it is enforced — but not on every prune, since a put
+    // schedules one and estimating is not free.
+    if (this.#fromQuota && Date.now() - this.#quotaReadAt > QUOTA_REFRESH_MS) await this.refreshQuota();
     const oldestFirst = (a, b) => a.lastUsed - b.lastUsed;
     const metas = [...this.#meta.values()];
     let total = metas.reduce((n, meta) => n + meta.bytes, 0);
@@ -230,9 +372,13 @@ export class BlobStore extends Emitter {
       }
     }
 
-    if (!removed.length) return [];
+    if (!removed.length) {
+      this.#checkPressure();
+      return [];
+    }
     await this.#backend.deleteBlobs(removed);
     for (const hash of removed) this.#meta.delete(hash);
+    this.#checkPressure();
     return removed;
   }
 

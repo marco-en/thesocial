@@ -155,10 +155,10 @@ Two configurations follow, and the choice is an operator's, not a default:
 | Disk after 1 000 posts | a few MB | a few hundred MB |
 | Operator holds | other people's text | other people's text and pictures (§8) |
 
-**How it follows, with no app change.** The People page (`#/people`) lists every author the
-seed knows of as a person (`views.knownAuthors()`: a log holding nothing but the keys a
-device publishes by itself is a page load, not someone to follow — DESIGN.md §3), each row
-carrying a `.follow` button whose class
+**How it follows, with no app change.** The People page (`#/people`) lists everyone the
+seed knows of as a person — anyone with a profile, a post, or a follow of the seed's own
+(`views.knownAuthors()`; a page load's log, and another seed's, are neither listed nor
+followed, DESIGN.md §3) — each row carrying a `.follow` button whose class
 becomes `.follow.on` once followed — a state the driver can read without reading any
 language's text. So: click the first `.follow:not(.on)` on the page, repeatedly, a handful
 per cycle — never a `.follow.on`, which would *unfollow*. Re-querying each time is not
