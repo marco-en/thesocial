@@ -41,7 +41,7 @@ const DEEP = [0x33, 0x2b, 0xa8];
 const WHITE = [0xff, 0xff, 0xff];
 
 const WORDMARK = 'The Social';
-const TAGLINE = 'no servers · no owner · no algorithm';
+const TAGLINE = 'no servers · no owner · peer-to-peer';
 
 /** A diagonal ramp from the brand colour to the deeper one. */
 const background = (p) => {
