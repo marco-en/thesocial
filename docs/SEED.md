@@ -1,6 +1,6 @@
 # The Social — Seed peer
 
-Status: built, not yet deployed · Last updated: 2026-12-11
+Status: built, not yet deployed · Last updated: 2026-12-20
 
 Built in [seed/](../seed/), with the deployment runbook in
 [seed/README.md](../seed/README.md); nothing in `src/` was changed. §10 lists what the app
@@ -113,9 +113,10 @@ Once, at startup:
    configuration and save only if they differ, so changing `WISP_NAME` and restarting is
    enough, and restarting without changing anything publishes nothing.
 4. **Settle the settings.** On `#/network`: `input[name=internet]` on,
-   `input[name=rooms]` on, `input[name=local]` off, and
-   `input[name=imagePrefetch][value=…]` per §4 — each clicked only when it is wrong,
-   because each click writes a settings record.
+   `input[name=rooms]` on, `input[name=local]` off,
+   `input[name=imagePrefetch][value=…]` per §4, and
+   `input[name=videoPrefetch][value=never]` in both configurations — each clicked only when
+   it is wrong, because each click writes a settings record.
 
 Then, every minute:
 
@@ -145,12 +146,21 @@ newcomer the whole network, because of `all: true`. Following buys two specific 
   (`Images: Always`) only pulls display versions of followed authors' posts. So a seed that
   follows nobody holds roughly no images, and an offline author's pictures stay offline.
 
+**Video is `Never` in both** ([DESIGN.md](DESIGN.md) §7.4). A poster is an image and comes
+with the images; the clips themselves do not, at any follow count. The arithmetic says so —
+a minute of video is ten megabytes against a picture's two hundred kilobytes, so an archive
+that held clips would be a video host wearing a seed's clothes — and so does the point of
+the thing: a seed holding video is a content delivery network in all but name, which is the
+shape this project exists to avoid. That belongs to an operator who decides it on purpose,
+not to a default.
+
 Two configurations follow, and the choice is an operator's, not a default:
 
 | | **Relay** | **Archive** (recommended to kick-start) |
 |---|---|---|
 | Follows | none | everyone it learns of |
 | `Images` | Never | Always |
+| `Videos` | Never | Never |
 | Holds | every log's text | text + display-size images of followed authors |
 | Disk after 1 000 posts | a few MB | a few hundred MB |
 | Operator holds | other people's text | other people's text and pictures (§8) |

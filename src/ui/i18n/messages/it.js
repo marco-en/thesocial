@@ -329,7 +329,10 @@ export const messages = {
 
   'video.video': 'Video',
   'video.sizeAndLength': '{size} · {length}',
-  'video.playsLater': 'Questa versione dell’app non riproduce ancora i video.',
+  'video.play': 'Riproduci il video',
+  'video.readyOf': '{ready} di {length} pronti',
+  'video.waiting': 'In attesa del resto di questo video dalle persone che ce l’hanno.',
+  'video.unplayable': 'Questo video non si può riprodurre: quello che l’autore ha pubblicato non corrisponde a quello che ha dichiarato.',
 
   'network.discovery': 'Scoperta',
   'network.internet': 'Internet',
@@ -355,6 +358,14 @@ export const messages = {
     'È tutto lo spazio che questo browser concede all’app, quindi le immagini viste più tempo fa lasciano posto a quelle nuove. Torneranno dagli altri peer quando ti serviranno.',
   'network.imagesFull':
     'Le tue immagini e gli allegati dei messaggi riempiono da soli quello spazio, e nulla li cancella. Il salvataggio di nuove immagini può iniziare a fallire: fai un backup, poi elimina qualche post con immagini per recuperare spazio.',
+
+  'network.videos': 'Video',
+  'network.videosTitle': 'Scarica in background i video delle persone che segui',
+  'network.videosDesc':
+    'Un minuto di video pesa circa dieci megabyte, una foto duecento kilobyte: per questo la scelta è separata. I video sullo schermo si caricano sempre quando premi play, e nessuno di questi scarica sui dati mobili.',
+  'network.videosAlways': 'Video interi',
+  'network.videosOpening': 'Primi secondi',
+  'network.videosNever': 'Mai',
 
   'network.invite': 'Codici d’invito',
   'network.inviteDesc':

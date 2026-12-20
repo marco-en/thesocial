@@ -4,13 +4,13 @@ import { createIdentity, loadOrCreateIdentity } from '../src/core/identity.js';
 import { createBackup, openBackup } from '../src/core/backup.js';
 import { BlobStore } from '../src/core/blobs.js';
 import { LIMITS } from '../src/core/feed.js';
-import { MANIFEST_VERSION, SEGMENT_BYTES, VideoIndex, parseManifest, videoOf } from '../src/core/videos.js';
+import { MANIFEST_VERSION, SEGMENT_BYTES, VideoIndex, joinVideo, parseManifest, videoOf, videoProgress } from '../src/core/videos.js';
 import { ImageIndex, imageVariantsOf, posterOf } from '../src/core/images.js';
 import { Store } from '../src/core/store.js';
 import { MemoryBackend } from '../src/core/memory-backend.js';
 import { utf8 } from '../src/core/encoding.js';
 import { hashB64url } from '../src/core/crypto.js';
-import { createMediaNode, fakeVideo, until } from './helpers.js';
+import { createMediaNode, fakeVideo, link, postVideo, sleep, until } from './helpers.js';
 
 const alice = await createIdentity();
 const bob = await createIdentity();
@@ -369,7 +369,7 @@ test('a backup carries a video post and its poster, and not the video', async ()
 });
 
 test('a video post we passed on has its poster kept', async () => {
-  const { media, store, identity } = await createMediaNode({ media: { prefetch: 'never' } });
+  const { media, store, identity } = await createMediaNode({ media: { prefetch: 'never', videoPrefetch: 'never' } });
   const post = await store.publish(alice, 'post', { video: sample.video });
   assert.equal(media.keepsOwn(sample.video.poster.hash), false, 'a stranger’s video, to begin with');
 
@@ -383,7 +383,7 @@ test('a video post we passed on has its poster kept', async () => {
 // ------------------------------------------------------------ wired into Media
 
 test('Media reads a manifest as it arrives, and only then asks for segments', async () => {
-  const node = await createMediaNode({ media: { prefetch: 'never' } });
+  const node = await createMediaNode({ media: { prefetch: 'never', videoPrefetch: 'never' } });
   const { media, blobs, store } = node;
   await store.publish(alice, 'post', { video: sample.video });
   const segment = sample.segments[1];
@@ -406,7 +406,7 @@ test('Media reads a manifest as it arrives, and only then asks for segments', as
 
 test('a followed author’s video is kept as far as its opening, and cached past it', async () => {
   const long = await longVideo();
-  const { media, blobs, store, identity } = await createMediaNode({ media: { prefetch: 'never' } });
+  const { media, blobs, store, identity } = await createMediaNode({ media: { prefetch: 'never', videoPrefetch: 'never' } });
   await store.publish(alice, 'post', { video: long.video });
   await store.publish(identity, 'follow', { target: alice.id, following: true });
   const [init, ...segments] = long.segments;
@@ -426,7 +426,7 @@ test('a followed author’s video is kept as far as its opening, and cached past
 
 test('a video of our own is kept whole, because nobody else is obliged to hold it', async () => {
   const long = await longVideo();
-  const { media, blobs, store, identity } = await createMediaNode({ media: { prefetch: 'never' } });
+  const { media, blobs, store, identity } = await createMediaNode({ media: { prefetch: 'never', videoPrefetch: 'never' } });
   await store.publish(identity, 'post', { video: long.video });
   await blobs.put(long.video.hash, long.manifest.bytes);
   await until(() => media.videos.manifest(long.video.hash), { message: 'the manifest to be read' });
@@ -439,7 +439,7 @@ test('a video of our own is kept whole, because nobody else is obliged to hold i
 
 test('a video we passed on: our followers get its opening out of us, not the clip', async () => {
   const long = await longVideo();
-  const { media, blobs, store, identity } = await createMediaNode({ media: { prefetch: 'never' } });
+  const { media, blobs, store, identity } = await createMediaNode({ media: { prefetch: 'never', videoPrefetch: 'never' } });
   const post = await store.publish(alice, 'post', { video: long.video });
   await blobs.put(long.video.hash, long.manifest.bytes);
   await until(() => media.videos.manifest(long.video.hash), { message: 'the manifest to be read' });
@@ -454,7 +454,7 @@ test('a video we passed on: our followers get its opening out of us, not the cli
 });
 
 test('Media reads a manifest the store already held', async () => {
-  const { media, blobs, store } = await createMediaNode({ media: { prefetch: 'never' } });
+  const { media, blobs, store } = await createMediaNode({ media: { prefetch: 'never', videoPrefetch: 'never' } });
   await blobs.put(sample.video.hash, sample.manifest.bytes); // here before the post that names it
   await store.publish(alice, 'post', { video: sample.video });
   assert.equal(media.videos.manifest(sample.video.hash), null, 'nothing has looked at it yet');
@@ -466,7 +466,7 @@ test('Media reads a manifest the store already held', async () => {
 });
 
 test('blocking an author takes their video with it', async () => {
-  const { media, blobs, store } = await createMediaNode({ media: { prefetch: 'never' } });
+  const { media, blobs, store } = await createMediaNode({ media: { prefetch: 'never', videoPrefetch: 'never' } });
   await store.publish(alice, 'post', { video: sample.video });
   await blobs.put(sample.video.hash, sample.manifest.bytes);
   await until(() => media.videos.manifest(sample.video.hash), { message: 'the manifest to be read' });
@@ -479,4 +479,294 @@ test('blocking an author takes their video with it', async () => {
   assert.equal(media.videos.manifest(sample.video.hash), null);
   assert.equal(blobs.has(segment.hash), false, 'the bytes are deleted, not left to age out');
   media.stop();
+});
+
+// ------------------------------------------------- play order, and joining
+
+/** The sample's manifest with its last entry naming the first segment again. */
+const withRepeat = async () => {
+  const object = { ...sample.manifest.object, seg: [...sample.manifest.object.seg.slice(0, 2), sample.manifest.object.seg[0]] };
+  const bytes = bytesOf(object);
+  return { object, bytes, video: { ...sample.video, hash: await hashB64url(bytes), bytes: bytes.length } };
+};
+
+test('a video is a list of blobs in play order, each named once', async () => {
+  const index = new VideoIndex(await storeWith([alice, { video: sample.video }]));
+  assert.deepEqual(index.blobsOf(sample.video.hash), [], 'until the manifest is here, there is no list');
+  index.addManifest(sample.video.hash, sample.manifest.bytes);
+  assert.deepEqual(
+    index.blobsOf(sample.video.hash),
+    sample.segments.map((seg) => seg.hash),
+    'the init segment, then the media segments',
+  );
+
+  // A second of silence, or of black, encodes to the same bytes, and the same
+  // bytes are one blob: asked for once, in the order of first use.
+  const repeat = await withRepeat();
+  const other = new VideoIndex(await storeWith([alice, { video: repeat.video }]));
+  other.addManifest(repeat.video.hash, repeat.bytes);
+  assert.deepEqual(other.blobsOf(repeat.video.hash), sample.segments.slice(0, 3).map((seg) => seg.hash));
+  assert.deepEqual(other.blobsOf(H('z')), [], 'and a hash this knows nothing of has no blobs');
+});
+
+test('joining a video concatenates the init segment and every fragment, in order', async () => {
+  const manifest = parseManifest(sample.manifest.bytes, sample.video);
+  const held = new Map(sample.segments.map((seg) => [seg.hash, seg.bytes]));
+  const joined = await joinVideo(manifest, async (hash) => held.get(hash) ?? null);
+
+  const expected = new Uint8Array(sample.video.total);
+  let at = 0;
+  for (const { bytes } of sample.segments) {
+    expected.set(bytes, at);
+    at += bytes.length;
+  }
+  assert.deepEqual(joined, expected);
+  assert.equal(joined.length, sample.video.total, 'exactly what the post signed');
+});
+
+test('a blob two fragments share is read once and written twice', async () => {
+  const repeat = await withRepeat();
+  const manifest = parseManifest(repeat.bytes, repeat.video);
+  const reads = [];
+  const held = new Map(sample.segments.map((seg) => [seg.hash, seg.bytes]));
+  const joined = await joinVideo(manifest, async (hash) => {
+    reads.push(hash);
+    return held.get(hash) ?? null;
+  });
+
+  const [init, first, second] = sample.segments;
+  assert.deepEqual(reads, [init.hash, first.hash, second.hash], 'one read per blob');
+  assert.equal(joined.length, init.bytes.length + 3 * first.bytes.length, 'and three fragments in the file');
+  assert.deepEqual(joined.subarray(joined.length - first.bytes.length), first.bytes);
+});
+
+test('a video that is not all here does not join', async () => {
+  const manifest = parseManifest(sample.manifest.bytes, sample.video);
+  const held = new Map(sample.segments.slice(0, 2).map((seg) => [seg.hash, seg.bytes]));
+  assert.equal(await joinVideo(manifest, async (hash) => held.get(hash) ?? null), null);
+});
+
+test('how much of a video is here is a proportion, not a prefix', async () => {
+  const long = await longVideo(); // ten 2 s fragments
+  const manifest = parseManifest(long.manifest.bytes, long.video);
+  const [init, ...segments] = long.segments;
+  const held = new Set();
+  const progress = () => videoProgress(manifest, (hash) => held.has(hash));
+
+  assert.deepEqual(progress(), { ms: 0, complete: false, missing: 11 });
+  held.add(init.hash);
+  assert.deepEqual(progress(), { ms: 0, complete: false, missing: 10 }, 'the init segment is no part of the length');
+
+  // The far end of the clip, with a hole before it: a holder of the middle of
+  // a video is useful too, and a reading that stopped at the first gap would
+  // stand still while the rest came down (§7.4).
+  held.add(segments[9].hash);
+  assert.deepEqual(progress(), { ms: 2000, complete: false, missing: 9 });
+  for (const segment of segments) held.add(segment.hash);
+  assert.deepEqual(progress(), { ms: 20_000, complete: true, missing: 0 });
+
+  // Per-segment durations come off the encoder's timebase, so they may add up
+  // to a hair past the length the post signed. The reading never does.
+  const generous = parseManifest(bytesOf({ ...long.manifest.object, seg: long.manifest.object.seg.map((seg) => ({ ...seg, ms: 2100 })) }), long.video);
+  assert.equal(videoProgress(generous, () => true).ms, long.video.ms);
+});
+
+test('a repeated segment counts once as a blob and twice as a length', async () => {
+  const repeat = await withRepeat();
+  const manifest = parseManifest(repeat.bytes, repeat.video);
+  const [init, first] = sample.segments;
+  assert.deepEqual(videoProgress(manifest, (hash) => hash === init.hash || hash === first.hash), {
+    ms: 2000,
+    complete: false,
+    missing: 1,
+  });
+});
+
+// ---------------------------------------------------- asking for one to play
+
+test('pressing play fetches the manifest, and then every blob it names', async () => {
+  const clip = await fakeVideo({ segments: 4, ms: 8000 });
+  const [a, b] = await Promise.all([
+    createMediaNode({ media: { prefetch: 'never', videoPrefetch: 'never' } }),
+    createMediaNode({ media: { prefetch: 'never', videoPrefetch: 'never' } }),
+  ]);
+  const post = await postVideo(b, clip);
+  link(a, b);
+  await until(() => a.store.get(post.id), { message: 'the post to replicate' });
+  assert.deepEqual(a.media.videoStatus(clip.video.hash), { ms: 0, complete: false, missing: 1, waiting: false, unplayable: false, reachable: true });
+
+  // One call: the manifest is the only hash there is to ask for, and reading
+  // it is what produces the rest. Media takes the request up again itself.
+  a.media.requestVideo(clip.video.hash);
+  await until(() => a.media.videoStatus(clip.video.hash).complete, { message: 'the whole clip', timeout: 5000 });
+  assert.equal(a.media.videoStatus(clip.video.hash).ms, clip.video.ms);
+
+  const joined = await joinVideo(a.media.videos.manifest(clip.video.hash), (hash) => a.media.bytes(hash));
+  assert.equal(joined.length, clip.video.total, 'and it joins into the file the post promised');
+  assert.equal(a.media.has(clip.video.poster.hash), false, 'the poster is a separate blob on the image path');
+  a.media.stop();
+  b.media.stop();
+});
+
+test('a video nobody can complete says how far it got, and goes on trying', async () => {
+  const clip = await fakeVideo({ segments: 3 });
+  const [a, b] = await Promise.all([
+    createMediaNode({ media: { prefetch: 'never', videoPrefetch: 'never' } }),
+    createMediaNode({ media: { prefetch: 'never', videoPrefetch: 'never' } }),
+  ]);
+  // The author holds the manifest and the opening, and has lost the end of it.
+  const post = await b.store.publish(b.identity, 'post', { video: clip.video });
+  await b.blobs.put(clip.manifest.hash, clip.manifest.bytes);
+  for (const segment of clip.segments.slice(0, 3)) await b.blobs.put(segment.hash, segment.bytes);
+  link(a, b);
+  await until(() => a.store.get(post.id), { message: 'the post to replicate' });
+
+  a.media.requestVideo(clip.video.hash);
+  await until(() => a.media.videoStatus(clip.video.hash).waiting, { message: 'the missing end', timeout: 5000 });
+  const status = a.media.videoStatus(clip.video.hash);
+  assert.equal(status.complete, false);
+  assert.equal(status.missing, 1);
+  assert.equal(status.ms, 2000, 'two of the three seconds are here');
+
+  // It arrives at the author later, and a retry is all it takes.
+  await b.blobs.put(clip.segments[3].hash, clip.segments[3].bytes);
+  a.media.retryVideo(clip.video.hash);
+  await until(() => a.media.videoStatus(clip.video.hash).complete, { message: 'the rest after a retry', timeout: 5000 });
+  a.media.stop();
+  b.media.stop();
+});
+
+test('a video whose manifest breaks its post’s promise is unplayable, not unavailable', async () => {
+  const { media, blobs, store } = await createMediaNode({ media: { prefetch: 'never', videoPrefetch: 'never' } });
+  // The post says it costs half of what the manifest lists.
+  const lying = { ...sample.video, total: Math.floor(sample.video.total / 2) };
+  await store.publish(alice, 'post', { video: lying });
+  media.requestVideo(lying.hash);
+  await blobs.put(lying.hash, sample.manifest.bytes);
+
+  await until(() => media.videoStatus(lying.hash).unplayable, { message: 'the manifest to be refused' });
+  assert.deepEqual(media.videoStatus(lying.hash), { ms: 0, complete: false, missing: 0, waiting: false, unplayable: true, reachable: true });
+  media.stop();
+});
+
+test('a video no stored post reaches cannot be played from here', async () => {
+  const { media, store } = await createMediaNode({ media: { prefetch: 'never', videoPrefetch: 'never' } });
+  // A post that arrived in a link is outside the logs by design (§4.4), so
+  // nothing declares a size for its blobs and nobody can be asked for them.
+  assert.deepEqual(media.videoStatus(sample.video.hash, { log: alice.author }), {
+    ms: 0,
+    complete: false,
+    missing: 0,
+    waiting: false,
+    unplayable: false,
+    reachable: false,
+  });
+
+  // And a second post that describes the same manifest differently has no
+  // reference of its own: the first declaration won (§4.5).
+  await store.publish(alice, 'post', { video: sample.video });
+  await store.publish(bob, 'post', { video: { ...sample.video, ms: sample.video.ms - 1 } });
+  assert.equal(media.videoStatus(sample.video.hash, { log: alice.author }).reachable, true);
+  assert.equal(media.videoStatus(sample.video.hash, { log: bob.author }).reachable, false);
+  assert.equal(media.videoStatus(sample.video.hash).reachable, true, 'without a log named, any post reaching it will do');
+  media.stop();
+});
+
+// -------------------------------------------------- what arrives beforehand
+
+const videoNode = (videoPrefetch) => createMediaNode({ media: { videoPrefetch } });
+const follow = (node, other) => node.store.publish(node.identity, 'follow', { target: other.identity.id, following: true });
+
+test('a video’s poster is prefetched with the images of people you follow', async () => {
+  const [a, b] = await Promise.all([videoNode('never'), videoNode('never')]);
+  const clip = await fakeVideo();
+  await follow(a, b);
+  const post = await postVideo(b, clip);
+  link(a, b);
+  await until(() => a.store.get(post.id), { message: 'the post to replicate' });
+
+  await until(() => a.blobs.has(clip.video.poster.hash), { message: 'the poster', timeout: 4000 });
+  assert.ok(a.media.keeps(clip.video.poster.hash), 'and kept, like any image of theirs');
+  assert.equal(a.blobs.has(clip.video.hash), false, 'with video prefetching off, not a byte of the clip');
+  a.media.stop();
+  b.media.stop();
+});
+
+test('by default what arrives before play is the opening, which is what is kept', async () => {
+  const clip = await fakeVideo({ segments: 10, ms: 20_000 });
+  const [a, b] = await Promise.all([videoNode('opening'), videoNode('opening')]);
+  await follow(a, b);
+  const post = await postVideo(b, clip);
+  link(a, b);
+  await until(() => a.store.get(post.id), { message: 'the post to replicate' });
+
+  const [init, ...segments] = clip.segments;
+  await until(() => a.blobs.has(segments[2].hash), { message: 'the first six seconds', timeout: 6000 });
+  assert.ok(a.blobs.has(clip.video.hash) && a.blobs.has(init.hash));
+  await sleep(1300);
+  assert.equal(a.blobs.has(segments[3].hash), false, 'and the body of the clip waits to be asked for');
+  assert.ok(a.media.keeps(segments[2].hash), 'what was fetched is exactly what is kept: nothing spent twice');
+  a.media.stop();
+  b.media.stop();
+});
+
+test('“whole videos” goes on to the body; a stranger’s clip is fetched either way only on request', async () => {
+  const clip = await fakeVideo({ segments: 10, ms: 20_000 });
+  const [a, b, stranger] = await Promise.all([videoNode('always'), videoNode('always'), videoNode('always')]);
+  await follow(a, b);
+  const post = await postVideo(b, clip);
+  const other = await fakeVideo({ segments: 4, segmentBytes: 1500 });
+  const strange = await postVideo(stranger, other);
+  link(a, b);
+  link(a, stranger);
+  await until(() => a.store.get(post.id) && a.store.get(strange.id), { message: 'both posts to replicate' });
+
+  await until(() => a.blobs.has(clip.segments.at(-1).hash), { message: 'the far end of a followed clip', timeout: 8000 });
+  assert.equal(a.media.keeps(clip.segments.at(-1).hash), false, 'prefetched into the cache, not into what is kept');
+  assert.equal(a.blobs.has(other.video.hash), false, 'and nothing at all of somebody we do not follow');
+  a.media.stop();
+  b.media.stop();
+  stranger.media.stop();
+});
+
+test('no video is prefetched on a metered connection, whatever images do', async () => {
+  let metered = true;
+  const clip = await fakeVideo();
+  const [a, b] = await Promise.all([
+    createMediaNode({ media: { prefetch: 'always', videoPrefetch: 'always', isMetered: () => metered } }),
+    videoNode('never'),
+  ]);
+  await follow(a, b);
+  const post = await postVideo(b, clip);
+  link(a, b);
+  await until(() => a.store.get(post.id), { message: 'the post to replicate' });
+
+  // Images are set to download on mobile data; video never does.
+  await until(() => a.blobs.has(clip.video.poster.hash), { message: 'the poster, which is an image', timeout: 4000 });
+  assert.equal(a.blobs.has(clip.video.hash), false, 'not even the manifest');
+
+  metered = false;
+  a.media.refresh();
+  await until(() => a.blobs.has(clip.video.hash), { message: 'the clip once off mobile data', timeout: 5000 });
+  a.media.stop();
+  b.media.stop();
+});
+
+test('turning video prefetching down stops what it had already queued', async () => {
+  const clip = await fakeVideo({ segments: 10, ms: 20_000 });
+  const [a, b] = await Promise.all([videoNode('always'), videoNode('always')]);
+  await follow(a, b);
+  const post = await postVideo(b, clip);
+  link(a, b);
+  await until(() => a.store.get(post.id), { message: 'the post to replicate' });
+  await until(() => a.blobs.has(clip.segments[1].hash), { message: 'the clip starting to arrive', timeout: 6000 });
+
+  a.media.setVideoPrefetch('never');
+  assert.equal(a.media.videoPrefetch, 'never');
+  await sleep(1300);
+  const held = clip.segments.filter((segment) => a.blobs.has(segment.hash)).length;
+  await sleep(1300);
+  assert.equal(clip.segments.filter((segment) => a.blobs.has(segment.hash)).length, held, 'nothing more came down');
+  a.media.stop();
+  b.media.stop();
 });

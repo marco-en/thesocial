@@ -200,3 +200,20 @@ test('BlobStore.keepRoom reports what is left for kept blobs', async () => {
   await blobs.put(cached.hash, cached.bytes);
   assert.equal(blobs.keepRoom(), 600);
 });
+
+test('BlobStore.cacheRoom reports what is left for blobs nothing keeps', async () => {
+  const kept = await fakeImage(400, { fill: 1 });
+  const cached = await fakeImage(400, { fill: 2 });
+  const blobs = await new BlobStore(new MemoryBackend(), {
+    cacheBytes: 1000,
+    totalBytes: 10_000,
+    keep: (hash) => hash === kept.hash,
+  }).open();
+  assert.equal(blobs.cacheRoom(), 1000, 'an empty store has all of it');
+  // Prefetching the body of a video spends this and not the kept space
+  // (DESIGN.md §7.4), so a kept blob is not what shrinks it.
+  await blobs.put(kept.hash, kept.bytes);
+  assert.equal(blobs.cacheRoom(), 1000);
+  await blobs.put(cached.hash, cached.bytes);
+  assert.equal(blobs.cacheRoom(), 600);
+});

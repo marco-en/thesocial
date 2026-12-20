@@ -305,7 +305,10 @@ export const messages = {
 
   'video.video': '動画',
   'video.sizeAndLength': '{size}・{length}',
-  'video.playsLater': 'このバージョンのアプリはまだ動画を再生できません。',
+  'video.play': '動画を再生',
+  'video.readyOf': '{length} のうち {ready} を取得済み',
+  'video.waiting': 'この動画の残りを、持っている人から取得しています。',
+  'video.unplayable': 'この動画は再生できません。投稿された中身が、投稿者の説明と一致していません。',
 
   'network.discovery': '発見',
   'network.internet': 'インターネット',
@@ -331,6 +334,14 @@ export const messages = {
     'あなた自身の画像とメッセージの添付だけでその容量が埋まっており、これらは削除されません。新しい画像の保存が失敗し始めることがあります。バックアップを取ってから、画像つきの投稿をいくつか削除すると空きが戻ります。',
   'network.imagesUsage':
     'この端末の使用量: {total}（うち {cached} はフォローしていない人の画像。上限 {cap}）。',
+
+  'network.videos': '動画',
+  'network.videosTitle': 'フォローしている人の動画を裏で取得する',
+  'network.videosDesc':
+    '動画は1分で約10メガバイト、写真は200キロバイトほどなので、画像とは別に選びます。再生を押した動画はいつでも読み込まれます。どの設定でもモバイル回線では取得しません。',
+  'network.videosAlways': '動画まるごと',
+  'network.videosOpening': '冒頭の数秒',
+  'network.videosNever': 'しない',
 
   'network.invite': '招待コード',
   'network.inviteDesc':

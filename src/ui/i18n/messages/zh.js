@@ -295,7 +295,10 @@ export const messages = {
 
   'video.video': '视频',
   'video.sizeAndLength': '{size} · {length}',
-  'video.playsLater': '这个版本的应用还不能播放视频。',
+  'video.play': '播放视频',
+  'video.readyOf': '已就绪 {ready}，共 {length}',
+  'video.waiting': '正在向持有这段视频的人取回其余部分。',
+  'video.unplayable': '这段视频无法播放：作者发布的内容与其声明的不一致。',
 
   'network.discovery': '发现',
   'network.internet': '互联网',
@@ -318,6 +321,14 @@ export const messages = {
   'network.imagesEvicting': '这已是此浏览器分配给本应用的全部空间，因此最久未查看的图片会让位给新图片。需要时它们会从其他节点重新取回。',
   'network.imagesFull':
     '仅你自己的图片和私信附件就占满了这些空间，而这些不会被删除。保存新图片可能开始失败：先做一次备份，再删除一些带图片的帖子来腾出空间。',
+
+  'network.videos': '视频',
+  'network.videosTitle': '在后台下载你关注的人的视频',
+  'network.videosDesc':
+    '一分钟视频约十兆字节，而一张图片只有两百千字节，所以这一项单独询问。你按下播放时，屏幕上的视频总会加载；以上选项都不会在移动数据下下载。',
+  'network.videosAlways': '整段视频',
+  'network.videosOpening': '开头几秒',
+  'network.videosNever': '从不',
 
   'network.invite': '邀请码',
   'network.inviteDesc': '完全不经服务器，直接连接某个人：通过聊天、邮件或任何别的方式交换两段代码。',

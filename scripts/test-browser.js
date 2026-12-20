@@ -49,7 +49,11 @@ async function main() {
   const server = await startServer({ port: 0 });
   const tracker = await startMockTracker();
   const base = `http://127.0.0.1:${server.address().port}`;
-  const chrome = await launchChrome();
+  // A press on Play is a user gesture in the real app, and one from the
+  // debugger is not, so a <video> the scenario starts would be refused by the
+  // autoplay policy rather than by anything this code does (DESIGN.md §4.5
+  // — nothing autoplays without a press; the press is just not trusted here).
+  const chrome = await launchChrome({ args: ['--autoplay-policy=no-user-gesture-required'] });
   try {
     console.log('— browser unit tests');
     const unitOk = await runUnitPage(chrome, base, tracker.url);

@@ -1,6 +1,6 @@
 # Installing: the home screen and offline
 
-Status: draft · Last updated: 2026-12-18
+Status: draft · Last updated: 2026-12-20
 
 The app can be installed. On Android the browser offers it; on an iPhone it is Share →
 *Add to Home Screen*. What you get is an icon that opens The Social with no browser
@@ -141,8 +141,8 @@ one thing the dev server cannot show you; `npm run build && npm run preview` can
 
 The policy is `default-src 'none'` and is written twice — a `<meta>` tag for anyone serving
 `dist/` from a host that sends no headers, and a header in
-[`public/_headers`](../public/_headers) for the live site. Both needed two additions, and
-both are the kind of failure that is invisible:
+[`public/_headers`](../public/_headers) for the live site. Both needed three additions, and
+all three are the kind of failure that is invisible:
 
 - **`manifest-src 'self'`** — without it the manifest falls back to `default-src 'none'`,
   the browser refuses to fetch it, the page carries on working perfectly, and the app
@@ -150,6 +150,11 @@ both are the kind of failure that is invisible:
 - **`worker-src 'self'`** — the service worker and the image worker would fall back
   through `child-src` to `script-src 'self'`, which allows them, but that fallback chain
   has differed between browsers and a worker that fails to register fails silently.
+- **`media-src blob:`** — a played video is an object URL for a file joined out of blobs
+  this device holds ([DESIGN.md](DESIGN.md) §4.5). Images have `img-src` and go on working,
+  so the page looks entirely healthy while every `<video>` fails with *"Media load rejected
+  by URL safety check"* — which is a message about CSP and reads like one about the file.
+  Only the end-to-end scenario, which plays a real recorded clip, catches it.
 
 `test/pwa.test.js` holds the two copies to each other, directive for directive, since
 `public/_headers` warns that tightening one alone breaks the live site while every local

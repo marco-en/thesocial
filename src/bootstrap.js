@@ -34,10 +34,13 @@ import { createDeviceService } from './net/pairing.js';
 
 const NAMESPACE = 'p2p-social/v1';
 // imagePrefetch: 'always' | 'unmetered' | 'never' (DESIGN.md §7.2)
+// videoPrefetch: 'always' | 'opening' | 'never' (DESIGN.md §7.4) — stricter
+//   than the image one by default and on a metered connection, because a clip
+//   is ten megabytes a minute
 // turn: the person's own relay, off until they set one (DESIGN.md §5)
 // blockThreshold: how many of the people you follow must have blocked someone
 //   before their posts are collapsed behind a line; 0 is off (DESIGN.md §7.3)
-const DEFAULT_SETTINGS = { internet: true, local: true, rooms: true, imagePrefetch: 'unmetered', blockThreshold: 2, turn: NO_TURN };
+const DEFAULT_SETTINGS = { internet: true, local: true, rooms: true, imagePrefetch: 'unmetered', videoPrefetch: 'opening', blockThreshold: 2, turn: NO_TURN };
 const PROFILE_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
 /**
@@ -154,7 +157,15 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
     helloExtras: () => (trackerBook ? { trackers: trackerBook.shareable() } : {}),
   });
   const exchange = new BlobExchange({ swarm, blobs }).start();
-  const media = new Media({ store, blobs, exchange, me: identity.id, prefetch: settings.imagePrefetch, isMetered }).start();
+  const media = new Media({
+    store,
+    blobs,
+    exchange,
+    me: identity.id,
+    prefetch: settings.imagePrefetch,
+    videoPrefetch: settings.videoPrefetch,
+    isMetered,
+  }).start();
   navigator.connection?.addEventListener?.('change', () => media.refresh());
 
   const network = new Network({

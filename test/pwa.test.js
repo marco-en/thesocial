@@ -107,7 +107,7 @@ test('the two copies of the Content-Security-Policy agree', async () => {
   assert.ok(header.includes("frame-ancestors 'none'"));
 });
 
-test('the policy allows the manifest and the workers', async () => {
+test('the policy allows the manifest, the workers and a played video', async () => {
   for (const source of ['vite.config.js', 'public/_headers']) {
     const text = await read(source);
     // manifest-src falls back to default-src 'none': without it the browser
@@ -117,5 +117,10 @@ test('the policy allows the manifest and the workers', async () => {
     // child-src to script-src 'self', but that chain has differed between
     // browsers and a worker that fails to register fails silently.
     assert.match(text, /worker-src 'self'/, `${source} does not allow workers`);
+    // A video is an object URL for a file joined out of stored blobs
+    // (DESIGN.md §4.5). Without this it falls back to default-src 'none' and
+    // the element refuses it — "Media load rejected by URL safety check" —
+    // while every image on the page, which has img-src, carries on fine.
+    assert.match(text, /media-src blob:/, `${source} does not allow a played video`);
   }
 });

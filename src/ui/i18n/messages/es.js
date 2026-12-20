@@ -328,7 +328,10 @@ export const messages = {
 
   'video.video': 'Vídeo',
   'video.sizeAndLength': '{size} · {length}',
-  'video.playsLater': 'Esta versión de la aplicación todavía no reproduce vídeos.',
+  'video.play': 'Reproducir el vídeo',
+  'video.readyOf': '{ready} de {length} listos',
+  'video.waiting': 'Esperando el resto de este vídeo de las personas que lo tienen.',
+  'video.unplayable': 'Este vídeo no se puede reproducir: lo que publicó quien lo escribió no coincide con lo que anunció.',
 
   'network.discovery': 'Descubrimiento',
   'network.internet': 'Internet',
@@ -354,6 +357,14 @@ export const messages = {
     'Es todo el espacio que este navegador le da a la aplicación, así que las imágenes que viste hace más tiempo dejan sitio a las nuevas. Volverán desde otros pares cuando las necesites.',
   'network.imagesFull':
     'Tus propias imágenes y los archivos adjuntos de tus mensajes llenan ese espacio por sí solos, y nada los borra. Guardar imágenes nuevas puede empezar a fallar: haz una copia de seguridad y luego borra algunas publicaciones con imágenes para recuperar espacio.',
+
+  'network.videos': 'Vídeos',
+  'network.videosTitle': 'Descargar en segundo plano los vídeos de las personas que sigues',
+  'network.videosDesc':
+    'Un minuto de vídeo ocupa unos diez megabytes, y una foto doscientos kilobytes: por eso se pregunta aparte. Los vídeos en pantalla siempre se cargan cuando pulsas reproducir, y ninguno de estos se descarga con datos móviles.',
+  'network.videosAlways': 'Vídeos enteros',
+  'network.videosOpening': 'Primeros segundos',
+  'network.videosNever': 'Nunca',
 
   'network.invite': 'Códigos de invitación',
   'network.inviteDesc':

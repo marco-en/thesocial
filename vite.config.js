@@ -52,6 +52,11 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   // blob: object URLs of stored images; data: their inline placeholders.
   "img-src 'self' data: blob:",
+  // A video is only ever an object URL for a file joined out of blobs this
+  // device holds (DESIGN.md §4.5) — never a URL, never an origin. Without the
+  // directive it falls back to default-src 'none' and every <video> is
+  // refused: "Media load rejected by URL safety check".
+  "media-src blob:",
   "connect-src 'self' wss: ws://localhost:* ws://127.0.0.1:*",
   // The image worker (src/ui/lib/images.js) and the service worker. Both would
   // otherwise fall back through child-src to script-src, which allows them —

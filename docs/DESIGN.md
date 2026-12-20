@@ -1,6 +1,6 @@
 # The Social — Design
 
-Status: draft · Last updated: 2026-12-18
+Status: draft · Last updated: 2026-12-20
 
 A serverless social network that runs entirely in the browser. Peers connect over
 WebRTC, store data in IndexedDB, and sign (and where needed, encrypt) everything
@@ -75,7 +75,7 @@ plain ES modules with no dependencies, loaded directly by Node and by the browse
 | [src/core/views.js](../src/core/views.js) | Derived state per person (all their devices): profiles, follows, followers, likes, rewisps, threads, feeds |
 | [src/core/blocks.js](../src/core/blocks.js) | Mute (local, private) and block (a public `block` message, purge and refusal), and counts over the people you follow (§7.3) |
 | [src/core/images.js](../src/core/images.js) | Which blobs the logs refer to: the index from hash to what the signed posts say about it (§4.1) |
-| [src/core/videos.js](../src/core/videos.js) | Which blobs a video is made of: reading a manifest against the post that names it, and which of them are its opening (§4.5, §7.4) |
+| [src/core/videos.js](../src/core/videos.js) | Which blobs a video is made of: reading a manifest against the post that names it, which of them are its opening, how much of it is here, and joining the fragments back into a file (§4.5, §7.4) |
 | [src/core/blobs.js](../src/core/blobs.js) | Content-addressed blob store: id is the SHA-256 of the bytes, checked on every put; two size ceilings over four eviction classes (§9) |
 | [src/core/chat.js](../src/core/chat.js) | What a direct message carries: the sealed payload, padding, who it counts as being from, encrypted attachments |
 | [src/core/chats.js](../src/core/chats.js) | Conversations: opening each `dm` and `chat` frame once and keeping what opens, history, unread and request state, which envelope to send in |
@@ -91,7 +91,7 @@ plain ES modules with no dependencies, loaded directly by Node and by the browse
 | [src/net/swarm.js](../src/net/swarm.js) | Gossip: `hello`/`want`/`msgs` frames, catch-up, live forwarding, gap repair, duplicate-connection resolution (§7) |
 | [src/net/clock.js](../src/net/clock.js) | Clocks on the wire: chunking a `{ log: latestSeq }` map into frames, and parsing an untrusted one |
 | [src/net/blob-exchange.js](../src/net/blob-exchange.js) | Image transfer: blobs are pulled one at a time on their own channel, checked against the size the signed post declared and the hash at the end (§7.2) |
-| [src/net/media.js](../src/net/media.js) | Image and video policy: which blobs to fetch, when, and which to keep — the opening of somebody else's video, all of your own (§7.2, §7.4) |
+| [src/net/media.js](../src/net/media.js) | Image and video policy: which blobs to fetch, when, and which to keep — the opening of somebody else's video, all of your own, and a prefetch setting of its own for video (§7.2, §7.4) |
 | [src/net/strand-frames.js](../src/net/strand-frames.js) | The frames that would replicate strands inside a conversation ([MESSAGING.md](MESSAGING.md) §7) |
 | [src/net/tracker-signaling.js](../src/net/tracker-signaling.js) | Discovery through WebTorrent trackers (§5) |
 | [src/net/tracker-book.js](../src/net/tracker-book.js) | The tracker list each client keeps and saves: built-in, site `trackers.json`, a reserve learned from peers (§5.1) |
@@ -364,7 +364,7 @@ Modelled on Secure Scuttlebutt.
 | Type      | Body |
 |-----------|------|
 | `profile` | `{ name, bio?, enc }` — `enc` is the X25519 public key |
-| `post`    | `{ text?, images?, video?, sensitive?, reply?, quote? }`: text, 1–4 images (§4.1) or one video (§4.5, accepted, shown, indexed and stored by its own rules, written nowhere yet), or text with either; `reply` makes it a reply, `quote` a quote rewisp (§4.3) |
+| `post`    | `{ text?, images?, video?, sensitive?, reply?, quote? }`: text, 1–4 images (§4.1) or one video (§4.5, accepted, shown, stored by its own rules and played, written nowhere yet), or text with either; `reply` makes it a reply, `quote` a quote rewisp (§4.3) |
 | `follow`  | `{ target, following: bool }` |
 | `like`    | `{ target, value: bool }` |
 | `rewisp`  | `{ target, value: bool }` — passing someone's post on unchanged (§4.3); the interface calls this a **repost** |
@@ -887,20 +887,25 @@ no test watches the swap happen.
 
 ### 4.5 Video in posts
 
-*Release 1 of two, begun. `isPostBody` **accepts** a `video` body and a card **shows** it:
-the inline `thumb` in a box of the video's own shape, the size and length the post signed,
-and a line saying that playing comes later (`PostVideo.jsx`). The data layer underneath is
-built as well — `VideoIndex` (`src/core/videos.js`) knows which blobs a video is made of,
-reads a manifest against the post that names it, and makes its segments askable; the poster
-goes through the image path as an ordinary image, and the storage policy of §7.4 is in
-place: video has its own class in the eviction order and what is kept of somebody else's is
-its opening. What is still missing is everything that moves bytes on purpose: no video blob
-is requested by any screen, nothing is played, and the composer cannot write one. That
-order is the point: the field has to be accepted everywhere before anything writes it,
-because §4's validation is exact and a rejected message turns every later message of that
-log into a permanent silent gap. Everything below that is still unbuilt says so where it is
-described, and §14 records what is undecided, starting with whether video belongs here at
-all.*
+*Release 1 of two, done. A client **accepts, stores, replicates, keeps, fetches and plays**
+a video; it cannot write one. `isPostBody` takes a `video` body, `VideoIndex`
+(`src/core/videos.js`) reads a manifest against the post that names it and makes its
+segments askable, the poster goes through the image path as an ordinary image, §7.4's
+storage policy is in place — video has its own class in the eviction order and what is kept
+of somebody else's is its opening — and the card plays: press play and the manifest, then
+every blob it names, is fetched, joined into one file and handed to `<video>`
+(`PostVideo.jsx`, `useVideo` in `src/ui/state/media.js`). What a followed author's video
+costs before anybody presses anything is a setting of its own (§7.4).*
+
+*That order was the point. The field had to be accepted everywhere before anything wrote
+it, because §4's validation is exact and a rejected message turns every later message of
+that log into a permanent silent gap. **Release 2 is the composer** (§4.6), and it is the
+part that waits on a measurement rather than on a decision: the spike in
+`test/spike/video/` has still not been run on real devices, and §14 records what it
+settles, starting with whether video belongs here at all. Of §7.4's scheduling — a
+`playing` priority with a readahead window, rarest-first, the `bhave` frame — none is
+built: a video's blobs are asked for as one batch when a screen asks to play, and the
+exchange's own ordering decides the rest.*
 
 Video follows images (§4.1) wherever it can: the bytes never enter the log, the post
 carries references, and the bytes travel as content-addressed blobs that any peer can serve
@@ -1001,28 +1006,40 @@ it sits in `ImageIndex` with the images, which is what makes "a video nobody pla
 exactly one image" true of the code and not only of this paragraph: same budget, same
 transfer, same keep rule, same eviction.
 
-**Playing it, and the shortcut worth taking first.** Playing a video while it is still
-arriving means Media Source Extensions, and on an iPhone that means `ManagedMediaSource`
-rather than plain `MediaSource`. But concatenating a fragmented-MP4 initialisation segment
-with its fragments yields an ordinary playable file, so with `videoBytes` capped the first
-release can hold the segments, join them, and hand the result to `<video>` through an object
-URL — exactly what `src/ui/state/media.js` already does for images, with no MSE anywhere.
-Segmenting then earns its keep purely as transfer and storage (§7.4), and MSE becomes a later
-addition for starting before the end has arrived rather than a prerequisite for having video
-at all.
+**Playing it, and the shortcut worth taking first** (built). Playing a video while it is
+still arriving means Media Source Extensions, and on an iPhone that means
+`ManagedMediaSource` rather than plain `MediaSource`. But concatenating a fragmented-MP4
+initialisation segment with its fragments yields an ordinary playable file, so with
+`videoBytes` capped the first release holds the segments, joins them (`joinVideo`), and
+hands the result to `<video>` through an object URL — exactly what `src/ui/state/media.js`
+already does for images, with no MSE anywhere. Segmenting then earns its keep purely as
+transfer and storage (§7.4), and MSE becomes a later addition for starting before the end
+has arrived rather than a prerequisite for having video at all. The end-to-end scenario
+records a real clip in the browser, cuts it into segments, sends it between two tabs and
+plays what comes out the other end, because whether a joined file decodes is the one claim
+a fixture cannot make. It is also what caught the policy that refuses it: a video needs
+`media-src blob:` in the CSP, and without it every `<video>` fails while every image on the
+page is fine ([INSTALL.md](INSTALL.md) §4).
 
-**What a card shows today** is the end of that paragraph taken literally and nothing more:
-the blurred `thumb` in the video's own shape, *"12 MB · 0:47"* from the signed numbers, the
-`ALT` badge when there is a description, and a line saying this version does not play
-videos yet. The play glyph is not a button — a press that cannot do anything is worse than
-a picture of one — and no byte of the video, not even the poster, is requested. A reader on
-this release therefore sees that a video exists and what it would cost, which is the whole
-reason to accept the field a release before anything writes it.
+**What a card shows**: the blurred `thumb` first, then the poster when it arrives, in a box
+of the video's own shape; *"12 MB · 0:47"* from the signed numbers; the `ALT` badge when
+there is a description; and a play button. Pressing it is what spends the bytes — until
+then not one segment is requested, unless the reader's own setting prefetched the opening
+(§7.4), which is the same decision taken in advance. While the clip comes down the badge
+says *"0:28 of 0:47 ready"* over a ring that fills, and a video that cannot be completed
+says how far it got and goes on trying, with a retry beside it, rather than parking
+somebody on a spinner. Two cases offer nothing to press, because a press that cannot do
+anything is worse than a picture of one: a manifest already refused (*unplayable*, above),
+and a post that came in a link (§4.4), whose blobs no stored log declares a size for — as
+its images are, equally and for the same reason.
 
 **Nothing autoplays.** A poster, a duration and a play button; the bytes move when somebody
 asks for them. Muted autoplay in a feed is a bandwidth decision made on the reader's behalf
-and an attention pattern this project has no reason to adopt (§1). `sensitive` applies
-unchanged: the poster is blurred and nothing is fetched until Show.
+and an attention pattern this project has no reason to adopt (§1). What does start by
+itself is the clip the reader already pressed play on, once it is all here: that press is
+what they asked for, and making them press a second thing for the same answer is not
+restraint. `sensitive` applies unchanged: the poster is blurred and nothing is fetched —
+poster included — until Show.
 
 ### 4.6 Posting video (composer)
 
@@ -1254,7 +1271,7 @@ Images are pulled on demand, never pushed with gossip (`src/net/blob-exchange.js
 - Frames: `{ t: 'bget', hash }` asks for a blob; `{ t: 'bnone', hash }` refuses (not held, or more than 4 MB still queued for that peer); a binary chunk is `hash (32 bytes) | offset (u32 BE) | total (u32 BE) | ≤ 16 KB of data`, in order.
 - Only hashes a signed post references are requested, with the size the post declared. A chunk that disagrees with that size, or bytes that don't hash to the request, end the attempt; that peer is not asked for the blob again for 60 s.
 - Sources: peers holding the author's log first, then the most useful. At most 2 blobs in flight per peer and 6 in total; 15 s without a chunk moves on to the next peer. A blob nobody connected has stays wanted and is retried when peers connect.
-- When: display versions load when a post comes within 800 px of the screen (so a hidden tab loads none); zoom versions when the viewer zooms in. Display versions of followed authors' posts (and your own) are prefetched in the background, newest first, except sensitive posts, and except on metered connections (Save-Data or mobile data, as Chromium reports it) under the default setting, and **only as far as the storage ceiling allows** (§9): prefetching stops at the first image that no longer fits the room left for kept blobs, so the set it holds is the newest that fit. Network → Images: Always / Not on mobile data / Never.
+- When: display versions load when a post comes within 800 px of the screen (so a hidden tab loads none); zoom versions when the viewer zooms in. Display versions of followed authors' posts (and your own) are prefetched in the background, newest first, except sensitive posts, and except on metered connections (Save-Data or mobile data, as Chromium reports it) under the default setting, and **only as far as the storage ceiling allows** (§9): prefetching stops at the first image that no longer fits the room left for kept blobs, so the set it holds is the newest that fit. Network → Images: Always / Not on mobile data / Never. A video's poster is an image and is in all of this; the video itself is not, and has a setting of its own (§7.4).
 - Not relayed: if no connected peer has a blob, it waits for one that does.
 - Posts you rewisped or quoted count as your own for keeping and prefetching (§4.3), so your followers can get their images from you.
 
@@ -1454,19 +1471,22 @@ a collapsed card.
 
 ### 7.4 Video transfer
 
-*Partly built, and dependent on §4.5. Written here because the transfer side is what decides
-whether video is worth having, and because most of it is a change of policy rather than of
-protocol. In place: a verified manifest's segments are blobs the exchange will fetch like
-any other, at the size the manifest declared, and the storage policy below — video's own
-class in the eviction order (§9) and keeping the opening rather than the whole. Not in
-place: everything that decides **when** bytes move. There is no `playing` priority and no
-readahead window, no rarest-first, no `bhave`, and no prefetching of video at all, so a
-video's bytes arrive only because a screen asked for them. Keeping the opening therefore
-costs nothing until something plays, which is the right order to build these in: a rule
-about which bytes to hold on to is testable before anything fetches them, and wrong in one
-direction only until then. The poster is on the image path throughout (§4.5), with one gap
-that remains — background prefetching still reads a post's `images`, so it does not reach a
-poster.*
+*Mostly built, and dependent on §4.5. Written here because the transfer side is what
+decides whether video is worth having, and because most of it is a change of policy rather
+than of protocol. In place: a verified manifest's segments are blobs the exchange fetches
+like any other, at the size the manifest declared; the storage policy below — video's own
+class in the eviction order (§9) and keeping the opening rather than the whole; the
+prefetch setting, with the opening of a followed author's clip as its default; and the
+availability reading the card shows. The poster is on the image path throughout (§4.5),
+prefetching included — it used to read a post's `images` and so never reach one, which made
+a video the single card that arrived blank on a device that had everything else waiting.*
+
+*Not in place: how what is wanted is **ordered**. There is no `playing` priority and no
+readahead window, no rarest-first, no endgame and no `bhave`, so the blobs of a clip
+somebody pressed play on are wanted all at once, at the same priority an image on screen
+has, and the exchange serves them in the order they were asked for. That is enough for a
+clip of a minute and no more; it is the part to build when there is traffic to tune it
+against.*
 
 Because a video is a manifest plus segments that each fit `MAX_BLOB_BYTES` (§4.5), **nothing
 on the wire has to change**: `bget`, `bnone` and the chunk frame carry a segment exactly as
@@ -1479,19 +1499,23 @@ on different peers at once. What changes is scheduling, policy and one added fra
 - **An endgame.** With a handful of segments outstanding, request each from every peer that has it and cancel on first arrival. Without it a single slow peer stalls playback at ninety-odd per cent, which is the worst available place to make somebody wait.
 - **In-flight limits become per class.** `maxPerPeer` 2 and `maxTotal` 6 are tuned for 200 KB images; sustaining 1.2 Mbps means more segments in flight across more peers, and no one peer is obliged to be fast.
 - **One new frame, `bhave`.** Asking blind costs a `bnone` round trip and a 60 s refusal per peer *per hash* — for thirty segments across five peers, most of the start-up time. A peer is instead asked once, by manifest hash, and answers with a bitmap of the segments it holds, updating it as more arrive. Unknown frame types are already ignored, so a peer too old to answer simply doesn't, and blind requesting is the fallback: no protocol version bump (§7).
-- **Video bytes are never prefetched by default.** Posters are, with the image policy; the video itself waits to be asked for. Network → Videos: *Never* / *Opening seconds* / *Always, not on mobile data*, defaulting to opening-seconds on an unmetered connection, which is stricter than the image setting and deliberately so.
+- **The video itself waits to be asked for** (built). Posters are prefetched with the image policy; of the clip, Network → Videos decides: *Whole videos* / *First few seconds* / *Never*, defaulting to the first few seconds and never on a metered connection, whatever the image setting says — stricter than that setting and deliberately so, since a minute of video is ten megabytes against a picture's two hundred kilobytes. Its own card rather than a fourth option on the images one, because it is a different size of decision. The default is worth the space it takes: what it fetches is exactly what is kept (the opening, below), so pressing play starts at once and nothing is spent twice. One pass does images first, then openings, then — where asked for — bodies: the first two share the kept-blob budget (`keepRoom`), while a body is bounded by the cache (`cacheRoom`), which is the class it lands in. Prefetching a body means having it early, never holding it longer.
 - **What is kept is the opening, not the whole** (built). Images of followed authors are kept for good so their followers can serve them (§7.2); applied to video that fills the store with fifty clips. Instead a followed author's poster and first segments are kept — enough that pressing play starts instantly — and the body of the video lives in the cache and ages out. Your own videos stay in the class nothing evicts, which is also the class that can overrun the ceiling (§9). What counts as the opening is derived from the manifest, not decided per blob: the initialisation segment plus the media segments covering `OPENING_MS` (6 s) or `OPENING_BYTES` (1 MB), whichever runs out first, and never fewer than one segment, since an opening that keeps nothing is not one. Both bounds, because they part company — six seconds is under a megabyte at 720p and four times that at the top of `videoBytes` — and the byte bound is what makes the cost of following someone who posts video predictable: about a megabyte a clip, so a hundred of them is a fifth of the default ceiling, the share the image cache already has. The manifest is kept with the opening, since nothing else about a video can be found without it; one already known to be unplayable (§4.5) is kept by nothing, because no second reading of it comes out differently, here or on a peer we served it to.
 - **A video you passed on is the one place this departs from the image rule.** The images of a post you rewisped or quoted are *yours* for storage purposes (§4.3): nothing evicts them, because your followers see that post because of you. A video gets its opening kept on the same reasoning and stops there, outside the never-evict class. A rewisp is one tap and a clip is ten megabytes a minute, and `full` (§9) is the one state the store cannot leave on its own — so what can reach that class stays bounded by what you wrote, not by what you passed along. Your followers still get an opening out of you, which is what a rewisp owes them.
 - **Not relayed, as with images**: a segment no connected peer holds stays wanted until one appears.
 
-**Availability is the part that is genuinely different.** A 200 KB image is served by anyone
-who once scrolled past it; a 20 MB video needs a peer holding all of it, or several holding
-overlapping parts. Segmenting is what makes the second case work — **a partial holder is
-still useful** — so availability stops being a yes or no and becomes a proportion, which the
-interface should say out loud (*"0:28 of 0:47 ready"*) and act on: start when enough is in,
-keep pulling, show what is there. A video that cannot be completed shows how far it got and
-goes on trying, rather than parking somebody on a spinner or handing them an error they can
-do nothing with.
+**Availability is the part that is genuinely different** (built, except for starting early).
+A 200 KB image is served by anyone who once scrolled past it; a 20 MB video needs a peer
+holding all of it, or several holding overlapping parts. Segmenting is what makes the second
+case work — **a partial holder is still useful** — so availability stops being a yes or no
+and becomes a proportion, which the interface says out loud (*"0:28 of 0:47 ready"*) and
+acts on. The proportion is a proportion and not a prefix: it counts every segment held,
+wherever in the clip it sits, because the segments do not arrive in order and a reading that
+stopped at the first hole would stand still while the rest came down. A video that cannot be
+completed shows how far it got and goes on trying, rather than parking somebody on a spinner
+or handing them an error they can do nothing with. What is not built is *start when enough is
+in*: release 1 joins the fragments, so it starts when all of it is in (§4.5), and starting
+earlier is what MSE buys.
 
 Two costs that images never raised, stated here rather than discovered later. **Serving one
 20 MB clip to fifty followers is a gigabyte of upload from somebody's laptop**; follower-to-
@@ -1566,7 +1590,7 @@ asked for, cached, and dropped early.
   - **`cacheBytes`**: images nothing protects — strangers' posts, fetched because you scrolled past them. First to go.
   - **`totalBytes`**: *everything*, the kept images included. Images of your own and of the people you follow (and of posts you rewisped or quoted, §4.3) are kept for good, so your followers can serve them while the author is offline — but "for good" used to mean "unmeasured", and the cache limit filtered them out before it counted. Following two hundred people who post pictures then grew this store without any limit at all. Since IndexedDB's quota is **per origin and shared with `messages`, `chatSessions` and `groupChains`**, that growth does not stop at missing images: it eventually fails the strict-durability writes forward secrecy depends on, and a ratchet session that cannot be written back is a conversation that cannot be decrypted. Hence a ceiling over the lot.
   - Past the ceiling the cache is spent first, then followed authors' images, which the network can serve again. **Your own images and DM attachments are never evicted** — nobody else is obliged to hold them, so a store made only of those stays over the ceiling rather than losing a picture that exists nowhere else. The backup (§3.1) is what bounds *that*.
-  - Background prefetching (§7.2) asks `keepRoom()` what is left and stops there. Without that it would queue every image of everyone followed, and on a full store it would re-download all night what eviction had just removed.
+  - Background prefetching (§7.2) asks `keepRoom()` what is left and stops there. Without that it would queue every image of everyone followed, and on a full store it would re-download all night what eviction had just removed. `cacheRoom()` is the same question for the class nothing keeps, and bounds the one thing prefetched into it: the body of a video, where the reader asked for whole clips (§7.4).
   - **Both ceilings are a share of what the browser actually granted** (`ceilingsFor`), read from `navigator.storage.estimate()` at open and re-read before a prune at most every ten minutes, because the quota shrinks as the disk fills. Blobs may take half of it, never less than 64 MB and never more than 4 GB, and `RESERVE_BYTES` (64 MB) is never spent on them whatever the quota says — that reserve is the whole point, since it is what `messages`, `chatSessions` and `groupChains` write into. A quota too small to leave the reserve yields a ceiling of 0: hold nothing but what cannot be evicted, which is honest where a ceiling that cannot be met is not. They were fixed constants until now, which was wrong in both directions — an origin granted 20 GB held 512 MB for no reason, and one granted 600 MB kept a ceiling it could not honour, squeezing the stores the ceiling exists to protect. The constants remain as the fallback for a browser that reports no quota, and they are exactly what the rule returns at the ~1 GB a persisted origin gets in the stingiest browser, which is where they came from.
   - **`pressure()`** is what the reader is told (Network → Images), since a store that is full should not be something only the code knows: `evicting` when kept images are at the ceiling and the oldest of a followed author's are being spent — normal operation, and recoverable, because a peer can serve them again — and `full` when blobs nothing may evict are over it by themselves. `full` is the one state the store cannot leave on its own, so it is the one that says what to do about it: back up, then delete some posts with pictures.
 - **Video** (§4.5, §7.4; built) is why the ceilings above stopped being constants. One minute of 720p is about 10 MB, so even a 512 MB `totalBytes` holds roughly fifty clips against some 2 500 images — which is why a followed author's video is cache class rather than kept (the poster and opening segments excepted, §7.4), and why video has **a class of its own in the eviction order** rather than competing with images for the same bytes: unprotected video first, then unprotected images, then others' kept video, then others' kept images, and never one's own. `BlobStore` asks a third question beside `keep` and `mine` — `video(hash)`, answered by `Media.isVideo()` from `VideoIndex` — and orders each of its two steps by it, which is what makes four classes out of two. Video is the cheaper thing to lose as well as the heavier to hold: a segment is fetched because somebody pressed play, so losing one costs a wait that was going to happen anyway, where losing an image punches a hole in a card already on screen. Your own videos remain in the class nothing evicts, so they are also what can push the store past its ceiling; the composer's byte display (§4.6) and the backup (§3.1) are the only things bounding that, and a backup carrying a few minutes of video is a file of a different order from one carrying images — it likely needs an option to leave them out.
@@ -1742,11 +1766,12 @@ Milestones:
     ("replies to you") are still later, and still want a server to push from, which is the
     one thing there is not. Not built alongside: an update prompt (a new build is taken up
     the next time the app is fully closed) and an install prompt of our own.
-14. **Video** (§4.5, §4.6, §7.4): release 1 begun, release 2 not. A video is a manifest blob plus
+14. **Video** (§4.5, §4.6, §7.4): release 1 done, release 2 not. A video is a manifest blob plus
     segments that each fit the existing 1 MB blob ceiling, so the wire protocol is unchanged
-    and the work is in policy: a `playing` priority with a readahead window, rarest-first
-    outside it, an endgame, the `bhave` bitmap, a keep rule that holds the opening rather
-    than the whole, and a class of its own in the eviction order. Two things came **before**
+    and the work is in policy: a keep rule that holds the opening rather than the whole, a
+    class of its own in the eviction order, a prefetch setting of its own — all built — and
+    the scheduling that is not: a `playing` priority with a readahead window, rarest-first
+    outside it, an endgame, the `bhave` bitmap. Two things came **before**
     it rather than with it. The first is **done**: the ceilings in §9 are a share of what
     `navigator.storage.estimate()` reports instead of constants, and `pressure()` tells the
     reader when the store is full — worth having for images alone, which is why it shipped on
@@ -1755,20 +1780,24 @@ Milestones:
     built (`test/spike/video/`, with what each number decides in its README) and waiting to
     be run on real devices. **The deploy clock has been started anyway**, because it is the
     longest pole and costs nothing to start: `isPostBody` accepts a `video` body, and a card
-    shows the placeholder, the size and the length without fetching anything (§4.5, "what a
-    card shows today"). That commit freezes the field set — the one part of this that cannot
+    shows the placeholder, the size and the length without fetching anything (§4.5). That
+    commit freezes the field set — the one part of this that cannot
     be revised cheaply — so if the spike's numbers come back wanting a field that is not
-    there, the answer is another two-release cycle, not an edit. **`VideoIndex` and the
-    storage policy have since been built too** — the manifest validator, the second link in
-    the chain of trust, the poster on the image path (§4.5), video's own class in the
-    eviction order and the opening-rather-than-the-whole keep rule (§7.4, §9) — on the same
-    reasoning and with the same caveat: they cost nothing to have early, they move no bytes
-    on their own, and the spike cannot invalidate a manifest format that no encoder's
-    capabilities bear on, nor an eviction order that holds whatever bytes happen to be here.
-    What is left of release 1 is **download-then-play**, and that *should* wait for those
-    numbers, because it is where they land. So should release 2 (the composer, recording in
-    the app before importing a file). MSE playback, the availability display and the `bhave`
-    frame can all follow. Whether any of it ships is the open decision below.
+    there, the answer is another two-release cycle, not an edit. **Release 1 is now
+    complete**: the manifest validator and the second link in the chain of trust, the poster
+    on the image path (§4.5), video's own class in the eviction order and the
+    opening-rather-than-the-whole keep rule (§7.4, §9), the prefetch setting, and
+    download-then-play with the availability reading beside it. It was built ahead of the
+    spike's numbers on the same reasoning as the field set: none of it is a thing the
+    numbers can invalidate. A manifest format no encoder's capabilities bear on, an eviction
+    order that holds whatever bytes happen to be here, and a player that concatenates
+    fragments are all indifferent to which library writes them — and the end-to-end scenario
+    proves the last of those against a real recorded clip rather than against the
+    assumption. What the numbers do decide is **release 2**, the composer (§4.6): recording
+    in the app before importing a file, and the library that does it. MSE playback, a
+    `playing` priority with its readahead window, and the `bhave` frame can all follow.
+    Whether any of it ships is the open decision below, and it is now a decision about
+    whether people may *post* video — they can already watch it.
 
 ## 14. Open decisions
 
@@ -1791,7 +1820,10 @@ Milestones:
   bandwidth, which is a server with a different name. So the decision is not "video or no
   video" but whether a 60-second ceiling is a feature or a disappointment, and whether the
   first dependency in the data path (§4.6) is worth paying for it. Shipping nothing is a
-  defensible answer and should stay on the table.
+  defensible answer and should stay on the table — though it is now narrower than it was,
+  since release 1 is done and costs no dependency: a client already plays what it is given.
+  What is left to decide is whether people may *post* video from here, which is the half
+  that needs the encoder.
 - **Which codecs** (§4.6): H.264 and AAC play everywhere and are patent-encumbered, which for
   a network nobody owns is a real objection and not a theoretical one. VP9 or AV1 with Opus
   are royalty-free and smaller, with weaker coverage on Apple's media-source path. There is

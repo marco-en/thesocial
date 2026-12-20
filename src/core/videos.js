@@ -22,6 +22,13 @@
 // matches: the author promised 12 MB in a message they signed, and a manifest
 // listing 80 MB is that promise broken, not a transfer that went wrong.
 //
+// A verified manifest is also the play order. Concatenating a fragmented
+// MP4's initialisation segment with its fragments yields an ordinary playable
+// file, so `joinVideo` is the whole of release 1's player: hold the segments,
+// join them, hand the result to <video> through an object URL (§4.5). Media
+// Source Extensions buy starting before the end has arrived, and that is an
+// addition rather than a prerequisite.
+//
 // A verified manifest also says which of a video's blobs are its *opening*
 // (`OPENING_MS`), which is the part of §7.4's storage policy that has to be
 // derived from the format rather than decided per blob: a clip is ten megabytes
@@ -180,6 +187,79 @@ function openingSegments(manifest) {
   return hashes;
 }
 
+/**
+ * The blobs of a video, in the order a player needs them: the initialisation
+ * segment, then the media segments. Each hash once — two entries can name one
+ * blob, and fetching it twice is a saving rather than a duplicate — and in
+ * order of first use, which is the order worth asking for them in.
+ */
+function videoBlobs(manifest) {
+  const out = [manifest.init.h];
+  const seen = new Set(out);
+  for (const seg of manifest.seg) {
+    if (seen.has(seg.h)) continue;
+    seen.add(seg.h);
+    out.push(seg.h);
+  }
+  return out;
+}
+
+/**
+ * How far a video has got on this device, from `has(hash)`:
+ *
+ *   ms        how much of the clip's length is stored here
+ *   complete  all of it, which is what release 1's player waits for
+ *   missing   blobs not here yet, counted once each
+ *
+ * `ms` is a **proportion, not a prefix**. The moment a video is segments
+ * spread over many peers, a holder of the middle of it is useful too (§7.4),
+ * and the segments do not arrive in order; a reading that stopped at the first
+ * hole would sit at "0:06 of 0:47" while the other forty seconds came down.
+ * It is bounded by the length the post signed, since the per-segment
+ * durations come off the encoder's timebase and may add up to a hair more.
+ */
+export function videoProgress(manifest, has) {
+  const held = new Map(); // one question per blob, however many entries name it
+  const holds = (hash) => {
+    let answer = held.get(hash);
+    if (answer === undefined) held.set(hash, (answer = Boolean(has(hash))));
+    return answer;
+  };
+  let ms = 0;
+  let missing = 0;
+  for (const hash of videoBlobs(manifest)) if (!holds(hash)) missing += 1;
+  for (const seg of manifest.seg) if (holds(seg.h)) ms += seg.ms;
+  return { ms: Math.min(ms, manifest.ms), complete: missing === 0, missing };
+}
+
+/**
+ * The one file release 1 plays (§4.5): the initialisation segment followed by
+ * every media segment in order. Returns null if any part of it is not here,
+ * which is the ordinary case until the last segment lands.
+ *
+ * `get` is `(hash) => Promise<Uint8Array|null>`. A blob two entries name is
+ * read once and written twice — one blob, two fragments — and the sizes are
+ * not re-checked here: a segment was hashed on arrival and refused unless it
+ * was the length the manifest declared (§7.2).
+ */
+export async function joinVideo(manifest, get) {
+  const parts = new Map();
+  for (const hash of videoBlobs(manifest)) {
+    const bytes = await get(hash);
+    if (!bytes) return null;
+    parts.set(hash, bytes);
+  }
+  const order = [manifest.init.h, ...manifest.seg.map((seg) => seg.h)];
+  const out = new Uint8Array(order.reduce((sum, hash) => sum + parts.get(hash).length, 0));
+  let at = 0;
+  for (const hash of order) {
+    const part = parts.get(hash);
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
 export class VideoIndex {
   // manifest hash -> { declared, authors: Set, manifest: object|null, unplayable: boolean }
   #manifests = new Map();
@@ -314,6 +394,16 @@ export class VideoIndex {
     const ref = this.#manifests.get(manifestHash);
     if (!ref?.manifest) return [];
     return [manifestHash, ...openingSegments(ref.manifest)];
+  }
+
+  /**
+   * Every blob of one video in play order, or [] while its manifest has not
+   * been read — before that a video is a poster and a duration, and a hash no
+   * verified manifest names is never asked for (§7.2).
+   */
+  blobsOf(manifestHash) {
+    const manifest = this.manifest(manifestHash);
+    return manifest ? videoBlobs(manifest) : [];
   }
 
   /**

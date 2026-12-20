@@ -335,7 +335,10 @@ export const messages = {
 
   'video.video': 'Vidéo',
   'video.sizeAndLength': '{size} · {length}',
-  'video.playsLater': 'Cette version de l’application ne lit pas encore les vidéos.',
+  'video.play': 'Lire la vidéo',
+  'video.readyOf': '{ready} sur {length} prêtes',
+  'video.waiting': 'En attente du reste de cette vidéo auprès des personnes qui l’ont.',
+  'video.unplayable': 'Cette vidéo ne peut pas être lue : ce que l’auteur a publié ne correspond pas à ce qu’il a annoncé.',
 
   'network.discovery': 'Découverte',
   'network.internet': 'Internet',
@@ -361,6 +364,14 @@ export const messages = {
     'C’est tout ce que ce navigateur accorde à l’application : les images consultées il y a le plus longtemps laissent donc la place aux nouvelles. Elles reviendront des pairs quand vous en aurez besoin.',
   'network.imagesFull':
     'Vos propres images et les pièces jointes de vos messages remplissent cet espace à elles seules, et rien ne les supprime. L’enregistrement de nouvelles images peut commencer à échouer : faites une sauvegarde, puis supprimez des publications avec images pour récupérer de la place.',
+
+  'network.videos': 'Vidéos',
+  'network.videosTitle': 'Télécharger en arrière-plan les vidéos des personnes que vous suivez',
+  'network.videosDesc':
+    'Une minute de vidéo pèse une dizaine de mégaoctets, une photo deux cents kilooctets : le choix est donc séparé. Les vidéos à l’écran se chargent toujours quand vous appuyez sur lecture, et aucune ne se télécharge sur les données mobiles.',
+  'network.videosAlways': 'Vidéos entières',
+  'network.videosOpening': 'Premières secondes',
+  'network.videosNever': 'Jamais',
 
   'network.invite': 'Codes d’invitation',
   'network.inviteDesc':

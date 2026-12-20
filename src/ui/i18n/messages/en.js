@@ -349,7 +349,10 @@ export const messages = {
   // ------------------------------------------------------------------ video
   'video.video': 'Video',
   'video.sizeAndLength': '{size} · {length}',
-  'video.playsLater': 'This version of the app doesn’t play videos yet.',
+  'video.play': 'Play video',
+  'video.readyOf': '{ready} of {length} ready',
+  'video.waiting': 'Waiting for the rest of this video from the people who have it.',
+  'video.unplayable': 'This video can’t be played: what the author posted doesn’t match what they described.',
 
   // ------------------------------------------------------- network: toggles
   'network.discovery': 'Discovery',
@@ -377,6 +380,15 @@ export const messages = {
     'That is as much as this browser gives the app, so the images you looked at longest ago are making room for new ones. They come back from peers when you need them again.',
   'network.imagesFull':
     'Your own images and message attachments fill that space on their own, and nothing deletes those. Saving new ones may start to fail: make a backup, then delete some posts with pictures to get the room back.',
+
+  // -------------------------------------------------------- network: videos
+  'network.videos': 'Videos',
+  'network.videosTitle': 'Download videos of people you follow in the background',
+  'network.videosDesc':
+    'A minute of video is about ten megabytes, where a picture is two hundred kilobytes, so this is asked separately. Videos on screen always load when you press play, and none of these download on mobile data.',
+  'network.videosAlways': 'Whole videos',
+  'network.videosOpening': 'First few seconds',
+  'network.videosNever': 'Never',
 
   // -------------------------------------------------------- network: invite
   'network.invite': 'Invite codes',

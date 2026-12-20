@@ -271,13 +271,78 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       await shot(bob.page, '11-grid');
     });
 
-    await step('the network section has the image download setting', async () => {
+    // Release 1 of video (DESIGN.md §4.5): the card costs one image until
+    // somebody presses play, and then the clip is fetched in segments, joined,
+    // and handed to <video>. Carol recorded a real WebM for this, because a
+    // fixture cannot say whether a browser plays what was put back together.
+    await step('a video card shows its poster and plays once asked', async () => {
+      await bob.page.bringToFront();
+      await bob.go('#/everyone');
+      const card = (selector = '') => bob.postExpr('A clip from Carol', `?.querySelector('.post-video${selector}')`);
+      await bob.page.waitFor(card(), { message: 'the video card at bob' });
+      await bob.page.evaluate(bob.postExpr('A clip from Carol', `.scrollIntoView({ block: 'center' })`));
+
+      // The poster is an image: it arrives on the image path, with no video
+      // blob asked for at all.
+      await bob.page.waitFor(bob.postExpr('A clip from Carol', `?.querySelector('.post-video img[src^="blob:"]')`), {
+        message: 'the poster, fetched as an image',
+        timeout: 20_000,
+      });
+      await bob.page.waitFor(card('[data-phase="idle"]'), { message: 'idle: nothing of the clip wanted yet' });
+      const signed = await bob.text('.post-video');
+      assert.ok(/\d+ KB|\d+(\.\d+)? MB/.test(signed), `the size, from the signed total: ${signed}`);
+      assert.ok(signed.includes('ALT'), 'and that it has a description');
+      await shot(bob.page, '11b-video-idle');
+
+      // Press play: the manifest, then every blob it names, then the file.
+      await bob.page.evaluate(bob.postExpr('A clip from Carol', `.querySelector('.video-play').click()`));
+      await bob.page.waitFor(card('[data-phase="ready"]'), { message: 'the whole clip fetched and joined', timeout: 40_000 });
+      await bob.page.waitFor(bob.postExpr('A clip from Carol', `?.querySelector('.video-player[src^="blob:"]')`), { message: 'an object URL in a <video>' });
+
+      // It is a video the browser can actually decode — which is the one thing
+      // a fixture could never say, and the assumption §4.5's shortcut rests on.
+      const decoded = await bob.page.waitFor(
+        `(() => {
+          const v = ${bob.postExpr('A clip from Carol', `.querySelector('.video-player')`)};
+          if (v && v.error) throw new Error('the player refused it: ' + v.error.message);
+          return v && v.readyState >= 1 && v.videoWidth > 0 ? JSON.stringify({ w: v.videoWidth, h: v.videoHeight }) : null;
+        })()`,
+        { message: 'the joined file decoding', timeout: 30_000 },
+      );
+      const { w, h } = JSON.parse(decoded);
+      if (w !== 320 || h !== 240) throw new Error(`the player got ${w}x${h}, not the recorded size`);
+
+      // And it runs. The card asks it to start, which in the app is allowed by
+      // the press that got here; a click from the debugger is not a gesture
+      // Chrome counts, so the test starts it itself rather than asserting its
+      // way around the autoplay policy.
+      await bob.page.evaluate(`${bob.postExpr('A clip from Carol', `.querySelector('.video-player')`)}.play()`);
+      await bob.page.waitFor(`${bob.postExpr('A clip from Carol', `.querySelector('.video-player')`)}.currentTime > 0`, {
+        message: 'the clip running',
+        timeout: 15_000,
+      });
+      await shot(bob.page, '11c-video-playing');
+
+      // Every blob of it was asked of Carol, and nothing else was.
+      const asked = await carol.evaluate('JSON.stringify({ requested: window.__carol.requested, clip: window.__carol.clip })');
+      const { requested, clip } = JSON.parse(asked);
+      assert.ok(requested[clip.manifest] >= 1, 'the manifest was asked for');
+      for (const hash of clip.segments) assert.ok(requested[hash] >= 1, `segment ${hash.slice(0, 8)} was asked for`);
+    });
+
+    await step('the network section has the image and video download settings', async () => {
       await bob.go('#/network');
       await bob.page.waitFor(`document.querySelector('.images-settings input[value="unmetered"]')?.checked`, { message: 'default: not on mobile data' });
       await bob.page.waitFor(`/^Stored here: (?!0\\.0 )[\\d.]+ MB/.test(document.querySelector('.image-usage')?.textContent)`, { message: 'storage shown' });
       await bob.page.evaluate(`document.querySelector('.images-settings input[value="never"]').click()`);
       await bob.page.waitFor(`document.querySelector('.images-settings input[value="never"]').checked`, { message: 'setting changed' });
       await bob.page.evaluate(`document.querySelector('.images-settings input[value="unmetered"]').click()`);
+
+      // Video is asked separately, and starts stricter (DESIGN.md §7.4).
+      await bob.page.waitFor(`document.querySelector('.videos-settings input[value="opening"]')?.checked`, { message: 'default: the first few seconds' });
+      await bob.page.evaluate(`document.querySelector('.videos-settings input[value="always"]').click()`);
+      await bob.page.waitFor(`document.querySelector('.videos-settings input[value="always"]').checked`, { message: 'video setting changed' });
+      await bob.page.evaluate(`document.querySelector('.videos-settings input[value="opening"]').click()`);
       await bob.go('#/home');
     });
 
@@ -1361,9 +1426,13 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       assert.ok(card.includes('12 MB'), `the size, from the signed total: ${card}`);
       assert.ok(card.includes('0:47'), `the length, from the signed ms: ${card}`);
       assert.ok(card.includes('ALT'), 'and that it has a description');
-      // Release 1 does not play: no element that could, and the card says so.
-      assert.equal(await daveUi.page.evaluate(`!!document.querySelector('.post-video video, .post-video audio')`), false, 'nothing plays yet');
-      assert.ok((await daveUi.text('.post-video .video-not-yet')).includes('doesn’t play videos yet'), 'the card says playing comes later');
+      // A post that came in a link is outside the logs (§4.4), so there is
+      // nobody to ask for the clip and nothing to press: the card shows what
+      // the signature carried and no more, which is also how its images
+      // behave. The seeded note beside it says why.
+      await daveUi.page.waitFor(`document.querySelector('.post.seeded .post-video[data-phase="unreachable"]')`, { message: 'the card knows it cannot fetch' });
+      assert.equal(await daveUi.page.evaluate(`!!document.querySelector('.post-video .video-play')`), false, 'no play button that could do nothing');
+      assert.equal(await daveUi.page.evaluate(`!!document.querySelector('.post-video video, .post-video audio')`), false, 'and nothing playing');
       await shot(daveUi.page, '09c-video-card');
     });
 

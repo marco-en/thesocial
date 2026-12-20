@@ -6,11 +6,13 @@
 //     (DESIGN.md §4.3): your followers see those posts because of you.
 //   - Display versions of followed authors' posts are prefetched in the
 //     background, newest first, unless prefetching is off or the connection
-//     is metered, and so are the posts they passed on. Sensitive posts are
-//     never prefetched. Prefetching stops at the room the blob store has left
-//     for kept images (`keepRoom()`): without that bound it would queue every
-//     image of everyone followed, and once the store is full it would spend
-//     the night re-downloading what eviction had just removed.
+//     is metered, and so are the posts they passed on. A video's poster goes
+//     with them: it is an image, and prefetching every image of a post but
+//     that one would make a video the one card that arrives blank. Sensitive
+//     posts are never prefetched. Prefetching stops at the room the blob store
+//     has left for kept images (`keepRoom()`): without that bound it would
+//     queue every image of everyone followed, and once the store is full it
+//     would spend the night re-downloading what eviction had just removed.
 //   - Everything else is fetched when the UI asks (a post near the screen,
 //     the viewer zooming in) and lives in the cache.
 //
@@ -32,10 +34,20 @@
 // (§9), so the two do not compete for the ceiling at ten megabytes a minute
 // against two hundred kilobytes a picture.
 //
+// **What is prefetched of a video has a setting of its own**, stricter than
+// the image one and deliberately so (§7.4): a clip is ten megabytes a minute,
+// where a picture is two hundred kilobytes, so the reader decides rather than
+// discovers. 'opening' — the default — asks for the manifest and the first
+// few seconds of a followed author's clip, which is exactly what is kept of
+// it, so pressing play starts at once and nothing is spent twice. 'always'
+// goes on to the body, bounded by the cache rather than by what is kept,
+// since that is the class it lands in. 'never' asks for nothing. On a metered
+// connection none of them prefetch, whatever the image setting says.
+//
 // Still missing from §7.4: the `playing` priority with its readahead window,
-// rarest-first, `bhave`, and prefetching — no video byte is fetched here until
-// a screen asks for one, which is deliberate and is also why keeping the
-// opening costs nothing until something plays.
+// rarest-first, and the `bhave` bitmap — a video's blobs are asked for as one
+// batch at `visible` priority when a screen asks to play, and the exchange's
+// own ordering decides the rest.
 //
 // Kept comes in two strengths (src/core/blobs.js), for images and video alike:
 // a followed author's image, or the opening of their video, can be fetched from
@@ -46,15 +58,24 @@
 // Events: 'change' (hash) when a blob's status changes.
 
 import { Emitter } from '../core/emitter.js';
-import { ImageIndex, imageVariantsOf, imagesOf } from '../core/images.js';
-import { VideoIndex, videoOf } from '../core/videos.js';
+import { ImageIndex, imageVariantsOf } from '../core/images.js';
+import { VideoIndex, videoOf, videoProgress } from '../core/videos.js';
 import { quoteOf, rewispOf } from '../core/refs.js';
 import { linkDevices } from '../core/devices.js';
 import { followsOf } from '../core/views.js';
 import { PRIORITY } from './blob-exchange.js';
 
 export const PREFETCH_MODES = Object.freeze(['always', 'unmetered', 'never']);
+/** What is fetched of a followed author's video before anybody asks (§7.4). */
+export const VIDEO_PREFETCH_MODES = Object.freeze(['always', 'opening', 'never']);
 const PREFETCH_DELAY_MS = 1_000;
+
+/**
+ * The image blobs background prefetching may ask for: the display version of
+ * every image, and a video's poster. Never a zoom version — that is fetched
+ * when somebody opens the viewer, and it is as big again as the image itself.
+ */
+const prefetchableImages = (msg) => imageVariantsOf(msg).filter((variant) => variant.role !== 'zoom');
 
 export class Media extends Emitter {
   #store;
@@ -62,6 +83,7 @@ export class Media extends Emitter {
   #exchange;
   #me;
   #prefetch;
+  #videoPrefetch;
   #isMetered;
   #index;
   #videos;
@@ -74,6 +96,7 @@ export class Media extends Emitter {
   #targets = null; // [message id]: posts me and my follows passed on, newest first
   #targetIds = null; // the same ids, for lookups
   #prefetchTimer = null;
+  #playing = new Set(); // videos somebody asked to play: see requestVideo
   #unsubscribe = [];
 
   /**
@@ -82,16 +105,18 @@ export class Media extends Emitter {
    * @param {BlobStore}    options.blobs
    * @param {BlobExchange} options.exchange
    * @param {string}       options.me
-   * @param {string}       [options.prefetch]   'always' | 'unmetered' | 'never'
-   * @param {Function}     [options.isMetered]  () => true on a metered connection
+   * @param {string}       [options.prefetch]      'always' | 'unmetered' | 'never'
+   * @param {string}       [options.videoPrefetch] 'always' | 'opening' | 'never'
+   * @param {Function}     [options.isMetered]     () => true on a metered connection
    */
-  constructor({ store, blobs, exchange, me, prefetch = 'unmetered', isMetered = () => false }) {
+  constructor({ store, blobs, exchange, me, prefetch = 'unmetered', videoPrefetch = 'opening', isMetered = () => false }) {
     super();
     this.#store = store;
     this.#blobs = blobs;
     this.#exchange = exchange;
     this.#me = me;
     this.#prefetch = PREFETCH_MODES.includes(prefetch) ? prefetch : 'unmetered';
+    this.#videoPrefetch = VIDEO_PREFETCH_MODES.includes(videoPrefetch) ? videoPrefetch : 'opening';
     this.#isMetered = isMetered;
     this.#index = new ImageIndex(store);
     // A video's manifest and segments are references the logs do not spell
@@ -135,6 +160,10 @@ export class Media extends Emitter {
     return this.#prefetch;
   }
 
+  get videoPrefetch() {
+    return this.#videoPrefetch;
+  }
+
   /** 'ready' | 'fetching' | 'queued' | 'waiting' | 'idle' (see BlobExchange). */
   status(hash) {
     return this.#exchange.status(hash);
@@ -162,15 +191,78 @@ export class Media extends Emitter {
     this.#want(hash, PRIORITY.visible);
   }
 
+  /**
+   * Fetch a video, because somebody pressed play (DESIGN.md §4.5): the
+   * manifest, and every blob the manifest names.
+   *
+   * Those are two stages, not one — before the manifest is read there is a
+   * single hash to ask for and no list to ask it from — so the request is
+   * remembered and taken up again by `#readManifest`. Remembered for the
+   * session, and deliberately: somebody who asked for a clip once wants the
+   * segment that was missing when it finally turns up.
+   */
+  requestVideo(manifestHash) {
+    this.#playing.add(manifestHash);
+    this.request(manifestHash);
+    for (const hash of this.#videos.blobsOf(manifestHash)) this.#want(hash, PRIORITY.visible);
+  }
+
   /** Ask again the peers that said they don't have `hash`. */
   retry(hash) {
     this.request(hash);
     this.#exchange.retry(hash);
   }
 
+  /** Ask again for the parts of a video no connected peer had (§7.4). */
+  retryVideo(manifestHash) {
+    this.retry(manifestHash);
+    for (const hash of this.#videos.blobsOf(manifestHash)) if (!this.#blobs.has(hash)) this.retry(hash);
+  }
+
+  /**
+   * How far a video has got here, for the player and for the line that says
+   * so (§7.4, *"0:28 of 0:47 ready"*):
+   *
+   *   ms          how much of the clip's length is stored here
+   *   complete    all of it: what release 1's player waits for, since it
+   *               joins the fragments rather than streaming them (§4.5)
+   *   missing     blobs still to come, the manifest counted while it is one
+   *   waiting     nothing is arriving because no connected peer has what is
+   *               left. A video that cannot be completed says how far it got
+   *               and goes on trying; this is what offers a retry beside it
+   *   unplayable  the manifest arrived and contradicts the post that named
+   *               it. Final, and nothing to retry: no other copy of those
+   *               bytes exists (§4.5)
+   *   reachable   false where nothing here can ask for this video at all
+   *
+   * `log` is the log the post was signed in, where the caller knows it. A
+   * video is unreachable when no *stored* post declares it: one that arrived
+   * in a link is outside the logs by design (§4.4), as its images are, and
+   * one whose post lost the argument of §4.5 — two posts naming a manifest
+   * and describing it differently — has no reference of its own either. Both
+   * are a play button that could do nothing, which is worse than a picture
+   * of one.
+   */
+  videoStatus(manifestHash, { log = null } = {}) {
+    const reachable = log === null ? this.#videos.has(manifestHash) : this.#videos.referencedBy(manifestHash, new Set([log]));
+    const idle = { ms: 0, complete: false, missing: 1, waiting: false, unplayable: false, reachable };
+    if (!reachable) return { ...idle, missing: 0 };
+    if (this.#videos.unplayable(manifestHash)) return { ...idle, missing: 0, unplayable: true };
+    const manifest = this.#videos.manifest(manifestHash);
+    if (!manifest) return { ...idle, waiting: this.status(manifestHash) === 'waiting' };
+    const { ms, complete, missing } = videoProgress(manifest, (hash) => this.#blobs.has(hash));
+    const waiting = !complete && this.#videos.blobsOf(manifestHash).some((hash) => this.status(hash) === 'waiting');
+    return { ms, complete, missing, waiting, unplayable: false, reachable: true };
+  }
+
   /** The blob's bytes, or null if not held. */
   bytes(hash) {
     return this.#blobs.get(hash);
+  }
+
+  /** True if the blob is stored here. */
+  has(hash) {
+    return this.#blobs.has(hash);
   }
 
   /**
@@ -216,9 +308,22 @@ export class Media extends Emitter {
     this.refresh();
   }
 
+  setVideoPrefetch(mode) {
+    if (!VIDEO_PREFETCH_MODES.includes(mode) || mode === this.#videoPrefetch) return;
+    const narrower = VIDEO_PREFETCH_MODES.indexOf(mode) > VIDEO_PREFETCH_MODES.indexOf(this.#videoPrefetch);
+    this.#videoPrefetch = mode;
+    // Asking for less has to take effect on what is already queued, or the
+    // clip the reader just said not to fetch arrives anyway. The next pass a
+    // moment later puts back whatever the new setting still wants, so this
+    // drops images too rather than filtering: a queue rebuilt from the rule
+    // cannot disagree with the rule.
+    if (narrower) this.#exchange.drop(PRIORITY.prefetch);
+    this.refresh();
+  }
+
   /** Re-apply the prefetch rule, e.g. after the connection type changed. */
   refresh() {
-    if (!this.#prefetchAllowed()) this.#exchange.drop(PRIORITY.prefetch);
+    if (!this.#prefetchAllowed() && !this.#videoPrefetchAllowed()) this.#exchange.drop(PRIORITY.prefetch);
     this.#schedulePrefetch();
   }
 
@@ -233,7 +338,11 @@ export class Media extends Emitter {
     // A post we or a followed person passed on, or that post arriving at last.
     if (this.#keepers?.has(author) && (type === 'rewisp' || quoteOf(entry.msg))) this.#invalidate();
     if (type === 'post' && this.#targetIds?.has(entry.id)) this.#invalidate();
-    if (imagesOf(entry.msg).length && this.keeps(entry.msg.body.images[0].hash)) this.#schedulePrefetch();
+    // A post with media by somebody whose media we keep: worth a pass. Its
+    // poster stands in for a video here, since every video has one and it is
+    // the only blob of one that a post names at a size we already know.
+    const media = prefetchableImages(entry.msg);
+    if (media.length && this.keeps(media[0].hash)) this.#schedulePrefetch();
   }
 
   /**
@@ -258,8 +367,10 @@ export class Media extends Emitter {
       .then((bytes) => {
         if (!bytes || !this.#videos.addManifest(hash, bytes)) return;
         // The video is a list of blobs now, so which of them we keep has an
-        // answer it did not have a moment ago (§7.4).
+        // answer it did not have a moment ago (§7.4) — and if somebody is
+        // waiting on this one, so has what to ask them for.
         this.#invalidate();
+        if (this.#playing.has(hash)) this.requestVideo(hash);
         this.emit('change', hash);
       })
       .catch(() => {});
@@ -394,6 +505,16 @@ export class Media extends Emitter {
     return this.#prefetch === 'always' || (this.#prefetch === 'unmetered' && !this.#isMetered());
   }
 
+  /**
+   * Video is stricter than images by one rule: *nothing* on a metered
+   * connection, however the image setting is set (§7.4). "Always" there means
+   * always except on mobile data, because the cost of being wrong is a clip
+   * and not a picture.
+   */
+  #videoPrefetchAllowed() {
+    return this.#videoPrefetch !== 'never' && !this.#isMetered();
+  }
+
   #schedulePrefetch() {
     if (this.#prefetchTimer) return;
     this.#prefetchTimer = setTimeout(() => {
@@ -403,29 +524,77 @@ export class Media extends Emitter {
     this.#prefetchTimer.unref?.();
   }
 
+  /**
+   * One pass, in three classes and in this order: the images of a post (its
+   * poster included), then the openings of its videos, then — only where the
+   * reader asked for it — the bodies of them.
+   *
+   * The order is the order of what a card needs first, and the first two
+   * share the kept-blob budget because both are kept (§7.4). A body is not,
+   * so it is bounded by the cache instead: prefetching it means having it
+   * early, never holding it longer.
+   */
   #runPrefetch() {
-    if (!this.#prefetchAllowed()) return;
+    const images = this.#prefetchAllowed();
+    const video = this.#videoPrefetchAllowed();
+    if (!images && !video) return;
     this.#rebuild();
     const wanted = new Map(); // message id -> entry, so a post counts once
     const add = (entry) => {
-      if (entry && imagesOf(entry.msg).length && !entry.msg.body.sensitive) wanted.set(entry.id, entry);
+      if (entry && !entry.msg.body?.sensitive && (prefetchableImages(entry.msg).length || videoOf(entry.msg))) wanted.set(entry.id, entry);
     };
     for (const author of this.#keepers) for (const entry of this.#store.entries(author)) add(entry);
     for (const id of this.#targets) add(this.#store.get(id)); // what we and our follows passed on
     const posts = [...wanted.values()].sort((a, b) => b.msg.ts - a.msg.ts); // newest first: the exchange serves equal priorities in order
-    // What the store has left for images it would keep. Newest first and
+
+    // What the store has left for blobs it would keep. Newest first and
     // oldest evicted first agree with each other, so the two settle on the
     // same set — the newest that fit — instead of fighting over the ceiling.
     let room = this.#blobs.keepRoom();
+    if (images) room = this.#queue(posts.flatMap((entry) => prefetchableImages(entry.msg)), room);
+    if (room === null || !video) return;
+    room = this.#queue(this.#videoBlobs(posts, { body: false }), room);
+    if (room === null || this.#videoPrefetch !== 'always') return;
+    this.#queue(this.#videoBlobs(posts, { body: true }), this.#blobs.cacheRoom());
+  }
+
+  /**
+   * Ask for these blobs in order until one does not fit, and answer with the
+   * room left — or null once it has stopped, which stops the classes after it
+   * too. Nothing smaller is packed in behind the first thing that did not
+   * fit, here or there: the set stays "the newest that fit", which is what a
+   * reader scrolling down expects to find waiting.
+   */
+  #queue(blobs, room) {
+    for (const { hash, bytes } of blobs) {
+      if (this.#blobs.has(hash)) continue;
+      if (bytes > room) return null;
+      room -= bytes;
+      this.#want(hash, PRIORITY.prefetch);
+    }
+    return room;
+  }
+
+  /**
+   * The video blobs of these posts: their openings, or everything but their
+   * openings (`body`). Before a manifest is here neither of those is known —
+   * a video is one hash until it is read — so what is asked for is the
+   * manifest itself, and reading it schedules another pass.
+   */
+  *#videoBlobs(posts, { body }) {
     for (const entry of posts) {
-      for (const image of entry.msg.body.images) {
-        if (this.#blobs.has(image.hash)) continue;
-        // Stop at the first one that doesn't fit rather than packing smaller
-        // older images in behind it: the set stays "the newest that fit",
-        // which is what a reader scrolling down expects to find waiting.
-        if (image.bytes > room) return;
-        room -= image.bytes;
-        this.#want(image.hash, PRIORITY.prefetch);
+      const video = videoOf(entry.msg);
+      if (!video) continue;
+      if (!this.#videos.manifest(video.hash)) {
+        // An unplayable one is worth no bytes at all, and asking again for
+        // the manifest would return the identical bytes (§4.5).
+        if (!body && !this.#videos.unplayable(video.hash)) yield { hash: video.hash, bytes: video.bytes };
+        continue;
+      }
+      const opening = new Set(this.#videos.openingOf(video.hash));
+      for (const hash of this.#videos.blobsOf(video.hash)) {
+        if (opening.has(hash) === Boolean(body)) continue; // the other half of the clip
+        yield { hash, bytes: this.#videos.blobRef(hash).bytes };
       }
     }
   }

@@ -176,6 +176,17 @@ export async function fakeVideo({ segments = 3, segmentBytes = 2000, initBytes =
   };
 }
 
+/**
+ * Publish a post carrying a `fakeVideo`, with every blob of it held locally
+ * as the author would hold them: the poster, the manifest and the segments.
+ */
+export async function postVideo(node, fake, extra = {}) {
+  await node.blobs.put(fake.video.poster.hash, fake.poster.bytes);
+  await node.blobs.put(fake.manifest.hash, fake.manifest.bytes);
+  for (const segment of fake.segments) await node.blobs.put(segment.hash, segment.bytes);
+  return node.store.publish(node.identity, 'post', { video: fake.video, ...extra });
+}
+
 /** Connect two nodes; `a` initiates. Returns [connOfA, connOfB]. */
 export function link(a, b) {
   const [ca, cb] = connPair();

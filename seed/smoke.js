@@ -81,8 +81,9 @@ async function main() {
         rooms: document.querySelector('input[name=rooms]').checked,
         local: document.querySelector('input[name=local]').checked,
         images: document.querySelector('input[name=imagePrefetch][value=always]').checked,
+        videos: document.querySelector('input[name=videoPrefetch][value=never]').checked,
       }));
-      assert.deepEqual(state, { internet: true, rooms: true, local: false, images: true });
+      assert.deepEqual(state, { internet: true, rooms: true, local: false, images: true, videos: true });
     });
 
     await check('follows a configured id, and only once', async () => {

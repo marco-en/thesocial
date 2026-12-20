@@ -105,7 +105,7 @@ export function PostCard({ entry, rewispedBy = [], highlight = false, seeded = f
               </Typography>
             )}
             {body.images && <PostImages images={body.images} sensitive={body.sensitive === true} />}
-            {body.video && <PostVideo video={body.video} sensitive={body.sensitive === true} />}
+            {body.video && <PostVideo video={body.video} log={entry.msg.author} sensitive={body.sensitive === true} />}
             {quote && <QuoteCard quote={quote} />}
             <PostActions entry={entry} author={author} />
           </Box>

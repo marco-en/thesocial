@@ -130,7 +130,7 @@ export function QuoteCard({ quote, className = 'quote' }) {
         </Typography>
       )}
       {body.images && <PostImages images={body.images} sensitive={body.sensitive === true} />}
-      {body.video && <PostVideo video={body.video} sensitive={body.sensitive === true} />}
+      {body.video && <PostVideo video={body.video} log={post.msg.author} sensitive={body.sensitive === true} />}
     </Box>
   );
 }

@@ -1,13 +1,13 @@
-// A third person for the app scenario, "Carol", who posts images and passes
-// other people's posts on. The app's composer writes neither images from a
-// script nor replies and rewisps (release 1 only shows those, DESIGN.md §4.3),
-// so this page runs the real core and networking code without the UI: it joins
-// the app's tabs over BroadcastChannel, publishes posts with real WebP images,
-// serves their blobs, and takes orders from the scenario.
+// A third person for the app scenario, "Carol", who posts images and video and
+// passes other people's posts on. The app's composer writes none of those from
+// a script, and has no video composer at all (DESIGN.md §4.6 is release 2), so
+// this page runs the real core and networking code without the UI: it joins the
+// app's tabs over BroadcastChannel, publishes posts with real WebP images and a
+// real recorded clip, serves their blobs, and takes orders from the scenario.
 //
-// window.__carol once published: { ready, id, author, posts: { grid, sensitive },
-// zoomHash, peers(), requested, say(), reply(), rewisp(), quote(), dm(), dms(),
-// groups(), said() }.
+// window.__carol once published: { ready, id, author, posts: { grid, sensitive,
+// clip }, zoomHash, clip, peers(), requested, say(), reply(), rewisp(), quote(),
+// dm(), dms(), groups(), said() }.
 //
 // She runs the whole messaging stack — her own prekey bundle, her own sessions,
 // and the group service — because the scenario needs a third person who writes
@@ -25,6 +25,8 @@ import { Swarm } from '../../src/net/swarm.js';
 import { Network } from '../../src/net/network.js';
 import { BlobExchange } from '../../src/net/blob-exchange.js';
 import { Media } from '../../src/net/media.js';
+import { hashB64url } from '../../src/core/crypto.js';
+import { canonicalize, utf8 } from '../../src/core/encoding.js';
 import { makePostImage } from '../browser/images.js';
 
 const NAMESPACE = 'p2p-social/v1'; // the app's
@@ -46,6 +48,101 @@ async function postWithImages(text, specs, extra = {}) {
   return { entry, images: made.map((m) => m.image) };
 }
 
+/**
+ * A real, playable clip, recorded in this browser the way §4.6's third tier
+ * records one: `MediaRecorder` over a canvas `captureStream`, with a timeslice
+ * so the recording arrives in pieces. Those pieces are the blobs a manifest
+ * names — the first is the header every later one needs, which is exactly an
+ * initialisation segment — and concatenating them again yields the identical
+ * file. That is the whole of release 1's player (§4.5), and this is the one
+ * place it is proved against a browser rather than against a fixture.
+ *
+ * No encoder of ours and no dependency: the composer that would make one of
+ * these is release 2, and the spike that chooses its library has not been run
+ * (§14). WebM over VP8 is what every Chrome can record, and the app plays what
+ * it is given.
+ */
+async function recordClip({ width = 320, height = 240, frames = 45, fps = 15 } = {}) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const paint = (i) => {
+    ctx.fillStyle = `hsl(${(i * 8) % 360} 70% 45%)`;
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = '#fff';
+    ctx.font = `700 ${Math.round(height / 4)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(i), (i * 7) % width, height / 2);
+  };
+
+  paint(0);
+  const mimeType = ['video/webm;codecs=vp8', 'video/webm'].find((type) => MediaRecorder.isTypeSupported(type));
+  if (!mimeType) throw new Error('this browser records no WebM');
+  const recorder = new MediaRecorder(canvas.captureStream(fps), { mimeType, videoBitsPerSecond: 400_000 });
+  const parts = [];
+  recorder.ondataavailable = (event) => event.data.size && parts.push(event.data);
+  const stopped = new Promise((resolve) => (recorder.onstop = resolve));
+  const started = performance.now();
+  recorder.start(400); // a piece every 400 ms, so there is more than one
+  for (let i = 1; i <= frames; i++) {
+    paint(i);
+    await new Promise((resolve) => setTimeout(resolve, 1000 / fps));
+  }
+  const ms = Math.max(1, Math.round(performance.now() - started));
+  recorder.stop();
+  await stopped;
+
+  const bytes = [];
+  for (const part of parts) bytes.push(new Uint8Array(await part.arrayBuffer()));
+  if (bytes.length < 2) throw new Error(`the recorder produced ${bytes.length} piece(s): nothing to segment`);
+  return { bytes, ms, width, height, mime: 'video/webm', codecs: mimeType.includes('vp8') ? 'vp8' : 'vp9' };
+}
+
+/** Publish a post carrying a recorded clip, holding every blob of it. */
+async function postWithVideo(text) {
+  const clip = await recordClip();
+  const hashes = [];
+  for (const part of clip.bytes) hashes.push(await hashB64url(part));
+  const [init, ...media] = clip.bytes;
+  const manifest = {
+    v: 1,
+    mime: clip.mime,
+    codecs: clip.codecs,
+    width: clip.width,
+    height: clip.height,
+    ms: clip.ms,
+    init: { h: hashes[0], b: init.length },
+    seg: media.map((part, i) => ({ h: hashes[i + 1], b: part.length, ms: Math.max(1, Math.round(clip.ms / media.length)) })),
+  };
+  const manifestBytes = utf8(canonicalize(manifest));
+  const manifestHash = await hashB64url(manifestBytes);
+  // The poster is an ordinary image variant, on the image path and nowhere
+  // else (§4.5); `thumb` is the inline placeholder the card shows first.
+  const { image, blobs: posterBlobs } = await makePostImage({ label: 'Clip', hue: 280, width: clip.width, height: clip.height });
+  const { thumb, ...poster } = image;
+
+  for (const blob of posterBlobs) await blobs.put(blob.hash, blob.bytes);
+  await blobs.put(manifestHash, manifestBytes);
+  for (let i = 0; i < clip.bytes.length; i++) await blobs.put(hashes[i], clip.bytes[i]);
+
+  const video = {
+    hash: manifestHash,
+    bytes: manifestBytes.length,
+    type: clip.mime,
+    width: clip.width,
+    height: clip.height,
+    ms: clip.ms,
+    total: clip.bytes.reduce((sum, part) => sum + part.length, 0),
+    poster,
+    thumb,
+    alt: 'A counter on a changing background',
+  };
+  const entry = await store.publish(identity, 'post', { text, video });
+  return { entry, video, segments: hashes, manifestHash };
+}
+
 await store.publish(identity, 'profile', { name: 'Carol', bio: 'Posts pictures.', enc: identity.encryptionPublicKey });
 const grid = await postWithImages('Three pictures from Carol', [
   { label: 'One', hue: 200, zoom: true, alt: 'A blue test card labelled One' },
@@ -53,6 +150,7 @@ const grid = await postWithImages('Three pictures from Carol', [
   { label: 'Three', hue: 120 },
 ]);
 const sensitive = await postWithImages('Sensitive test', [{ label: 'Hidden', hue: 300 }], { sensitive: true });
+const clip = await postWithVideo('A clip from Carol');
 
 // Blob requests received, by hash: lets the scenario check what the app asked for.
 const requested = {};
@@ -79,8 +177,10 @@ window.__carol = {
   ready: true,
   id: identity.id,
   author: identity.author,
-  posts: { grid: grid.entry.id, sensitive: sensitive.entry.id },
+  posts: { grid: grid.entry.id, sensitive: sensitive.entry.id, clip: clip.entry.id },
   zoomHash: grid.images[0].zoom.hash,
+  /** What the clip is made of, for the scenario to check what was asked for. */
+  clip: { manifest: clip.manifestHash, segments: clip.segments, total: clip.video.total, ms: clip.video.ms, poster: clip.video.poster.hash },
   peers: () => swarm.peers().filter((p) => p.remote).length,
   requested,
   /** Say something: a plain post, for what the app's composer would write. */

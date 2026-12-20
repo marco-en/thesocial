@@ -217,6 +217,15 @@ async function settle(page, cfg) {
     await click(page, images);
     log('setting', { name: 'images', to: cfg.images });
   }
+  // Video is never prefetched by a seed, in either configuration
+  // (docs/SEED.md §4): a seed holding clips is a content delivery network in
+  // all but name, which is the shape the project exists to avoid (DESIGN.md
+  // §7.4). Posters still arrive with the images, so its cards are complete.
+  const videos = 'input[name=videoPrefetch][value=never]';
+  if ((await page.$eval(videos, (el) => el.checked).catch(() => null)) === false) {
+    await click(page, videos);
+    log('setting', { name: 'videos', to: 'never' });
+  }
 }
 
 /**

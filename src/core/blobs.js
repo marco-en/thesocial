@@ -320,6 +320,19 @@ export class BlobStore extends Emitter {
     return Math.max(0, this.#totalBytes - kept);
   }
 
+  /**
+   * Bytes still available under `cacheBytes` for blobs nothing keeps, as
+   * `keepRoom()` is for the ones it does. Prefetching the body of a video
+   * spends the cache rather than the kept space — only its opening is kept
+   * (§7.4) — so this is the bound that stops that setting from queueing every
+   * clip of everyone followed.
+   */
+  cacheRoom() {
+    let cached = 0;
+    for (const meta of this.#meta.values()) if (!this.#kept(meta.hash)) cached += meta.bytes;
+    return Math.max(0, this.#cacheBytes - cached);
+  }
+
   /** The blob's bytes (Uint8Array), or null. Marks it as used unless touch is false. */
   async get(hash, { touch = true } = {}) {
     const meta = this.#meta.get(hash);
