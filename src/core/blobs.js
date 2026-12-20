@@ -23,6 +23,17 @@
 //      DM attachment definitely has none. Those are never evicted, and are the
 //      one thing here that can still outgrow the ceiling.
 //
+// Within each of those two steps, **video goes before images** (`video(hash)`,
+// DESIGN.md §9), which makes four classes out of two: unprotected video,
+// unprotected images, others' kept video, others' kept images, and never one's
+// own. A minute of 720p is about 10 MB against an image's 200 KB, so left in one
+// class video does not compete with images for the ceiling, it takes it — fifty
+// clips crowd out some 2 500 pictures, and the pictures are what the feed is
+// mostly made of. Video is also the cheaper thing to lose: its segments are
+// fetched when somebody presses play, not scrolled past, so one evicted costs a
+// wait that was going to happen anyway, where an evicted image costs a hole in a
+// card that was already on screen.
+//
 // `keepRoom()` reports what is left under `totalBytes` for new kept blobs, so
 // background prefetching can stop before it fills the store rather than
 // racing eviction for the same bytes (src/net/media.js).
@@ -98,6 +109,7 @@ export class BlobStore extends Emitter {
   #totalBytes;
   #keep;
   #mine;
+  #video;
   #pinned = new Set(); // hashes kept for this session whatever keep() says
   #meta = new Map(); // hash -> { hash, bytes, lastUsed, stored }  (stored: lastUsed as persisted)
   #pruneTimer = null;
@@ -117,6 +129,7 @@ export class BlobStore extends Emitter {
    * @param {number}   [options.totalBytes]  ceiling on every blob held, kept ones included; omit to follow the quota
    * @param {Function} [options.keep]        (hash) => true for blobs evicted only as a last resort
    * @param {Function} [options.mine]        (hash) => true for blobs nothing may evict
+   * @param {Function} [options.video]       (hash) => true for part of a video: evicted before an image
    * @param {Function} [options.estimate]    () => Promise<{ quota, usage }>, for tests
    */
   constructor(backend, {
@@ -124,6 +137,7 @@ export class BlobStore extends Emitter {
     totalBytes = null,
     keep = () => false,
     mine = () => false,
+    video = () => false,
     estimate = defaultEstimate,
   } = {}) {
     super();
@@ -136,6 +150,7 @@ export class BlobStore extends Emitter {
     this.#fromQuota = cacheBytes == null && totalBytes == null;
     this.#keep = keep;
     this.#mine = mine;
+    this.#video = video;
     this.#estimate = estimate;
   }
 
@@ -223,12 +238,14 @@ export class BlobStore extends Emitter {
   }
 
   /**
-   * @param {Function} keep   (hash) => true for blobs evicted only as a last resort
-   * @param {Function} [mine] (hash) => true for blobs nothing may evict
+   * @param {Function} keep    (hash) => true for blobs evicted only as a last resort
+   * @param {Function} [mine]  (hash) => true for blobs nothing may evict
+   * @param {Function} [video] (hash) => true for part of a video: evicted before an image
    */
-  setKeep(keep, mine = null) {
+  setKeep(keep, mine = null, video = null) {
     this.#keep = keep;
     if (mine) this.#mine = mine;
+    if (video) this.#video = video;
     this.#checkPressure(); // what counts as kept, and as ours, just changed
   }
 
@@ -347,8 +364,8 @@ export class BlobStore extends Emitter {
 
   /**
    * Evict until the cache fits `cacheBytes` and everything fits `totalBytes`,
-   * least recently used first, unprotected blobs before kept ones and never
-   * our own. Returns the hashes removed.
+   * least recently used first, unprotected blobs before kept ones, video before
+   * images and never our own. Returns the hashes removed.
    */
   prune() {
     this.#pruning ??= this.#prune().finally(() => (this.#pruning = null));
@@ -362,10 +379,9 @@ export class BlobStore extends Emitter {
     // is re-read before it is enforced — but not on every prune, since a put
     // schedules one and estimating is not free.
     if (this.#fromQuota && Date.now() - this.#quotaReadAt > QUOTA_REFRESH_MS) await this.refreshQuota();
-    const oldestFirst = (a, b) => a.lastUsed - b.lastUsed;
     const metas = [...this.#meta.values()];
     let total = metas.reduce((n, meta) => n + meta.bytes, 0);
-    const cached = metas.filter((meta) => !this.#kept(meta.hash)).sort(oldestFirst);
+    const cached = this.#spendOrder(metas.filter((meta) => !this.#kept(meta.hash)));
     let cacheSize = cached.reduce((n, meta) => n + meta.bytes, 0);
     const removed = [];
 
@@ -382,9 +398,7 @@ export class BlobStore extends Emitter {
     // so a store made only of those stays over it — nothing here can fix that
     // without losing a picture that exists nowhere else.
     if (total > this.#totalBytes) {
-      const spendable = metas
-        .filter((meta) => this.#kept(meta.hash) && !this.#own(meta.hash))
-        .sort(oldestFirst);
+      const spendable = this.#spendOrder(metas.filter((meta) => this.#kept(meta.hash) && !this.#own(meta.hash)));
       for (const meta of spendable) {
         if (total <= this.#totalBytes) break;
         total -= meta.bytes;
@@ -403,6 +417,20 @@ export class BlobStore extends Emitter {
     }
     this.#checkPressure();
     return removed;
+  }
+
+  /**
+   * The order one class of blobs is spent in: video before images, least
+   * recently used first within each. Applied to the cache and to the spendable
+   * kept blobs alike, which is what turns the two steps above into the four
+   * classes of DESIGN.md §9.
+   */
+  #spendOrder(metas) {
+    const video = [];
+    const images = [];
+    for (const meta of metas) (this.#video(meta.hash) ? video : images).push(meta);
+    const oldestFirst = (a, b) => a.lastUsed - b.lastUsed;
+    return [...video.sort(oldestFirst), ...images.sort(oldestFirst)];
   }
 
   #schedulePrune() {

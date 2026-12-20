@@ -21,6 +21,13 @@
 // disagrees with the post it hangs from is refused, however well its hash
 // matches: the author promised 12 MB in a message they signed, and a manifest
 // listing 80 MB is that promise broken, not a transfer that went wrong.
+//
+// A verified manifest also says which of a video's blobs are its *opening*
+// (`OPENING_MS`), which is the part of §7.4's storage policy that has to be
+// derived from the format rather than decided per blob: a clip is ten megabytes
+// a minute, so what is kept of somebody else's is enough to start it and no
+// more. Whose video it is — and therefore whether that rule or "never evict"
+// applies — is a question about the follow graph, which `Media` answers.
 
 import { fromUtf8, isB64url } from './encoding.js';
 import { HASH_LENGTH } from './crypto.js';
@@ -35,6 +42,31 @@ export const SEGMENT_BYTES = LIMITS.manifestBytes;
 
 /** The only manifest version this build understands. */
 export const MANIFEST_VERSION = 1;
+
+/**
+ * What makes a video startable, and so what is kept of somebody else's
+ * (DESIGN.md §7.4): the manifest, the initialisation segment, and the media
+ * segments covering this much of the start. The rest of the clip lives in the
+ * cache and ages out, because keeping a followed author's video the way their
+ * images are kept fills the store with fifty clips.
+ *
+ * Both bounds, and the smaller wins. Time is what the rule is about — press
+ * play and it begins — but bytes are what it costs, and the two part company:
+ * a 2 s fragment is about 300 KB at 720p (§4.6) and six seconds of that is
+ * under a megabyte, while the same six seconds of a clip encoded at the top of
+ * `LIMITS.videoBytes` is four times as much. Bounding both makes the cost of
+ * following somebody who posts video predictable rather than a function of
+ * their encoder: about a megabyte a clip, so a hundred of them is a fifth of
+ * the default ceiling — the share the image cache already has.
+ *
+ * The first media segment is kept whatever its size: an opening that keeps
+ * nothing is not one. So the real worst case is a megabyte over, since the blob
+ * ceiling bounds that segment, and another two for an initialisation segment
+ * and a manifest at the same ceiling — the latter two being a kilobyte or two
+ * in any video an encoder of ours would write.
+ */
+export const OPENING_MS = 6_000;
+export const OPENING_BYTES = 1024 * 1024;
 
 // The codec string a player hands to `MediaSource.isTypeSupported`, e.g.
 // 'avc1.640028,mp4a.40.2' (RFC 6381). Bounded and held to a narrow charset
@@ -128,10 +160,30 @@ export function parseManifest(bytes, video) {
   });
 }
 
+/**
+ * The blobs a reader needs in order to start this video: the initialisation
+ * segment, without which nothing decodes, and the media segments covering
+ * `OPENING_MS` or `OPENING_BYTES`, whichever runs out first.
+ */
+function openingSegments(manifest) {
+  const hashes = new Set([manifest.init.h]);
+  let taken = 0;
+  let ms = 0;
+  let bytes = 0;
+  for (const seg of manifest.seg) {
+    if (taken > 0 && (ms >= OPENING_MS || bytes + seg.b > OPENING_BYTES)) break;
+    hashes.add(seg.h);
+    taken += 1;
+    ms += seg.ms;
+    bytes += seg.b;
+  }
+  return hashes;
+}
+
 export class VideoIndex {
   // manifest hash -> { declared, authors: Set, manifest: object|null, unplayable: boolean }
   #manifests = new Map();
-  // init or media segment hash -> { bytes, authors: Set }
+  // init or media segment hash -> { bytes, authors: Set, opening: boolean }
   #segments = new Map();
 
   /** Index every post already in `store`. */
@@ -208,12 +260,12 @@ export class VideoIndex {
    * `Media.addSource()` asks for, or null for a hash that is not part of a
    * video any stored post references.
    *
-   * `keep` is false for all of them, manifests included. Video gets a class of
-   * its own in the eviction order (§7.4) and that class does not exist yet;
-   * until it does, the honest answer is the one that protects nothing. It is
-   * also a safe answer today: a segment a peer served can be served again, and
-   * nothing writes a video of our own yet, so there is as yet no video here
-   * that only this device holds.
+   * `keep` is false for all of them, manifests included — and that is not the
+   * eviction policy, it is this source declining to have one. A source's `keep`
+   * means *never evict, at any pressure*, which is right for a DM attachment
+   * and wrong for every video blob: what video keeps depends on whose video it
+   * is (§7.4), and who we follow is not something this index can see. `Media`
+   * answers that question, from `referencedBy` and `isOpening` below.
    */
   blobRef(hash) {
     const ref = this.#manifests.get(hash);
@@ -221,6 +273,47 @@ export class VideoIndex {
     const segment = this.#segments.get(hash);
     if (segment) return { bytes: segment.bytes, author: first(segment.authors), keep: false, kind: 'segment' };
     return null;
+  }
+
+  /** True for a blob that is part of some video: a manifest or a segment. */
+  has(hash) {
+    return this.#manifests.has(hash) || this.#segments.has(hash);
+  }
+
+  /** True if a post by one of `authors` (a Set) reaches `hash`, as in `ImageIndex`. */
+  referencedBy(hash, authors) {
+    const ref = this.#manifests.get(hash) ?? this.#segments.get(hash);
+    if (!ref) return false;
+    for (const author of ref.authors) if (authors.has(author)) return true;
+    return false;
+  }
+
+  /**
+   * True for the blobs that make a video startable (§7.4): its manifest, its
+   * initialisation segment, and the media segments that open it. A segment
+   * shared between two videos opens them both if it opens either — one blob
+   * cannot be half kept.
+   *
+   * A manifest counts until it is read, since nothing else can be fetched
+   * before it, and then only if it checked out. One we know is unplayable is
+   * worth no bytes at all: no later reading of it can come out differently,
+   * here or on a peer we served it to.
+   */
+  isOpening(hash) {
+    const ref = this.#manifests.get(hash);
+    if (ref) return !ref.unplayable;
+    return this.#segments.get(hash)?.opening === true;
+  }
+
+  /**
+   * The opening blobs of one video, manifest included, or [] while its manifest
+   * has not been read — a caller that holds the answer has to ask again once it
+   * has (`Media` re-reads it when a manifest arrives).
+   */
+  openingOf(manifestHash) {
+    const ref = this.#manifests.get(manifestHash);
+    if (!ref?.manifest) return [];
+    return [manifestHash, ...openingSegments(ref.manifest)];
   }
 
   /**
@@ -245,6 +338,7 @@ export class VideoIndex {
   // ------------------------------------------------------------ internals
 
   #addSegments(manifest, author) {
+    const opening = openingSegments(manifest);
     for (const { h, b } of [manifest.init, ...manifest.seg]) {
       // Across two manifests the first declaration of a size wins, as it does
       // for a DM attachment (`ChatService.blobRef`): one hash is one sequence
@@ -252,10 +346,11 @@ export class VideoIndex {
       // it, and the hash check on `put` is what settles the argument either way.
       let segment = this.#segments.get(h);
       if (!segment) {
-        segment = { bytes: b, authors: new Set() };
+        segment = { bytes: b, authors: new Set(), opening: false };
         this.#segments.set(h, segment);
       }
       segment.authors.add(author);
+      if (opening.has(h)) segment.opening = true;
     }
   }
 }

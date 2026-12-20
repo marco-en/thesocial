@@ -9,6 +9,7 @@ import { ImageIndex, imageVariantsOf, posterOf } from '../src/core/images.js';
 import { Store } from '../src/core/store.js';
 import { MemoryBackend } from '../src/core/memory-backend.js';
 import { utf8 } from '../src/core/encoding.js';
+import { hashB64url } from '../src/core/crypto.js';
 import { createMediaNode, fakeVideo, until } from './helpers.js';
 
 const alice = await createIdentity();
@@ -226,6 +227,107 @@ test('videoOf', () => {
   assert.equal(videoOf({ type: 'post', body: { video: sample.video } }), sample.video);
 });
 
+// ------------------------------------------------------- what is kept of one
+
+/** Arbitrary bytes of a size, with the hash they must be stored under. */
+const blobOf = async (size, fill) => {
+  const bytes = new Uint8Array(size).map((_, i) => (i * 13 + fill) & 0xff);
+  return { bytes, hash: await hashB64url(bytes) };
+};
+
+/** A video long enough to have an opening and a body: ten 2 s fragments. */
+const longVideo = () => fakeVideo({ segments: 10, ms: 20_000 });
+
+test('the opening of a video is its manifest, its init segment and its first seconds', async () => {
+  const long = await longVideo();
+  const index = new VideoIndex(await storeWith([alice, { video: long.video }]));
+  const [init, ...media] = long.segments;
+
+  assert.equal(index.isOpening(long.video.hash), true, 'the manifest, before anything else can be found');
+  assert.deepEqual(index.openingOf(long.video.hash), [], 'though which blobs those are is not known yet');
+
+  assert.equal(index.addManifest(long.video.hash, long.manifest.bytes), true);
+  assert.deepEqual(index.openingOf(long.video.hash), [
+    long.video.hash,
+    init.hash,
+    ...media.slice(0, 3).map((seg) => seg.hash),
+  ]);
+  assert.equal(index.isOpening(init.hash), true);
+  assert.equal(index.isOpening(media[2].hash), true, 'six seconds in, at two seconds a fragment');
+  assert.equal(index.isOpening(media[3].hash), false, 'and the body of the clip is not');
+  assert.equal(index.isOpening(H('a')), false, 'nor is a hash this knows nothing of');
+});
+
+test('the opening stops at a megabyte, but never short of one segment', async () => {
+  // Six seconds of this is 1.8 MB, so bytes bind before time does.
+  const chunky = await fakeVideo({ segments: 5, segmentBytes: 600_000, ms: 20_000 });
+  const index = new VideoIndex(await storeWith([alice, { video: chunky.video }]));
+  assert.equal(index.addManifest(chunky.video.hash, chunky.manifest.bytes), true);
+  assert.deepEqual(index.openingOf(chunky.video.hash), [
+    chunky.video.hash,
+    chunky.segments[0].hash,
+    chunky.segments[1].hash,
+  ]);
+
+  // And a video whose first segment is a whole blob keeps it regardless: an
+  // opening that keeps nothing is not an opening.
+  const huge = await fakeVideo({ segments: 2, segmentBytes: SEGMENT_BYTES, ms: 8000 });
+  const other = new VideoIndex(await storeWith([alice, { video: huge.video }]));
+  assert.equal(other.addManifest(huge.video.hash, huge.manifest.bytes), true);
+  assert.equal(other.isOpening(huge.segments[1].hash), true, 'the first media segment, over budget by itself');
+  assert.equal(other.isOpening(huge.segments[2].hash), false);
+});
+
+test('a manifest that cannot be used is worth no bytes at all', async () => {
+  const index = new VideoIndex(await storeWith([alice, { video: sample.video }]));
+  assert.equal(index.isOpening(sample.video.hash), true);
+  index.addManifest(sample.video.hash, utf8('{'));
+  assert.equal(index.isOpening(sample.video.hash), false, 'no later reading of it comes out differently');
+});
+
+test('the cache spends video before images, however recently used', async () => {
+  const picture = await blobOf(400, 1);
+  const segment = await blobOf(400, 2);
+  const blobs = await new BlobStore(new MemoryBackend(), {
+    cacheBytes: 600,
+    video: (hash) => hash === segment.hash,
+  }).open();
+  await blobs.put(picture.hash, picture.bytes);
+  await new Promise((r) => setTimeout(r, 2));
+  await blobs.put(segment.hash, segment.bytes); // newer, and still the first to go
+
+  assert.deepEqual(await blobs.prune(), [segment.hash]);
+  assert.ok(blobs.has(picture.hash), 'the older image stays: a card on screen loses more by losing it');
+});
+
+test('past the ceiling, others’ video goes before others’ images, and ours before nothing', async () => {
+  const mine = await blobOf(400, 1);
+  const theirClip = await blobOf(400, 2);
+  const theirPicture = await blobOf(400, 3);
+  const stranger = await blobOf(400, 4);
+  const kept = new Set([mine.hash, theirClip.hash, theirPicture.hash]);
+  const video = new Set([mine.hash, theirClip.hash, stranger.hash]);
+  const blobs = await new BlobStore(new MemoryBackend(), {
+    cacheBytes: 10_000, // big enough never to bite, so only the total ceiling acts
+    totalBytes: 800,
+    keep: (hash) => kept.has(hash),
+    mine: (hash) => hash === mine.hash,
+    video: (hash) => video.has(hash),
+  }).open();
+  // Oldest first, so that last-used order cannot explain the result below.
+  for (const blob of [theirPicture, theirClip, stranger, mine]) {
+    await blobs.put(blob.hash, blob.bytes);
+    await new Promise((r) => setTimeout(r, 2));
+  }
+
+  // 1600 held against 800: the stranger's segment is unprotected, so it goes
+  // first whatever class it is in; then the kept video, while the kept image
+  // survives although it is the least recently used thing here.
+  assert.deepEqual(await blobs.prune(), [stranger.hash, theirClip.hash]);
+  assert.ok(blobs.has(theirPicture.hash) && blobs.has(mine.hash));
+  assert.deepEqual(await blobs.prune(), [], 'nothing more it is allowed to take');
+});
+
 // ------------------------------------------------------------ the poster
 
 test('a poster is an image as far as the index is concerned', async () => {
@@ -295,10 +397,59 @@ test('Media reads a manifest as it arrives, and only then asks for segments', as
   media.request(segment.hash);
   assert.notEqual(media.status(segment.hash), 'idle', 'now it is wanted');
 
-  // Video bytes are cache class for everybody until §7.4's eviction class
-  // exists, their own author included.
+  // A stranger's video: fetched because somebody asked, cached, and nothing
+  // here is obliged to hold any of it (§7.4).
   assert.equal(media.keeps(segment.hash), false);
   assert.equal(media.keepsOwn(segment.hash), false);
+  media.stop();
+});
+
+test('a followed author’s video is kept as far as its opening, and cached past it', async () => {
+  const long = await longVideo();
+  const { media, blobs, store, identity } = await createMediaNode({ media: { prefetch: 'never' } });
+  await store.publish(alice, 'post', { video: long.video });
+  await store.publish(identity, 'follow', { target: alice.id, following: true });
+  const [init, ...segments] = long.segments;
+
+  assert.equal(media.keeps(long.video.hash), true, 'the manifest first: nothing is findable without it');
+  await blobs.put(long.video.hash, long.manifest.bytes);
+  await until(() => media.videos.manifest(long.video.hash), { message: 'the manifest to be read' });
+
+  assert.equal(media.keeps(init.hash), true);
+  assert.equal(media.keeps(segments[0].hash), true);
+  assert.equal(media.keeps(segments[9].hash), false, 'the body of the clip ages out of the cache');
+  assert.equal(media.keepsOwn(init.hash), false, 'and their device, and their other followers, hold it too');
+  assert.equal(media.isVideo(init.hash), true);
+  assert.equal(media.isVideo(long.video.poster.hash), false, 'the poster is an image, on the image budget');
+  media.stop();
+});
+
+test('a video of our own is kept whole, because nobody else is obliged to hold it', async () => {
+  const long = await longVideo();
+  const { media, blobs, store, identity } = await createMediaNode({ media: { prefetch: 'never' } });
+  await store.publish(identity, 'post', { video: long.video });
+  await blobs.put(long.video.hash, long.manifest.bytes);
+  await until(() => media.videos.manifest(long.video.hash), { message: 'the manifest to be read' });
+
+  const last = long.segments.at(-1);
+  assert.equal(media.keeps(last.hash), true);
+  assert.equal(media.keepsOwn(last.hash), true, 'the far end of it included — this is what can fill the store (§9)');
+  media.stop();
+});
+
+test('a video we passed on: our followers get its opening out of us, not the clip', async () => {
+  const long = await longVideo();
+  const { media, blobs, store, identity } = await createMediaNode({ media: { prefetch: 'never' } });
+  const post = await store.publish(alice, 'post', { video: long.video });
+  await blobs.put(long.video.hash, long.manifest.bytes);
+  await until(() => media.videos.manifest(long.video.hash), { message: 'the manifest to be read' });
+  const [init, ...segments] = long.segments;
+  assert.equal(media.keeps(init.hash), false, 'a stranger’s, to begin with');
+
+  await store.publish(identity, 'rewisp', { target: { id: post.id, author: alice.id }, value: true });
+  assert.equal(media.keeps(init.hash), true);
+  assert.equal(media.keeps(segments[9].hash), false, 'its opening, and no further');
+  assert.equal(media.keepsOwn(init.hash), false, 'passing a video on does not make it unevictable (§9)');
   media.stop();
 });
 

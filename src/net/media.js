@@ -14,25 +14,40 @@
 //   - Everything else is fetched when the UI asks (a post near the screen,
 //     the viewer zooming in) and lives in the cache.
 //
-// Video (DESIGN.md §4.5, §7.4) is half here. A video's poster is an ordinary
-// image and goes through everything above unchanged; its manifest and segments
-// are references no log spells out, so they come from a `VideoIndex` behind
-// `addSource()`, which this reads a manifest into as soon as the blob arrives.
-// The policy that belongs with them — a class of its own in the eviction order,
-// a `playing` priority with a readahead window, keeping the opening rather than
-// the whole — is not written yet, so a video's bytes are cache class for
-// everyone, including their author, and nothing prefetches them.
+// Video (DESIGN.md §4.5, §7.4) is most of the way here. A video's poster is an
+// ordinary image and goes through everything above unchanged; its manifest and
+// segments are references no log spells out, so they come from a `VideoIndex`
+// behind `addSource()`, which this reads a manifest into as soon as the blob
+// arrives. What is kept of a video differs from an image in both directions:
 //
-// Two of those are kept with different force (src/core/blobs.js): a followed
-// author's image can be fetched from the network again, so the ceiling may
-// spend it, while your own images and DM attachments have no other holder and
-// nothing evicts them. `keeps()` answers the first, `keepsOwn()` the second.
+//   - all of our own, as with an image, since nobody else is obliged to hold it;
+//   - of a followed author's, or of one we passed on, **only the opening** —
+//     the manifest, the initialisation segment and the first few seconds
+//     (`OPENING_MS`). The body of the clip is cache and ages out. Kept whole
+//     the way their images are, fifty clips would be the store;
+//   - nothing of a stranger's, as with an image.
+//
+// `isVideo()` is the third thing the blob store asks, beside `keeps()` and
+// `keepsOwn()`: it is what puts video ahead of images in the eviction order
+// (§9), so the two do not compete for the ceiling at ten megabytes a minute
+// against two hundred kilobytes a picture.
+//
+// Still missing from §7.4: the `playing` priority with its readahead window,
+// rarest-first, `bhave`, and prefetching — no video byte is fetched here until
+// a screen asks for one, which is deliberate and is also why keeping the
+// opening costs nothing until something plays.
+//
+// Kept comes in two strengths (src/core/blobs.js), for images and video alike:
+// a followed author's image, or the opening of their video, can be fetched from
+// the network again, so the ceiling may spend it, while your own and DM
+// attachments have no other holder and nothing evicts them. `keeps()` answers
+// the first, `keepsOwn()` the second.
 //
 // Events: 'change' (hash) when a blob's status changes.
 
 import { Emitter } from '../core/emitter.js';
 import { ImageIndex, imageVariantsOf, imagesOf } from '../core/images.js';
-import { VideoIndex } from '../core/videos.js';
+import { VideoIndex, videoOf } from '../core/videos.js';
 import { quoteOf, rewispOf } from '../core/refs.js';
 import { linkDevices } from '../core/devices.js';
 import { followsOf } from '../core/views.js';
@@ -55,6 +70,7 @@ export class Media extends Emitter {
   #keepers = null; // Set(every log of me and of the people I follow)
   #ownLogs = null; // Set(my logs only): the subset of #keepers nothing may evict
   #passedOn = null; // Set(hash): the images of posts I rewisped or quoted
+  #passedOnVideo = null; // Set(hash): the opening blobs of the videos in those posts
   #targets = null; // [message id]: posts me and my follows passed on, newest first
   #targetIds = null; // the same ids, for lookups
   #prefetchTimer = null;
@@ -88,6 +104,7 @@ export class Media extends Emitter {
     this.#blobs.setKeep(
       (hash) => this.keeps(hash),
       (hash) => this.keepsOwn(hash),
+      (hash) => this.isVideo(hash),
     );
     this.#unsubscribe.push(
       this.#store.on('message', (entry) => this.#onMessage(entry)),
@@ -163,6 +180,7 @@ export class Media extends Emitter {
   keeps(hash) {
     if (!this.#keepers) this.#rebuild();
     if (this.#passedOn.has(hash) || this.#index.referencedBy(hash, this.#keepers)) return true;
+    if (this.#keepsVideo(hash)) return true;
     return this.#fromSources(hash)?.keep === true;
   }
 
@@ -176,7 +194,20 @@ export class Media extends Emitter {
   keepsOwn(hash) {
     if (!this.#keepers) this.#rebuild();
     if (this.#passedOn.has(hash) || this.#index.referencedBy(hash, this.#ownLogs)) return true;
+    // A video of our own, all of it: §7.4's opening rule is for other people's,
+    // whose bytes are on their device as well as ours.
+    if (this.#videos.referencedBy(hash, this.#ownLogs)) return true;
     return this.#fromSources(hash)?.keep === true;
+  }
+
+  /**
+   * True for a blob that is part of a video rather than an image: its manifest
+   * or one of its segments, but not its poster, which is an image by design
+   * (§4.5). The blob store asks in order to spend video before images
+   * (DESIGN.md §9).
+   */
+  isVideo(hash) {
+    return this.#videos.has(hash);
   }
 
   setPrefetch(mode) {
@@ -224,7 +255,13 @@ export class Media extends Emitter {
     if (!this.#videos.needsManifest(hash) || !this.#blobs.has(hash)) return;
     this.#blobs
       .get(hash)
-      .then((bytes) => bytes && this.#videos.addManifest(hash, bytes) && this.emit('change', hash))
+      .then((bytes) => {
+        if (!bytes || !this.#videos.addManifest(hash, bytes)) return;
+        // The video is a list of blobs now, so which of them we keep has an
+        // answer it did not have a moment ago (§7.4).
+        this.#invalidate();
+        this.emit('change', hash);
+      })
       .catch(() => {});
   }
 
@@ -245,11 +282,36 @@ export class Media extends Emitter {
     }
   }
 
+  /**
+   * What §7.4 keeps of a video, which is not what §7.2 keeps of an image:
+   *
+   *   - all of our own. Nobody else is obliged to hold it, which is the same
+   *     reason our images are never evicted;
+   *   - the opening of a followed author's, or of a post we passed on — enough
+   *     that pressing play starts at once, while the rest of the clip stays in
+   *     the cache. A minute of 720p is about 10 MB, so keeping fifty of them
+   *     whole is a store that holds video and nothing else;
+   *   - nothing of a stranger's.
+   *
+   * A post we passed on is the one place this departs from the image rule,
+   * which makes such a post's blobs *our own* (§4.3): a rewisp is one tap, and
+   * the class nothing may evict is the one state the store cannot recover from
+   * (§9), so it stays bounded by what we wrote rather than by what we shared.
+   * Our followers still get an opening out of us, which is what a rewisp owes
+   * them.
+   */
+  #keepsVideo(hash) {
+    if (this.#videos.referencedBy(hash, this.#ownLogs)) return true;
+    if (!this.#videos.isOpening(hash)) return false;
+    return this.#passedOnVideo.has(hash) || this.#videos.referencedBy(hash, this.#keepers);
+  }
+
   /** Forget what we keep; it is rebuilt on the next question and before prefetching. */
   #invalidate() {
     this.#keepers = null;
     this.#ownLogs = null;
     this.#passedOn = null;
+    this.#passedOnVideo = null;
     this.#schedulePrefetch();
   }
 
@@ -259,6 +321,7 @@ export class Media extends Emitter {
     this.#ownLogs = new Set(links.logsOf(this.#me));
     this.#keepers = new Set([...this.#ownLogs, ...follows.flatMap((person) => links.logsOf(person))]);
     this.#passedOn = new Set();
+    this.#passedOnVideo = new Set();
     this.#targets = [];
     for (const person of [this.#me, ...follows]) {
       for (const id of this.#passedOnBy(links, person)) {
@@ -267,9 +330,14 @@ export class Media extends Emitter {
         // we follow passed on is prefetched with the feed, not kept.
         if (person !== this.#me) continue;
         // Posters included: a post we passed on is ours to serve, and a video's
-        // poster is an image like any other (§4.5). Its segments are not here,
-        // because nothing keeps video bytes yet (§7.4).
-        for (const variant of imageVariantsOf(this.#store.get(id)?.msg)) this.#passedOn.add(variant.hash);
+        // poster is an image like any other (§4.5).
+        const msg = this.#store.get(id)?.msg;
+        for (const variant of imageVariantsOf(msg)) this.#passedOn.add(variant.hash);
+        // The video's own bytes go in the weaker set (see #keepsVideo), and
+        // only its opening — which is known once the manifest has been read,
+        // and not before, so #readManifest invalidates this.
+        const video = videoOf(msg);
+        if (video) for (const hash of this.#videos.openingOf(video.hash)) this.#passedOnVideo.add(hash);
       }
     }
     this.#targetIds = new Set(this.#targets);

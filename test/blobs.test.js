@@ -1,8 +1,9 @@
 // The blob store's ceilings and what it reports about them (DESIGN.md §9).
 //
-// Eviction order itself is covered by test/images.test.js and
-// test/blob-exchange.test.js; what is here is the part that follows the
-// browser's granted quota, and the pressure the interface shows.
+// Eviction order itself is covered by test/images.test.js, test/videos.test.js
+// (where video's own class in that order is) and test/blob-exchange.test.js;
+// what is here is the part that follows the browser's granted quota, and the
+// pressure the interface shows.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
