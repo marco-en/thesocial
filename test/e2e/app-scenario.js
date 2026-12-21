@@ -150,8 +150,68 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       await bob.page.waitFor(bob.postExpr('Hello from Alice! 👋'), { message: "alice's post in bob's home" });
     });
 
+    // Notifications (docs/NOTIFICATIONS.md §4). Bob follows Alice and Alice
+    // does not follow Bob, which is exactly the asymmetry the two sections are
+    // about: her like reaches his bell, his does not reach hers.
+    await step('a like from someone you follow raises the bell, and opening the screen clears it', async () => {
+      await bob.go('#/home');
+      await post(bob, 'Anyone there?');
+      await bob.page.waitFor(`document.querySelector('.bell')?.dataset.count === '0'`, { message: "bob's bell starts empty" });
+
+      await alice.go('#/everyone');
+      await alice.page.waitFor(alice.postExpr('Anyone there?', `?.querySelector('.like')`), { message: "bob's post at alice" });
+      await alice.page.evaluate(alice.postExpr('Anyone there?', `.querySelector('.like').click()`));
+
+      // While the app is open it is also one line at the foot of the screen.
+      await bob.page.waitFor(`document.querySelector('.toast')?.textContent === 'Alice liked your post'`, { message: 'the toast at bob' });
+      await bob.page.waitFor(`document.querySelector('.bell')?.dataset.count === '1'`, { message: "alice's like on bob's bell" });
+
+      await bob.go('#/notifications');
+      await bob.page.waitFor(`document.querySelector('.notice.like .notice-line')?.textContent === 'Alice liked your post'`, {
+        message: 'the row at bob',
+      });
+      // The row carries the post it is about, and the post opens its thread.
+      const row = `document.querySelector('.notice.like')`;
+      await bob.page.waitFor(`${row}.querySelector('.post-text')?.textContent === 'Anyone there?'`, { message: 'the post in the row' });
+      await bob.page.waitFor(`document.querySelector('.bell')?.dataset.count === '0'`, { message: 'opening the screen clears the bell' });
+      await bob.page.evaluate(`${row}.querySelector('.time').click()`);
+      await bob.page.waitFor(`location.hash.startsWith('#/p/') && document.querySelector('.post.current .post-text')?.textContent === 'Anyone there?'`, {
+        message: 'the row opens the post',
+      });
+      await bob.go('#/home');
+    });
+
+    await step('a stranger’s like is under Everyone, and counts only if this device asks', async () => {
+      // Bob liked Alice's first post and she does not follow him.
+      await alice.go('#/home');
+      await alice.page.waitFor(`document.querySelector('.bell')?.dataset.count === '0'`, { message: "a stranger never lights alice's bell" });
+
+      await alice.go('#/network');
+      const everyoneToo = '.notices-settings input[name="noticesEveryone"]';
+      await alice.page.waitFor(`document.querySelector('${everyoneToo}') && !document.querySelector('${everyoneToo}').checked`, {
+        message: 'counting everyone is off by default',
+      });
+      await alice.page.evaluate(`document.querySelector('${everyoneToo}').click()`);
+      // Two: bob liked her post, and bob followed her.
+      await alice.page.waitFor(`document.querySelector('.bell')?.dataset.count === '2'`, { message: 'asked for, and counted' });
+      await alice.page.evaluate(`document.querySelector('${everyoneToo}').click()`);
+      await alice.page.waitFor(`document.querySelector('.bell')?.dataset.count === '0'`, { message: 'and off again' });
+
+      await alice.go('#/notifications');
+      await alice.page.waitFor(`document.querySelector('.empty')`, { message: 'nothing from the people alice follows' });
+      await alice.click('.section-chip.everyone');
+      await alice.page.waitFor(`document.querySelector('.notice.like .notice-line')?.textContent === 'Bob liked your post'`, {
+        message: "bob's like under Everyone",
+      });
+      await alice.page.waitFor(`document.querySelector('.notice.follow .notice-line')?.textContent === 'Bob followed you'`, {
+        message: 'a new follower is a notice too, and has no post attached',
+      });
+      await alice.page.waitFor(`!document.querySelector('.notice.follow .post')`, { message: 'nothing of hers is attached to a follow' });
+      await alice.go('#/home');
+    });
+
     await step('no stray "null" or "undefined" text in any section', async () => {
-      for (const hash of ['#/home', '#/everyone', '#/people', '#/network', '#/me']) {
+      for (const hash of ['#/home', '#/everyone', '#/people', '#/notifications', '#/network', '#/me']) {
         await bob.go(hash);
         await new Promise((r) => setTimeout(r, 150));
         const stray = await bob.page.evaluate(

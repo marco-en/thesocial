@@ -19,6 +19,7 @@ export const messages = {
   'nav.everyone': 'الجميع',
   'nav.people': 'الأشخاص',
   'nav.messages': 'الرسائل',
+  'nav.notifications': 'الإشعارات',
   'nav.network': 'الشبكة',
   'nav.profile': 'ملفي',
   'nav.sections': 'الأقسام',
@@ -78,6 +79,26 @@ export const messages = {
 
   'everyone.intro': 'كل منشور وصل إلى هذا الجهاز، الأحدث أولاً.',
   'everyone.empty': 'لا منشورات بعد. اتصل بنظراء من قسم «الشبكة»، أو اكتب أول منشور.',
+
+  'notices.like': 'أعجب {who} بمنشورك',
+  'notices.rewisp': 'أعاد {who} نشر منشورك',
+  'notices.reply': 'رد {who} عليك',
+  'notices.follow': 'تابعك {who}',
+  'notices.whoTwo': '{first} و{second}',
+  'notices.whoMany': {
+    zero: '{first}',
+    one: '{first} وشخص آخر',
+    two: '{first} وشخصان آخران',
+    few: '{first} و{count} آخرون',
+    many: '{first} و{count} آخرين',
+    other: '{first} و{count} آخر',
+  },
+  'notices.sectionFollows': 'الأشخاص الذين تتابعهم',
+  'notices.sectionEveryone': 'الجميع',
+  'notices.everyoneIntro':
+    'يستطيع أي شخص إنشاء هوية، لذا تبقى هنا الإعجابات والردود والمتابعات ممن لا تتابعهم، حيث لا تُحتسب في أي عدّاد.',
+  'notices.empty': 'لا شيء بعد. تظهر هنا إعجابات وإعادات نشر وردود ومتابعون جدد من الأشخاص الذين تتابعهم.',
+  'notices.emptyEveryone': 'لا شيء من الآخرين.',
 
   'people.followById': 'المتابعة بالمعرِّف',
   'people.pasteId': 'الصق معرِّف أحدهم',
@@ -469,6 +490,14 @@ export const messages = {
   'network.videosAlways': 'الفيديو كاملاً',
   'network.videosOpening': 'الثواني الأولى',
   'network.videosNever': 'أبداً',
+
+  'network.notices': 'الإشعارات',
+  'network.noticesInApp': 'إشعارات داخل التطبيق',
+  'network.noticesInAppDesc':
+    'عدد على الجرس، وعلى أيقونة التطبيق حيث يكون مثبتاً، وسطر أسفل الشاشة عندما يحدث شيء وأنت هنا.',
+  'network.noticesEveryone': 'احسب «الجميع» أيضاً',
+  'network.noticesEveryoneDesc':
+    'يستطيع أي شخص إنشاء هوية، لذا يُحتسب افتراضياً الأشخاص الذين تتابعهم وحدهم. ويبقى ما فعله الآخرون في شاشة الإشعارات.',
 
   'network.invite': 'رمز الدعوة',
   'network.inviteDesc':

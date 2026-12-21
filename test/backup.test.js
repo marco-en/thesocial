@@ -5,6 +5,8 @@ import { MemoryBackend } from '../src/core/memory-backend.js';
 import { BlobStore } from '../src/core/blobs.js';
 import { createIdentity, loadOrCreateIdentity } from '../src/core/identity.js';
 import { BackupError, MIN_PASSWORD_LENGTH, createBackup, createBackupService, openBackup, restoreBackup } from '../src/core/backup.js';
+import { buildViews } from '../src/core/views.js';
+import { buildNotices } from '../src/core/notices.js';
 import { createDevice, fakeImage } from './helpers.js';
 
 const FAST = 1000; // PBKDF2 iterations for tests only
@@ -140,6 +142,39 @@ test('restoring over the same identity only adds what is missing', async () => {
   await alice.store.publish(alice.identity, 'post', { text: 'after the backup' });
   assert.deepEqual(await restoreBackup(opened, alice), { added: 0, images: 2, messages: 0 });
   assert.equal(alice.store.latest(alice.identity.id).seq, 5);
+});
+
+test('a restore leaves nothing unseen in the notifications screen', async () => {
+  // Every restored message gets a fresh `receivedAt`, which is what a notice
+  // is measured as new against (docs/NOTIFICATIONS.md §4.4), so the last step
+  // of a restore is to say that none of it is news.
+  const alice = await aliceDevice();
+  const bob = await createIdentity();
+  const mine = alice.store.entries(alice.identity.id).find((e) => e.msg.type === 'post');
+  const opened = await openBackup((await backupOf(alice)).bytes, PASSWORD);
+
+  // The browser restored into has been running for a while and replicated
+  // bob's log — a year of likes of posts that only now become alice's.
+  const phone = await device();
+  const firstLaunch = Date.now() - 1;
+  await phone.store.publish(bob, 'like', { target: mine.id, value: true });
+  await phone.store.publish(bob, 'follow', { target: alice.identity.id, following: true });
+
+  await restoreBackup(opened, phone);
+  const seenAt = (await phone.backend.getMeta('settings'))?.noticesSeenAt;
+  assert.ok(seenAt >= firstLaunch, 'the seen mark is set to now');
+
+  const views = buildViews(phone.store, alice.identity.id);
+  assert.equal(buildNotices(views, { seenAt }).notices.length, 2, 'the rows are there to read');
+  assert.equal(buildNotices(views, { seenAt }).notices.filter((n) => n.unseen).length, 0, 'and none of it is news');
+  // Without the mark, every one of them would have arrived as a notification.
+  assert.equal(buildNotices(views, { seenAt: firstLaunch }).notices.filter((n) => n.unseen).length, 2);
+
+  // A failed restore leaves the mark alone: nothing of it was accepted.
+  const fresh = await device();
+  await fresh.backend.setMeta('settings', { noticesSeenAt: 5 });
+  await assert.rejects(restoreBackup({ ...opened, messages: [{ nonsense: true }] }, fresh));
+  assert.equal((await fresh.backend.getMeta('settings')).noticesSeenAt, 5);
 });
 
 test('the service remembers the last backup', async () => {

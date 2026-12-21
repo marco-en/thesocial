@@ -10,6 +10,11 @@
 // they answer, rewisps folded into one feed item per post. All of it describes
 // what this device happens to hold — a thread lives in the log of everyone who
 // replied, so a reply count is "replies here", never a total.
+//
+// And the events a notification is made of (docs/NOTIFICATIONS.md §4.1): the
+// likes, reposts, replies and follows that are about something of mine. They
+// are read from the same loop as everything else and shaped into rows
+// elsewhere (src/core/notices.js) — nothing about them is published or stored.
 
 import { linkDevices } from './devices.js';
 import { quoteOf, replyOf, rewispOf } from './refs.js';
@@ -20,6 +25,13 @@ export const SHORT_ID_LENGTH = 8;
 // entry's ancestors. Deep enough for any readable thread, and a stop in case a
 // client ever writes a chain designed to be endless.
 const MAX_THREAD_DEPTH = 64;
+
+/**
+ * How many notice events are carried out of a build (NOTIFICATIONS.md §4.2),
+ * newest first. Everything that grows with the network is bounded, and this one
+ * is bounded twice: the rows built from these are capped again (notices.js).
+ */
+export const MAX_NOTICE_EVENTS = 500;
 
 /** Sort time: the author's claim, but never later than when we received it. */
 export const sortTime = (entry) => Math.min(entry.msg.ts, entry.receivedAt ?? entry.msg.ts);
@@ -106,6 +118,12 @@ export function buildViews(store, me, { hidden = () => false } = {}) {
   const rewispsByPerson = new Map(); // person -> [{ entry, target }], newest first
   const entries = new Map(); // message id -> entry, counting messages only
   const people = new Set(); // every person with a log
+  // Events that may be about me (NOTIFICATIONS.md §4.1), collected as the logs
+  // are read and resolved below: { kind, entry, person, id, ref }. `id` is the
+  // message of mine it concerns and `ref` the pointer the event itself carries,
+  // which a like has not got — a like's `target` is a bare id, so whether it is
+  // about me is a question only the finished `entries` map can answer (§4.2).
+  const candidates = [];
 
   for (const author of store.authors()) {
     const person = personOf(author);
@@ -121,30 +139,55 @@ export function buildViews(store, me, { hidden = () => false } = {}) {
           const reply = replyOf(entry.msg);
           const counts = reply ? replyCounts : postCounts;
           counts.set(person, (counts.get(person) ?? 0) + 1);
-          if (reply) addToList(replies, reply.parent.id, entry);
+          if (reply) {
+            addToList(replies, reply.parent.id, entry);
+            // Answering something of mine. The parent ref names the log it
+            // lives in, so this is answerable here and now, and it stays a
+            // notice even where the parent itself has not arrived (§4.3).
+            if (person !== me && personOf(reply.parent.author) === me) {
+              candidates.push({ kind: 'reply', entry, person, id: reply.parent.id, ref: reply.parent });
+            }
+          }
         } else if (type === 'profile' && log === person) {
           profiles.set(person, { name: body.name.trim(), bio: body.bio ?? '', enc: body.enc, seq });
         }
       }
     }
 
-    const following = new Map(); // target -> bool, last value wins
-    const liked = new Map(); // message id -> bool, last value wins
+    // Each of these keeps the entry its latest value came from, because a
+    // notice is a thing that happened at a time, and the time is the entry's
+    // (§4.4). The value is what decides whether there is anything to tell: an
+    // unlike leaves nothing behind, so nothing has to remember it once was on.
+    const following = new Map(); // target -> { on, entry }, last value wins
+    const liked = new Map(); // message id -> { on, entry }, last value wins
     const rewisped = new Map(); // message id -> { on, entry, target }, last wins
     const blocking = new Map(); // target -> bool, last value wins
     for (const entry of byTime(store, links, person, ['follow', 'like', 'rewisp', 'block'])) {
       const { msg } = entry;
-      if (msg.type === 'like') liked.set(msg.body.target, msg.body.value);
+      if (msg.type === 'like') liked.set(msg.body.target, { on: msg.body.value, entry });
       else if (msg.type === 'rewisp') rewisped.set(msg.body.target.id, { on: msg.body.value, entry, target: msg.body.target });
       else if (msg.type === 'block') {
         // Blocking yourself is ignored, not refused (§7.3).
         if (personOf(msg.body.target) !== person) blocking.set(personOf(msg.body.target), msg.body.value);
-      } else if (personOf(msg.body.target) !== person) following.set(personOf(msg.body.target), msg.body.following);
+      } else if (personOf(msg.body.target) !== person) {
+        following.set(personOf(msg.body.target), { on: msg.body.following, entry });
+      }
     }
-    const targets = new Set([...following].filter(([, on]) => on).map(([target]) => target));
+    const targets = new Set([...following].filter(([, { on }]) => on).map(([target]) => target));
     follows.set(person, targets);
     for (const target of targets) addToSet(followers, target, person);
-    for (const [target, on] of liked) if (on) addToSet(likes, target, person);
+    for (const [target, { on }] of liked) if (on) addToSet(likes, target, person);
+    // The rest of the notice candidates, from the values that won. Your own
+    // actions are never a notice, whichever device of yours did them.
+    if (person !== me) {
+      for (const [id, { on, entry }] of liked) if (on) candidates.push({ kind: 'like', entry, person, id, ref: null });
+      for (const [id, { on, entry, target }] of rewisped) {
+        if (on && personOf(target.author) === me) candidates.push({ kind: 'rewisp', entry, person, id, ref: target });
+      }
+      for (const [target, { on, entry }] of following) {
+        if (on && target === me) candidates.push({ kind: 'follow', entry, person, id: null, ref: null });
+      }
+    }
     const blocked = new Set([...blocking].filter(([, on]) => on).map(([target]) => target));
     blocks.set(person, blocked);
     for (const target of blocked) addToSet(blockedBy, target, person);
@@ -236,6 +279,47 @@ export function buildViews(store, me, { hidden = () => false } = {}) {
 
   const rewispEventsOf = (person) => (rewispsByPerson.get(person) ?? []).map((event) => ({ person, ...event }));
 
+  /**
+   * The candidates that really are about me, newest first
+   * (NOTIFICATIONS.md §4.1): { kind, entry, person, about, target, time }.
+   *
+   *   kind    'like' | 'rewisp' | 'reply' | 'follow'
+   *   entry   the event itself — the like, the repost, the reply
+   *   person  who did it, never me and never anyone hidden
+   *   about   my message it concerns, as an entry, or null
+   *   target  the ref of that message, for looking it up when it is not held;
+   *           null for a follow, which concerns no message at all
+   *   time    `sortTime` of the event, which is what the rows are ordered by;
+   *           whether it is *new* is `entry.receivedAt`, and nothing else (§4.4)
+   *
+   * It runs after the loop above rather than in it, because `entries` is only
+   * complete here: a like of my post can be read before the post is indexed.
+   * Computed once per build, and only if somebody asks.
+   */
+  let noticeEvents = null;
+  function resolveNotices() {
+    const out = [];
+    for (const candidate of candidates) {
+      const { kind, entry, person, id, ref } = candidate;
+      if (isHidden(person)) continue;
+      if (kind === 'follow') {
+        out.push({ kind, entry, person, about: null, target: null, time: sortTime(entry) });
+        continue;
+      }
+      const about = entries.get(id) ?? null;
+      // Held wins over claimed: a reply or repost can name any log as its
+      // target's, so once the message itself is here, it says whose it is.
+      if (about && (authorOf(about) !== me || about.msg.type !== 'post')) continue;
+      // A like of something this device does not hold is not a notice — it
+      // cannot be, there is nothing to say it is about (§4.1). It becomes one
+      // by itself when the post arrives, because none of this is stored.
+      if (!about && !ref) continue;
+      out.push({ kind, entry, person, about, target: about ? { id: about.id, author: about.msg.author } : ref, time: sortTime(entry) });
+    }
+    out.sort((a, b) => b.time - a.time || (a.entry.id < b.entry.id ? -1 : 1));
+    return out.slice(0, MAX_NOTICE_EVENTS);
+  }
+
   const view = {
     me,
     profiles,
@@ -280,6 +364,9 @@ export function buildViews(store, me, { hidden = () => false } = {}) {
     },
     /** True if this person is blocked or muted here: kept out of feeds and listings. */
     isHidden,
+
+    /** What happened to something of mine, newest first (see resolveNotices). */
+    noticeEvents: () => (noticeEvents ??= resolveNotices()),
 
     /** The entry with this id if this device holds it and it counts, else null. */
     entryOf: (id) => entries.get(id) ?? null,

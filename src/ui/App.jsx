@@ -9,6 +9,7 @@ import { ViewsProvider, useViews } from './state/views.jsx';
 import { ChatsProvider, useConversation } from './state/chats.jsx';
 import { RefsProvider } from './state/refs.jsx';
 import { ToastProvider } from './state/toast.jsx';
+import { NoticesProvider } from './state/notices.jsx';
 import { AppShell } from './layout/AppShell.jsx';
 import { HomePage } from './pages/HomePage.jsx';
 import { EveryonePage } from './pages/EveryonePage.jsx';
@@ -16,6 +17,7 @@ import { PeoplePage } from './pages/PeoplePage.jsx';
 import { MessagesPage } from './pages/MessagesPage.jsx';
 import { ConversationPage } from './pages/ConversationPage.jsx';
 import { GroupPage } from './pages/GroupPage.jsx';
+import { NoticesPage } from './pages/NoticesPage.jsx';
 import { NetworkPage } from './pages/network/NetworkPage.jsx';
 import { ProfilePage } from './pages/ProfilePage.jsx';
 import { PersonPage } from './pages/PersonPage.jsx';
@@ -28,9 +30,14 @@ export function App({ services }) {
         <ChatsProvider>
           <RefsProvider>
             <ToastProvider>
-              <HashRouter>
-                <AppRoutes />
-              </HashRouter>
+              {/* After the toast, which a new notice raises, and after the
+                  conversations, which decide what counts as someone you
+                  follow (docs/NOTIFICATIONS.md §4.5). */}
+              <NoticesProvider>
+                <HashRouter>
+                  <AppRoutes />
+                </HashRouter>
+              </NoticesProvider>
             </ToastProvider>
           </RefsProvider>
         </ChatsProvider>
@@ -48,6 +55,7 @@ function AppRoutes() {
         <Route path="people" element={<PeoplePage />} />
         <Route path="messages" element={<MessagesPage />} />
         <Route path="messages/:id" element={<ConversationRoute />} />
+        <Route path="notifications" element={<NoticesPage />} />
         <Route path="network" element={<NetworkPage />} />
         <Route path="me" element={<ProfilePage />} />
         <Route path="u/:id" element={<PersonRoute />} />

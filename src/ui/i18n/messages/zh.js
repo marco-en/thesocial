@@ -16,6 +16,7 @@ export const messages = {
   'nav.everyone': '所有人',
   'nav.people': '人物',
   'nav.messages': '私信',
+  'nav.notifications': '通知',
   'nav.network': '网络',
   'nav.profile': '个人资料',
   'nav.sections': '板块',
@@ -67,6 +68,18 @@ export const messages = {
 
   'everyone.intro': '所有到达本设备的消息，最新的在前。',
   'everyone.empty': '还没有消息。到“网络”板块连接对端，或者写下第一条。',
+
+  'notices.like': '{who} 赞了你的消息',
+  'notices.rewisp': '{who} 转发了你的消息',
+  'notices.reply': '{who} 回复了你',
+  'notices.follow': '{who} 关注了你',
+  'notices.whoTwo': '{first} 和 {second}',
+  'notices.whoMany': { other: '{first} 和另外 {count} 人' },
+  'notices.sectionFollows': '你关注的人',
+  'notices.sectionEveryone': '所有人',
+  'notices.everyoneIntro': '任何人都能造一个身份，所以你没有关注的人的赞、回复和关注都留在这里，不计入任何计数。',
+  'notices.empty': '还没有内容。你关注的人的赞、转发、回复和新的关注者会出现在这里。',
+  'notices.emptyEveryone': '其他人那边没有动静。',
 
   'people.followById': '按 ID 关注',
   'people.pasteId': '粘贴某人的 ID',
@@ -329,6 +342,12 @@ export const messages = {
   'network.videosAlways': '整段视频',
   'network.videosOpening': '开头几秒',
   'network.videosNever': '从不',
+
+  'network.notices': '通知',
+  'network.noticesInApp': '应用内通知',
+  'network.noticesInAppDesc': '铃铛上的计数、已安装时应用图标上的角标，以及你在应用里时屏幕底部的一行提示。',
+  'network.noticesEveryone': '把“所有人”也算进计数',
+  'network.noticesEveryoneDesc': '任何人都能造一个身份，所以默认只统计你关注的人。其他人的动静仍然在通知页面里。',
 
   'network.invite': '邀请码',
   'network.inviteDesc': '完全不经服务器，直接连接某个人：通过聊天、邮件或任何别的方式交换两段代码。',

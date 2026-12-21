@@ -7,10 +7,12 @@ The app can be installed. On Android the browser offers it; on an iPhone it is S
 chrome around it, and that starts **with no network at all**.
 
 This is [DESIGN.md §13](DESIGN.md#13-roadmap)'s last milestone, the "PWA/offline" half of
-it. Notifications are not here; they are designed in
-[NOTIFICATIONS.md](NOTIFICATIONS.md), which argues that the push service a closed app needs
-to be woken by is not a backend we would have to operate, and that a peer's browser can
-post to one directly.
+it. One piece of [NOTIFICATIONS.md](NOTIFICATIONS.md) is here and belongs to an installed
+copy: the **count on the icon** (`navigator.setAppBadge`), which needs no permission, no
+push service and no network, and which stays on the icon after the app is closed. What is
+not here is being *woken* while it is closed — the push half, which that document argues
+needs no backend we would have to operate, because the push service is the vendor's and a
+peer's browser can post to one directly.
 
 Three files do the whole of it:
 
@@ -198,6 +200,7 @@ is also how that test confirms registration happens on a plain visit.
   service a closed app is woken by is the browser vendor's, already on the device, and the
   Web Push protocol is an HTTPS POST that a *peer's browser* may make directly. What that
   turns the problem into is "who is allowed to wake your phone", which is
-  [NOTIFICATIONS.md](NOTIFICATIONS.md) §5.
+  [NOTIFICATIONS.md](NOTIFICATIONS.md) §5. The count on the icon is built and needs none of
+  it: what an installed copy misses is the buzz, not the number.
 - **No `navigator.storage.estimate()`**, as DESIGN.md §9 already notes: the cache adds
   roughly a megabyte to a quota the app does not measure.

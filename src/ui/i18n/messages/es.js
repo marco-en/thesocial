@@ -16,6 +16,7 @@ export const messages = {
   'nav.everyone': 'Todos',
   'nav.people': 'Personas',
   'nav.messages': 'Privados',
+  'nav.notifications': 'Notificaciones',
   'nav.network': 'Red',
   'nav.profile': 'Perfil',
   'nav.sections': 'Secciones',
@@ -68,6 +69,20 @@ export const messages = {
 
   'everyone.intro': 'Todos los mensajes que han llegado a este dispositivo, del más reciente al más antiguo.',
   'everyone.empty': 'Aún no hay mensajes. Conéctate a pares desde la sección Red, o escribe el primero.',
+
+  'notices.like': 'A {who} le ha gustado tu mensaje',
+  'notices.rewisp': '{who} ha republicado tu mensaje',
+  'notices.reply': '{who} te ha respondido',
+  'notices.follow': '{who} ha empezado a seguirte',
+  'notices.whoTwo': '{first} y {second}',
+  'notices.whoMany': { one: '{first} y {count} más', other: '{first} y {count} más' },
+  'notices.sectionFollows': 'Personas a las que sigues',
+  'notices.sectionEveryone': 'Todos',
+  'notices.everyoneIntro':
+    'Cualquiera puede crearse una identidad: los me gusta, respuestas y seguimientos de quienes no sigues se quedan aquí, donde no cuentan para nada.',
+  'notices.empty':
+    'Nada por ahora. Los me gusta, republicaciones, respuestas y nuevos seguidores de las personas a las que sigues aparecen aquí.',
+  'notices.emptyEveryone': 'Nada de los demás.',
 
   'people.followById': 'Seguir por ID',
   'people.pasteId': 'Pega el ID de alguien',
@@ -365,6 +380,14 @@ export const messages = {
   'network.videosAlways': 'Vídeos enteros',
   'network.videosOpening': 'Primeros segundos',
   'network.videosNever': 'Nunca',
+
+  'network.notices': 'Notificaciones',
+  'network.noticesInApp': 'Notificaciones en la aplicación',
+  'network.noticesInAppDesc':
+    'Un número en la campana, en el icono de la aplicación donde esté instalada, y una línea al pie de la pantalla cuando pasa algo mientras estás aquí.',
+  'network.noticesEveryone': 'Contar también «Todos»',
+  'network.noticesEveryoneDesc':
+    'Cualquiera puede crearse una identidad, así que de base solo se cuentan las personas a las que sigues. Lo que hacen los demás sigue estando en las notificaciones.',
 
   'network.invite': 'Códigos de invitación',
   'network.inviteDesc':

@@ -458,6 +458,7 @@ test('every message renders without leaving a placeholder or a stray tag', () =>
     cap: '50 MB',
     number: 2,
     name: 'Ada',
+    who: 'Ada and 2 others',
     first: 'Ada',
     second: 'Bo',
     other: 'Bo',

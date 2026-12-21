@@ -13,6 +13,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { BACKUP_EXTENSION, BackupError, MAX_BACKUP_BYTES, MIN_PASSWORD_LENGTH } from '../../core/backup.js';
 import { shortId } from '../../core/views.js';
+import { reloadTo, takeNote } from '../lib/handover.js';
 import { authoredCount, messageCount } from '../../core/devices.js';
 import { useMe, useServices } from '../state/services.jsx';
 import { useViews } from '../state/views.jsx';
@@ -64,8 +65,7 @@ export function BackupSection() {
   const [dialog, setDialog] = useState(null); // 'backup' | 'restore' | null
 
   useEffect(() => {
-    if (sessionStorage.getItem(restoredKey(profileName)) === null) return;
-    sessionStorage.removeItem(restoredKey(profileName));
+    if (!takeNote(restoredKey(profileName))) return;
     toast(t('backup.restored'), 'success');
   }, [profileName, toast]);
 
@@ -223,9 +223,7 @@ export function RestoreDialog({ onClose }) {
     setError(null);
     try {
       await backups.restore(opened);
-      sessionStorage.setItem(restoredKey(profileName), '1');
-      location.hash = '#/me';
-      location.reload();
+      reloadTo('#/me', restoredKey(profileName));
     } catch (err) {
       setError(reasonOf(t, err, 'backup.couldNotRestore'));
       setBusy(false);

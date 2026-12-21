@@ -5,6 +5,7 @@ import { DiscoveryCard } from './DiscoveryCard.jsx';
 import { InviteCard } from './InviteCard.jsx';
 import { ImagesCard } from './ImagesCard.jsx';
 import { VideosCard } from './VideosCard.jsx';
+import { NoticesCard } from './NoticesCard.jsx';
 import { RelayCard } from './RelayCard.jsx';
 import { DeviceCard, PeersCard, RoomsCard, TrackersCard } from './StatusCards.jsx';
 
@@ -14,6 +15,7 @@ export function NetworkPage() {
       <DiscoveryCard />
       <ImagesCard />
       <VideosCard />
+      <NoticesCard />
       <InviteCard />
       <RelayCard />
       <TrackersCard />

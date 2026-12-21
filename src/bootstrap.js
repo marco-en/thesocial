@@ -17,6 +17,7 @@ import { IdbBackend } from './core/idb-backend.js';
 import { loadOrCreateIdentity } from './core/identity.js';
 import { Store } from './core/store.js';
 import { Blocks } from './core/blocks.js';
+import { SEEN_AT_KEY, SETTINGS_KEY } from './core/notices.js';
 import { BlobStore } from './core/blobs.js';
 import { Chats } from './core/chats.js';
 import { Sessions } from './core/sessions.js';
@@ -40,7 +41,23 @@ const NAMESPACE = 'p2p-social/v1';
 // turn: the person's own relay, off until they set one (DESIGN.md §5)
 // blockThreshold: how many of the people you follow must have blocked someone
 //   before their posts are collapsed behind a line; 0 is off (DESIGN.md §7.3)
-const DEFAULT_SETTINGS = { internet: true, local: true, rooms: true, imagePrefetch: 'unmetered', videoPrefetch: 'opening', blockThreshold: 2, turn: NO_TURN };
+// noticesInApp / noticesEveryone: the badge, the icon count and the toast, and
+//   whether a stranger may light them up (docs/NOTIFICATIONS.md §6). The second
+//   answers "can anyone with a keypair make my phone buzz" with no.
+// noticesSeenAt: when the notifications screen was last opened, on this
+//   device's own clock. Not a default: a first launch sets it to now, because
+//   everything already in the store would otherwise be new (§4.4).
+const DEFAULT_SETTINGS = {
+  internet: true,
+  local: true,
+  rooms: true,
+  imagePrefetch: 'unmetered',
+  videoPrefetch: 'opening',
+  blockThreshold: 2,
+  noticesInApp: true,
+  noticesEveryone: false,
+  turn: NO_TURN,
+};
 const PROFILE_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
 /**
@@ -128,12 +145,21 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
   // message arrives, or a blocked log would be stored and then purged again.
   const blocks = await new Blocks({ backend, store, identity }).open();
 
-  const saved = (await backend.getMeta('settings')) ?? {};
+  const saved = (await backend.getMeta(SETTINGS_KEY)) ?? {};
   // `turn` is merged a level deeper, so a settings object saved before it
   // existed (or by an older version) gains the missing fields, and so that
   // every boot gets its own object for the interface to edit.
   const settings = { ...DEFAULT_SETTINGS, ...saved, turn: { ...NO_TURN, ...(saved.turn ?? {}) } };
-  const saveSettings = (value) => backend.setMeta('settings', { ...value });
+  const saveSettings = (value) => backend.setMeta(SETTINGS_KEY, { ...value });
+  // The first launch that finds no seen mark sets it to now (NOTIFICATIONS.md
+  // §4.4). Without this, a browser that restored or replicated a backlog
+  // before this build arrived would open on hundreds of unseen notices — all
+  // of them about things their owner already knows. A restore sets it the same
+  // way, as its last step (core/backup.js).
+  if (typeof settings[SEEN_AT_KEY] !== 'number') {
+    settings[SEEN_AT_KEY] = Date.now();
+    await saveSettings(settings);
+  }
 
   const blobs = await new BlobStore(backend).open();
   // Messages that arrived in a link rather than from a peer (DESIGN.md §4.4).

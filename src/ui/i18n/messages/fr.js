@@ -16,6 +16,7 @@ export const messages = {
   'nav.everyone': 'Tout le monde',
   'nav.people': 'Personnes',
   'nav.messages': 'Messages',
+  'nav.notifications': 'Notifications',
   'nav.network': 'Réseau',
   'nav.profile': 'Profil',
   'nav.sections': 'Sections',
@@ -69,6 +70,20 @@ export const messages = {
   'everyone.intro': 'Tous les messages parvenus à cet appareil, du plus récent au plus ancien.',
   'everyone.empty':
     'Aucun message pour l’instant. Connectez-vous à des pairs depuis la section Réseau, ou écrivez le premier.',
+
+  'notices.like': '{who} a aimé votre message',
+  'notices.rewisp': '{who} a republié votre message',
+  'notices.reply': '{who} vous a répondu',
+  'notices.follow': '{who} vous suit désormais',
+  'notices.whoTwo': '{first} et {second}',
+  'notices.whoMany': { one: '{first} et {count} autre', other: '{first} et {count} autres' },
+  'notices.sectionFollows': 'Les personnes que vous suivez',
+  'notices.sectionEveryone': 'Tout le monde',
+  'notices.everyoneIntro':
+    'N’importe qui peut se créer une identité : les j’aime, réponses et abonnements de personnes que vous ne suivez pas restent ici, où ils ne comptent nulle part.',
+  'notices.empty':
+    'Rien pour l’instant. Les j’aime, republications, réponses et nouveaux abonnés des personnes que vous suivez apparaissent ici.',
+  'notices.emptyEveryone': 'Rien de la part des autres.',
 
   'people.followById': 'Suivre par ID',
   'people.pasteId': 'Collez l’ID de quelqu’un',
@@ -372,6 +387,14 @@ export const messages = {
   'network.videosAlways': 'Vidéos entières',
   'network.videosOpening': 'Premières secondes',
   'network.videosNever': 'Jamais',
+
+  'network.notices': 'Notifications',
+  'network.noticesInApp': 'Notifications dans l’application',
+  'network.noticesInAppDesc':
+    'Un compteur sur la cloche, sur l’icône de l’application là où elle est installée, et une ligne en bas de l’écran quand il se passe quelque chose pendant que vous êtes là.',
+  'network.noticesEveryone': 'Compter « Tout le monde » aussi',
+  'network.noticesEveryoneDesc':
+    'N’importe qui peut se créer une identité : par défaut, seules les personnes que vous suivez sont comptées. Ce que font les autres reste visible dans les notifications.',
 
   'network.invite': 'Codes d’invitation',
   'network.inviteDesc':

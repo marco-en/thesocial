@@ -28,6 +28,7 @@ export const messages = {
   'nav.everyone': 'Everyone',
   'nav.people': 'People',
   'nav.messages': 'Messages',
+  'nav.notifications': 'Notifications',
   'nav.network': 'Network',
   'nav.profile': 'Profile',
   'nav.sections': 'Sections',
@@ -86,6 +87,23 @@ export const messages = {
   // --------------------------------------------------------------- everyone
   'everyone.intro': 'Every post that has reached this device, newest first.',
   'everyone.empty': 'No posts yet. Connect to peers from the Network section, or write the first one.',
+
+  // ---------------------------------------------------------- notifications
+  // What happened to something of yours (docs/NOTIFICATIONS.md §4). The keys
+  // keep the wire's vocabulary (`rewisp`) while the values say "reposted", as
+  // the composer's and the thread's do.
+  'notices.like': '{who} liked your post',
+  'notices.rewisp': '{who} reposted your post',
+  'notices.reply': '{who} replied to you',
+  'notices.follow': '{who} followed you',
+  'notices.whoTwo': '{first} and {second}',
+  'notices.whoMany': { one: '{first} and {count} other', other: '{first} and {count} others' },
+  'notices.sectionFollows': 'People you follow',
+  'notices.sectionEveryone': 'Everyone',
+  'notices.everyoneIntro':
+    'Anyone can make an identity, so likes, replies and follows from people you don’t follow are kept here, where they count towards nothing.',
+  'notices.empty': 'Nothing yet. Likes, reposts, replies and new followers from the people you follow show up here.',
+  'notices.emptyEveryone': 'Nothing from anyone else.',
 
   // ----------------------------------------------------------------- people
   'people.followById': 'Follow by ID',
@@ -389,6 +407,14 @@ export const messages = {
   'network.videosAlways': 'Whole videos',
   'network.videosOpening': 'First few seconds',
   'network.videosNever': 'Never',
+
+  'network.notices': 'Notifications',
+  'network.noticesInApp': 'Notifications in the app',
+  'network.noticesInAppDesc':
+    'A count on the bell, on this app’s icon where it is installed, and a line at the foot of the screen when something happens while you are here.',
+  'network.noticesEveryone': 'Count “Everyone” in the count too',
+  'network.noticesEveryoneDesc':
+    'Anyone can make an identity, so by default only the people you follow are counted. What everyone else did is still on the notifications screen.',
 
   // -------------------------------------------------------- network: invite
   'network.invite': 'Invite codes',

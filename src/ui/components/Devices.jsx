@@ -18,6 +18,7 @@ import Typography from '@mui/material/Typography';
 import { LIMITS } from '../../core/feed.js';
 import { CODE_LENGTH, PairingError, formatPairingCode, normalizePairingCode } from '../../net/pairing.js';
 import { deviceNameFrom } from '../lib/format.js';
+import { reloadTo, takeNote } from '../lib/handover.js';
 import { useServices } from '../state/services.jsx';
 import { useViews } from '../state/views.jsx';
 import { useToast } from '../state/toast.jsx';
@@ -45,8 +46,7 @@ export function DevicesSection() {
   const [removing, setRemoving] = useState(null); // a device
 
   useEffect(() => {
-    if (sessionStorage.getItem(linkedKey(profileName)) === null) return;
-    sessionStorage.removeItem(linkedKey(profileName));
+    if (!takeNote(linkedKey(profileName))) return;
     toast(t('devices.thisBrowserLinked'), 'success');
   }, [profileName, toast]);
 
@@ -241,9 +241,7 @@ export function LinkDeviceDialog({ onClose }) {
     attempt.done.then(
       () => {
         current.current = null;
-        sessionStorage.setItem(linkedKey(profileName), '1');
-        location.hash = '#/me';
-        location.reload();
+        reloadTo('#/me', linkedKey(profileName));
       },
       (err) => {
         if (current.current !== attempt) return; // cancelled, or replaced by a new code

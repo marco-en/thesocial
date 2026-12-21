@@ -8,16 +8,29 @@ const ToastContext = createContext(() => {});
 const TOAST_MS = 4000;
 
 export function ToastProvider({ children }) {
-  const [toast, setToast] = useState(null); // { text, kind, key }
+  const [toast, setToast] = useState(null); // { text, kind, hash, key }
   const [open, setOpen] = useState(false);
 
-  /** kind: 'info' | 'success' | 'warning' | 'error' */
-  const show = useCallback((text, kind = 'info') => {
-    setToast({ text, kind, key: Date.now() });
+  /**
+   * kind: 'info' | 'success' | 'warning' | 'error'.
+   *
+   * `hash` makes the line itself the way to what it is about — a notice opens
+   * the notifications screen (docs/NOTIFICATIONS.md §4.6). The hash rather than
+   * a router link, because this provider sits above the router: it has to be
+   * able to say something while the page that failed to route is on screen.
+   */
+  const show = useCallback((text, kind = 'info', { hash = null } = {}) => {
+    setToast({ text, kind, hash, key: Date.now() });
     setOpen(true);
   }, []);
 
   const close = (_event, reason) => reason !== 'clickaway' && setOpen(false);
+  const follow = (event) => {
+    // The close button lives inside the Alert, so its click arrives here too.
+    if (!toast?.hash || event.target.closest('button')) return;
+    location.hash = toast.hash;
+    setOpen(false);
+  };
 
   return (
     <ToastContext.Provider value={show}>
@@ -30,7 +43,14 @@ export function ToastProvider({ children }) {
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
         sx={{ bottom: { xs: 80, md: 24 } }}
       >
-        <Alert onClose={close} severity={toast?.kind ?? 'info'} variant="filled" className="toast" sx={{ width: '100%' }}>
+        <Alert
+          onClose={close}
+          severity={toast?.kind ?? 'info'}
+          variant="filled"
+          className={toast?.hash ? 'toast tappable' : 'toast'}
+          onClick={toast?.hash ? follow : undefined}
+          sx={{ width: '100%', ...(toast?.hash && { cursor: 'pointer' }) }}
+        >
           {toast?.text}
         </Alert>
       </Snackbar>

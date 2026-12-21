@@ -1,6 +1,7 @@
 # Mentions and notifications — design
 
-Status: settled, nothing built · Last updated: 2026-12-21
+Status: settled · **stage 1 built** (in-app notifications, §9.1); stages 2–5 not · Last
+updated: 2026-12-21
 
 Two things the social network is missing: a way to **name someone in a post** so that the
 name is a link to them and they get told, and a **place where the things that happened to
@@ -14,6 +15,13 @@ replaces the one line those two currently say about notifications — that they 
 a server to push from, which is the one thing there is not". §5 is the argument that this
 is not true: a push service is not a server we would have to operate, and a peer's browser
 can post to one directly.
+
+What is built is §4: `noticeEvents()` in [views.js](../src/core/views.js),
+[notices.js](../src/core/notices.js), the screen at `#/notifications`, the bell, the read
+mark, the icon badge and the settings card — four of the five kinds, the mention row being
+the one that waits for a message that can carry a mention at all. Lines marked *as built*
+below are where the code refines or differs from what was planned; everything else in §4
+reads as it was written. §3 and §5 are designs still.
 
 Every decision this document once left open has been taken; they are recorded with their
 answers in §11. The words it uses for its own pieces are the plainest ones available, and
@@ -30,8 +38,8 @@ gap between the release that accepts a new field and the release that writes one
 | A mention in a post | `mentions` in a `post` body | **Yes** — a new body field, and so a two-release deploy (§2) |
 | A mention rendered as a link to `#/u/<id>` | `src/ui/components/posts.jsx` | No |
 | `@` completion while typing | `src/ui/components/Composer.jsx` | No |
-| The notifications screen and its badge | `#/notifications`, a new page | **No** — derived from logs already held (§4.2) |
-| A count on the installed app's icon | `navigator.setAppBadge` | No |
+| The notifications screen and its badge **(built)** | `#/notifications`, a new page | **No** — derived from logs already held (§4.2) |
+| A count on the installed app's icon **(built)** | `navigator.setAppBadge` | No |
 | A notification on a phone with the app closed | Web Push, peer to push service (§5) | A new private payload kind, which does **not** fork a log (§5.3) |
 
 Only one of these changes what a signed message may contain, and it is the one that
@@ -261,6 +269,21 @@ of yours, and who did it.
 `personOf` on the way out, as everywhere else. A mention of a *device* log's id is a
 mention of the person.
 
+*As built*, four of these five exist: a `mentions` field is refused by today's validator,
+so the mention row waits for stage 2 (unit 2.4) and would be unreachable code before it.
+The rest is `views.noticeEvents()`, which answers with `{ kind, entry, person, about,
+target, time }` per event — `entry` the like, repost, reply or follow itself, `about` my
+message it concerns as an entry, and `target` the ref to look that message up by.
+
+*As built*, the "a like whose target this device does not hold is not a notice" rule turns
+out to divide the kinds in two, and the reason is worth stating: **a like's `target` is a
+bare message id, while a reply's parent and a repost's target each name the log they live
+in.** So a like has to find the post before it can know it is about me, and a reply or a
+repost is about me by its own account — which is why those two still make a row when the
+post has not arrived (§4.3's placeholder), and a like simply does not. Where the message
+*is* held, what it says wins over what the event claims: a reply naming my log as its
+parent's, whose parent turns out to be someone else's post, is no notice.
+
 Follows are in the table although the request named four kinds. They are free — follows are
 already read into views — and a social network that tells you about a like but not about a
 follower is a strange one. They are also the only notice with nothing of yours attached,
@@ -301,6 +324,14 @@ at most 200 notices kept, newest first. The shaping — grouping, sections, read
 — belongs in a module of its own, `src/core/notices.js`, on the model of `blocks.js` and
 `images.js`: a small reader over what views already know.
 
+*As built*, the candidates for a like, a repost and a follow are not raw events but the
+**values that won**: the loop already resolves each of those last-value-wins per person,
+and reading the candidate off that resolved map is what makes "a like that was taken back
+is not a notice" true without anything remembering that it once was. One entry is kept
+beside each value, because a notice is something that happened at a time. A reply is
+collected in the post loop, where it is read. The two caps land in the two modules they
+belong to: `MAX_NOTICE_EVENTS = 500` in views, `MAX_NOTICES = 200` in notices.js.
+
 ### 4.3 Grouping
 
 One notice per *thing that happened to a thing of mine*, not one per event — the model
@@ -315,6 +346,17 @@ newest-first, `entries` the events themselves. "Alice and 4 others liked your po
 row; it sorts by its newest event, so a second like brings it back to the top. Replies and
 mentions are **not** collapsed across people — each is something to read — but several
 replies to the same post of mine group under it.
+
+*As built*, the row carries two more fields and the grouping answers both halves of that
+last sentence with one rule. The fields are `target`, the ref of my message, which is what
+the placeholder below needs when the message is not held, and `collapsed`, which says which
+of the two readings a row gets. The rule is that **every** kind groups by (section, kind,
+my message); what differs is the rendering — a like, a repost or a follow reads as "Alice
+and 4 others" above the post of mine, while a reply row shows each of its `entries` as its
+own card, each already carrying the line that names what it answers, so the post of mine is
+not repeated above them. Follows have no message of mine to group by, so they are one row
+with everybody in it, and the people themselves are the row, each with a way to follow back. The section is part of the key, which is §4.5's point made one step
+earlier: a stranger's like of the same post never joins the row that counts.
 
 A notice whose post has not arrived (a reply to a post of mine this device no longer holds,
 a mention in a post that has not replicated) renders with the existing `MissingPost`
@@ -341,6 +383,16 @@ notifications about things they already know:
 - **After a restore from backup** (§3.1), where every restored message gets a fresh
   `receivedAt`: set it to now as the last step of the restore.
 
+*As built*: the first run is `bootstrap.js`, which sets the mark whenever the settings have
+no number in them; the restore is the last line of `restoreBackup`, after the log is in and
+the identity has been switched, so a restore that failed leaves the mark where it was. The
+restore case earns its keep in a way §3.1 does not make obvious — a backup carries only
+your own logs, so nothing *in the file* can be a notice. What it changes is the browser it
+lands in: one that has been replicating the network for a while is suddenly holding other
+people's likes and follows of posts that have only now become yours. The screen also
+freezes which rows were new **when it was opened**, because marking them seen is the next
+thing it does, and a highlight that vanishes as you look at it tells you nothing.
+
 ### 4.5 Two sections, because anyone can make a keypair
 
 Identities are free and replication is open: a mention is the classic way to put text in
@@ -357,6 +409,11 @@ and the two sections are called on screen exactly what they are:
 Two filter chips at the top of the screen with those names, the first selected. A setting
 turns on badging for *Everyone* too, for people who want it; the default answers the
 question "can a stranger make my phone buzz" with no.
+
+*As built*, "someone whose conversation you have accepted" is read from the conversations
+the Messages screen calls open, and `blockersAmongFollows` never demotes someone you follow
+yourself, so the demotion below only ever moves an accepted conversation — which is exactly
+the one case where the two halves of this set could disagree.
 
 Someone demoted by the blocks of people you follow (§7.3) lands under **Everyone**
 regardless, which is the same collapse the feed already applies, one step earlier.
@@ -386,6 +443,13 @@ no permission prompt, no push service, no network, about ten lines.
 It cannot ship before the screen, though, however cheap it is. The only thing that clears
 the count is the mark set by opening the screen (§4.4), so a badge on its own would be a
 number on an icon that nothing can take off.
+
+*As built*: `NAV_ITEMS` gained `bottom: false`, Network carries it, and `BOTTOM_NAV_ITEMS`
+is what the phone's bar renders — the side list still shows all seven. The bell carries the
+number both as a badge (`.notices-badge`) and as `data-count`, because a badge of zero is
+hidden but still has the text "0" in it, which no test can read an answer out of. One switch
+turns the whole count off (§6), and it returns zero rather than hiding a number, so nothing
+is ever left on an icon with nothing to clear it.
 
 ## 5. The phone: a notification when the app is not running
 
@@ -582,16 +646,21 @@ In the Network section, as a card of its own beside Images and Videos — the pa
 `VideosCard` already sets, and the section where "what this device does with the network"
 already lives.
 
-| Setting | Default |
-|---------|---------|
-| Notifications in the app (toasts, badge, icon count) | on |
-| Count "Everyone" in the badge too | off |
-| Wake this device when it is closed (push) | **off** |
-| Show who and what on the lock screen, or just "new activity" | who and what, once push is on |
-| Which kinds notify | all five |
+| Setting | Default | Built |
+|---------|---------|-------|
+| Notifications in the app (toasts, badge, icon count) | on | yes |
+| Count "Everyone" in the badge too | off | yes |
+| Wake this device when it is closed (push) | **off** | stage 5 |
+| Show who and what on the lock screen, or just "new activity" | who and what, once push is on | stage 5 |
+| Which kinds notify | all five | not yet |
 
 Per-person mute already exists and should silence notices from that person too; that is one
 line in the hidden filter and not a setting.
+
+*As built*, the card holds the first two rows and nothing else. The three below are not
+postponed for the same reason: two of them are about a push that cannot be sent yet, and
+the last one would be a switch for "mentions" that no message can carry until stage 2 — it
+belongs to the release that makes all five kinds real, not to this one.
 
 ## 7. Threat model, the rows this adds
 
@@ -617,7 +686,7 @@ into the units it is actually built in.
 
 1. **Notifications, in-app** — `notices.js`, the page, the bell, the two sections, the read
    mark, `setAppBadge`. No protocol change, no wait, no permission prompt. This is most of
-   the value and should go first and alone.
+   the value and should go first and alone. **Done** (§9.1).
 2. **Mentions, release 1** — accept `mentions`, render it, index it. Nothing writes one. The
    notice kind exists and is dead code until stage 3, which is fine.
 3. **Mentions, release 2** — the `@` completion and mentions in published posts. A day after
@@ -636,7 +705,7 @@ looks right".
 
 | Stage | What it delivers | Units | Needs first | On the wire | Status |
 |-------|------------------|-------|-------------|-------------|--------|
-| **1** | Notifications, in-app: the screen, the bell, the two sections, the read mark, the icon badge | 1.1–1.6 | nothing | nothing changes | not built |
+| **1** | Notifications, in-app: the screen, the bell, the two sections, the read mark, the icon badge | 1.1–1.6 | nothing | nothing changes | **built** |
 | **2** | Mentions, release 1: accepted, indexed, rendered. Nothing writes one | 2.1–2.4 | nothing | **a new body field** (§2) | not built |
 | **3** | Mentions, release 2: the `@` completion and `mentions` in published posts | 3.1–3.4 | release 1 deployed, plus a day | writes that field | not built |
 | **4** | Mentions in conversations | 4.1–4.2 | stage 3 | a payload field; no log forks (§3.5) | not built |
@@ -664,18 +733,30 @@ MESSAGING.md §18 uses, and the last unit of a stage updates DESIGN.md §13.15.
 
 ### 9.1 Stage 1 — notifications, in-app
 
-*Not built. Blocked by nothing; blocks nothing. Derived state only (§4.2).*
+***Built**, all six units. Blocked by nothing; blocks nothing. Derived state only (§4.2):
+nothing was published, stored or changed on the wire, and no permission was asked for.*
 
-| Unit | What lands | Test gate |
-|------|-----------|-----------|
-| **1.1** | In [views.js](../src/core/views.js): the five kinds of §4.1 picked out for me, as a flat list of what happened, who did it, and which message of mine it concerns | `test/views.test.js`: each kind; my own actions left out; a hidden person left out; a like or mention of one of my *device* logs counts as me; a like, repost or follow that was taken back is nothing; a like whose post this device does not hold is absent, and present once the post arrives |
-| **1.2** | `src/core/notices.js`: grouping, order, caps and the split into the two sections, as a function of that list and nothing else | `test/notices.test.js`: one row per thing of mine; a later like puts its row back on top; replies and mentions not collapsed across people but grouped under one post; a follow has no post attached; 500 events considered, 200 kept; the two sections |
-| **1.3** | The read mark: `noticesSeenAt` in the settings object ([bootstrap.js](../src/bootstrap.js)), set on first run and as the last step of a restore ([backup.js](../src/core/backup.js)) | `test/notices.test.js`: unseen measured on `receivedAt` and never on `ts`, including a backdated `ts` and a message that arrives days late; `test/backup.test.js`: a restore leaves nothing unseen |
-| **1.4** | The screen: `NoticesPage.jsx`, its route, the bell with `.notices-badge`, `NAV_ITEMS` gaining the "not in the bottom bar" flag with Network taking it, the two chips, rows built from `PostCard` and `MissingPost` | `test/e2e/app-scenario.js`: a like by someone Alice follows raises her badge, the row opens the post, opening the screen clears the badge, a stranger's like shows under "Everyone" and never in the badge; `test/i18n.test.js` |
-| **1.5** | `navigator.setAppBadge` / `clearAppBadge` behind the `'setAppBadge' in navigator` check, and the toast on a new notice from someone you follow | unit: the count the badge is given; scenario: the toast's line; the icon itself by hand on an installed copy |
-| **1.6** | The settings card: the in-app rows of §6 | scenario toggles; `test/i18n.test.js` |
+| Unit | What lands | Test gate | Status |
+|------|-----------|-----------|--------|
+| **1.1** | In [views.js](../src/core/views.js): the five kinds of §4.1 picked out for me, as a flat list of what happened, who did it, and which message of mine it concerns | `test/views.test.js`: each kind; my own actions left out; a hidden person left out; a like or mention of one of my *device* logs counts as me; a like, repost or follow that was taken back is nothing; a like whose post this device does not hold is absent, and present once the post arrives | **built** — four kinds, `noticeEvents()`; the mention kind is unit 2.4, since no message can carry one yet |
+| **1.2** | `src/core/notices.js`: grouping, order, caps and the split into the two sections, as a function of that list and nothing else | `test/notices.test.js`: one row per thing of mine; a later like puts its row back on top; replies and mentions not collapsed across people but grouped under one post; a follow has no post attached; 500 events considered, 200 kept; the two sections | **built** — `buildNotices(views, { seenAt, accepted, demoted })`; the 500 is views' cap, the 200 is this module's |
+| **1.3** | The read mark: `noticesSeenAt` in the settings object ([bootstrap.js](../src/bootstrap.js)), set on first run and as the last step of a restore ([backup.js](../src/core/backup.js)) | `test/notices.test.js`: unseen measured on `receivedAt` and never on `ts`, including a backdated `ts` and a message that arrives days late; `test/backup.test.js`: a restore leaves nothing unseen | **built** — `markNoticesSeen(backend)` serves both moments |
+| **1.4** | The screen: `NoticesPage.jsx`, its route, the bell with `.notices-badge`, `NAV_ITEMS` gaining the "not in the bottom bar" flag with Network taking it, the two chips, rows built from `PostCard` and `MissingPost` | `test/e2e/app-scenario.js`: a like by someone Alice follows raises her badge, the row opens the post, opening the screen clears the badge, a stranger's like shows under "Everyone" and never in the badge; `test/i18n.test.js` | **built** — plus `state/notices.jsx`, which the bell and the screen both read, so the two cannot disagree |
+| **1.5** | `navigator.setAppBadge` / `clearAppBadge` behind the `'setAppBadge' in navigator` check, and the toast on a new notice from someone you follow | unit: the count the badge is given; scenario: the toast's line; the icon itself by hand on an installed copy | **built** — `badgeCount()` is the unit; the toast is tappable, which the toast service had to learn (it sits above the router, so it sets the hash) |
+| **1.6** | The settings card: the in-app rows of §6 | scenario toggles; `test/i18n.test.js` | **built** — two rows (§6); the scenario proves the second by counting a stranger's like only once it is asked for |
 
 The stage is shippable at **1.4**; 1.5 and 1.6 are polish on something already useful.
+
+One thing the scenario found that had nothing to do with notifications, and is fixed with
+it: **restoring a backup, and linking this browser as a device, each raised their "it
+worked" notice on the page they were about to throw away.** `location.hash = '#/me'` before
+`location.reload()` navigates the live app as well, which mounts the section that reads the
+mark left for the *next* page, consumes it, and shows the notice for the few milliseconds
+before the reload commits — so the page that should say it worked found nothing. The reload
+usually won that race; a heavier first render is all it took to lose it, and what broke was
+a message rather than anything that looks like a bug. Both flows now go through
+[ui/lib/handover.js](../src/ui/lib/handover.js), where a page on its way out says so once,
+and the note is left for the page it was written for.
 
 ### 9.2 Stage 2 — mentions, release 1 (accept)
 
@@ -744,7 +825,10 @@ In the house style, which is "the browser tests find elements by plain class nam
   accepted by this build and its absence changes nothing about every existing fixture**.
 - `test/notices.test.js` — each kind of §4.1; own actions excluded; hidden people excluded;
   a like, repost or follow taken back; the two sections; grouping and its caps; unseen
-  against `receivedAt` and not `ts`; the late-arriving message; the restore case.
+  against `receivedAt` and not `ts`; the late-arriving message; the restore case. *As
+  built*, the half of this that is about which events exist at all lives in
+  `test/views.test.js`, beside the rest of what that loop derives, and the restore case in
+  `test/backup.test.js`, beside the rest of what a restore does.
 - Offset resolution at submit (§3.4) as a unit test of its own: edited text, deleted
   mention, two people with one name, a name containing a regex metacharacter.
 - `test/push.test.js` — the RFC 8291 and RFC 8292 vectors; and the sender over an injected

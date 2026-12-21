@@ -16,6 +16,7 @@ export const messages = {
   'nav.everyone': 'Tutti',
   'nav.people': 'Persone',
   'nav.messages': 'Privati',
+  'nav.notifications': 'Notifiche',
   'nav.network': 'Rete',
   'nav.profile': 'Profilo',
   'nav.sections': 'Sezioni',
@@ -68,6 +69,20 @@ export const messages = {
 
   'everyone.intro': 'Tutti i messaggi arrivati a questo dispositivo, dal più recente.',
   'everyone.empty': 'Nessun messaggio per ora. Collegati a dei peer dalla sezione Rete, o scrivi il primo.',
+
+  'notices.like': '{who} ha messo Mi piace al tuo messaggio',
+  'notices.rewisp': '{who} ha ripubblicato il tuo messaggio',
+  'notices.reply': '{who} ti ha risposto',
+  'notices.follow': '{who} ha iniziato a seguirti',
+  'notices.whoTwo': '{first} e {second}',
+  'notices.whoMany': { one: '{first} e {count} altro', other: '{first} e altri {count}' },
+  'notices.sectionFollows': 'Le persone che segui',
+  'notices.sectionEveryone': 'Tutti',
+  'notices.everyoneIntro':
+    'Chiunque può crearsi un’identità: Mi piace, risposte e follow di chi non segui restano qui, dove non contano da nessuna parte.',
+  'notices.empty':
+    'Ancora niente. Mi piace, ripubblicazioni, risposte e nuovi follower delle persone che segui compaiono qui.',
+  'notices.emptyEveryone': 'Niente dagli altri.',
 
   'people.followById': 'Segui tramite ID',
   'people.pasteId': 'Incolla l’ID di qualcuno',
@@ -366,6 +381,14 @@ export const messages = {
   'network.videosAlways': 'Video interi',
   'network.videosOpening': 'Primi secondi',
   'network.videosNever': 'Mai',
+
+  'network.notices': 'Notifiche',
+  'network.noticesInApp': 'Notifiche nell’app',
+  'network.noticesInAppDesc':
+    'Un numero sulla campanella, sull’icona dell’app dove è installata, e una riga in fondo allo schermo quando succede qualcosa mentre sei qui.',
+  'network.noticesEveryone': 'Conta anche «Tutti»',
+  'network.noticesEveryoneDesc':
+    'Chiunque può crearsi un’identità, perciò di base contano solo le persone che segui. Quello che fanno gli altri resta comunque nelle notifiche.',
 
   'network.invite': 'Codici d’invito',
   'network.inviteDesc':

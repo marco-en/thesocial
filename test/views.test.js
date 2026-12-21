@@ -310,6 +310,135 @@ test("a person's page lists their posts and rewisps, not their replies", async (
   assert.deepEqual(v.repliesBy(alice.id).map((e) => e.msg.body.text), ['my reply']);
 });
 
+// ------------------------------------------------- notices (NOTIFICATIONS.md §4.1)
+
+/** What a notice event says, in a form a test can read at a glance. */
+const noticed = (v) => v.noticeEvents().map((e) => [e.kind, e.person, e.about?.msg.body.text ?? null]);
+
+test('every kind of notice is picked out of the logs, and only the ones about me', async () => {
+  const { alice, bob, carol, store, pub } = await setup();
+  const now = Date.now();
+  const mine = await pub(alice, 'post', { text: 'mine' }, { ts: now - 9000 });
+  const theirs = await pub(carol, 'post', { text: 'theirs' }, { ts: now - 8000 });
+
+  await pub(bob, 'like', { target: mine.id, value: true }, { ts: now - 7000 });
+  await pub(bob, 'rewisp', { target: ref(mine, alice), value: true }, { ts: now - 6000 });
+  await pub(bob, 'post', { text: 'answering you', reply: reply(ref(mine, alice)) }, { ts: now - 5000 });
+  await pub(bob, 'follow', { target: alice.id, following: true }, { ts: now - 4000 });
+  // None of these are about me: someone else's post, someone else's follower.
+  await pub(bob, 'like', { target: theirs.id, value: true }, { ts: now - 3000 });
+  await pub(bob, 'follow', { target: carol.id, following: true }, { ts: now - 2000 });
+  await pub(bob, 'post', { text: 'answering them', reply: reply(ref(theirs, carol)) }, { ts: now - 1000 });
+
+  assert.deepEqual(noticed(buildViews(store, alice.id)), [
+    ['follow', bob.id, null],
+    ['reply', bob.id, 'mine'],
+    ['rewisp', bob.id, 'mine'],
+    ['like', bob.id, 'mine'],
+  ]);
+});
+
+test('your own actions are never a notice, whichever device of yours did them', async () => {
+  const { alice, store, pub } = await setup();
+  const { identity: phone, link } = await createDevice(alice);
+  await pub(alice, 'device', link);
+  const mine = await pub(alice, 'post', { text: 'mine' });
+
+  await pub(alice, 'like', { target: mine.id, value: true });
+  await pub(phone, 'like', { target: mine.id, value: true });
+  await pub(phone, 'rewisp', { target: ref(mine, alice), value: true });
+  await pub(phone, 'post', { text: 'a note to myself', reply: reply(ref(mine, alice)) });
+  assert.deepEqual(noticed(buildViews(store, alice.id)), []);
+});
+
+test('a like or reply reaching one of my device logs is about me', async () => {
+  const { alice, bob, store, pub } = await setup();
+  const { identity: phone, link } = await createDevice(alice);
+  const now = Date.now();
+  await pub(alice, 'device', link, { ts: now - 5000 });
+  // Posted from the phone: the post lives in the device's log, not alice's.
+  const fromPhone = await pub(phone, 'post', { text: 'from the phone' }, { ts: now - 4000 });
+  await pub(bob, 'like', { target: fromPhone.id, value: true }, { ts: now - 3000 });
+  await pub(bob, 'post', { text: 'nice phone', reply: reply(ref(fromPhone, phone)) }, { ts: now - 2000 });
+  await pub(bob, 'follow', { target: phone.id, following: true }, { ts: now - 1000 });
+
+  assert.deepEqual(noticed(buildViews(store, alice.id)), [
+    ['follow', bob.id, null],
+    ['reply', bob.id, 'from the phone'],
+    ['like', bob.id, 'from the phone'],
+  ]);
+});
+
+test('a hidden person’s likes, replies and follows are no notice at all', async () => {
+  const { alice, bob, store, pub } = await setup();
+  const mine = await pub(alice, 'post', { text: 'mine' });
+  await pub(bob, 'like', { target: mine.id, value: true });
+  await pub(bob, 'post', { text: 'hello', reply: reply(ref(mine, alice)) });
+  await pub(bob, 'follow', { target: alice.id, following: true });
+
+  const hidden = buildViews(store, alice.id, { hidden: (person) => person === bob.id });
+  assert.deepEqual(noticed(hidden), []);
+  assert.equal(noticed(buildViews(store, alice.id)).length, 3, 'and three without the mute');
+});
+
+test('a like, repost or follow that was taken back leaves no notice behind', async () => {
+  const { alice, bob, store, pub } = await setup();
+  const now = Date.now();
+  const mine = await pub(alice, 'post', { text: 'mine' }, { ts: now - 6000 });
+  await pub(bob, 'like', { target: mine.id, value: true }, { ts: now - 5000 });
+  await pub(bob, 'like', { target: mine.id, value: false }, { ts: now - 4000 });
+  await pub(bob, 'rewisp', { target: ref(mine, alice), value: true }, { ts: now - 3000 });
+  await pub(bob, 'rewisp', { target: ref(mine, alice), value: false }, { ts: now - 2000 });
+  await pub(bob, 'follow', { target: alice.id, following: true }, { ts: now - 1500 });
+  await pub(bob, 'follow', { target: alice.id, following: false }, { ts: now - 1000 });
+  assert.deepEqual(noticed(buildViews(store, alice.id)), []);
+
+  // A reply cannot be taken back: a log is append-only.
+  await pub(bob, 'post', { text: 'said and said', reply: reply(ref(mine, alice)) });
+  assert.deepEqual(noticed(buildViews(store, alice.id)), [['reply', bob.id, 'mine']]);
+});
+
+test('a like of a post this device does not hold is no notice, and becomes one when it arrives', async () => {
+  const { alice, bob, store, pub } = await setup();
+  // Alice's own post, published into another store: the like arrives first.
+  const other = new Store(new MemoryBackend());
+  await other.open();
+  const mine = await other.publish(alice, 'post', { text: 'written elsewhere' });
+  await pub(bob, 'like', { target: mine.id, value: true });
+  assert.deepEqual(noticed(buildViews(store, alice.id)), [], 'nothing to say it is about');
+
+  await store.ingest(JSON.parse(JSON.stringify(mine.msg)));
+  assert.deepEqual(noticed(buildViews(store, alice.id)), [['like', bob.id, 'written elsewhere']]);
+});
+
+test('a reply or repost of a post of mine that has not arrived is still a notice', async () => {
+  const { alice, bob, store, pub } = await setup();
+  // Unlike a like, each of these names the log the message lives in, so it is
+  // about me by its own account; the row stands in for the post (§4.3).
+  const now = Date.now();
+  const absent = { id: 'M'.repeat(43), author: alice.author };
+  await pub(bob, 'post', { text: 'answering something you wrote', reply: reply(absent) }, { ts: now - 2000 });
+  await pub(bob, 'rewisp', { target: absent, value: true }, { ts: now - 1000 });
+
+  const events = buildViews(store, alice.id).noticeEvents();
+  assert.deepEqual(events.map((e) => [e.kind, e.about, e.target.id]), [
+    ['rewisp', null, absent.id],
+    ['reply', null, absent.id],
+  ]);
+});
+
+test('a like or reply pointing at someone else’s message, or at no post at all, is dropped', async () => {
+  const { alice, bob, carol, store, pub } = await setup();
+  const theirs = await pub(carol, 'post', { text: 'theirs' });
+  const follow = await pub(alice, 'follow', { target: carol.id, following: true });
+  // A reply that claims the parent is in alice's log while it is in carol's.
+  await pub(bob, 'post', { text: 'lying', reply: reply({ id: theirs.id, author: alice.author }) });
+  // And one answering a message of mine that is not a post.
+  await pub(bob, 'post', { text: 'answering a follow', reply: reply(ref(follow, alice)) });
+  await pub(bob, 'like', { target: follow.id, value: true });
+  assert.deepEqual(noticed(buildViews(store, alice.id)), []);
+});
+
 test('a quoted post is resolved when it is held', async () => {
   const { alice, bob, store, pub } = await setup();
   const post = await pub(bob, 'post', { text: 'quotable' });

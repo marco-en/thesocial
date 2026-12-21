@@ -165,13 +165,19 @@ open `http://localhost:8080/?trackers=ws://127.0.0.1:8000`.
 The Social works today. Posts, follows, likes, profiles, people, threads (replies, reposts and
 quotes), images, multiple devices for one identity, password-encrypted backup and restore,
 per-author discovery rooms, mute and block, an interface in seven languages with
-right-to-left mirroring, and private messaging — one-to-one and groups, forward secret,
-with hidden recipients. It also **installs**: your browser will offer to put it on your
-home screen, where it opens like any other app and starts with no network at all
+right-to-left mirroring, private messaging — one-to-one and groups, forward secret,
+with hidden recipients — and **notifications**: a screen collecting the likes, reposts,
+replies and new followers that are about something of yours, read straight out of the logs
+your device already holds, with nothing published and nothing asked of anybody
+([docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md)). It also **installs**: your browser will
+offer to put it on your home screen, where it opens like any other app, starts with no
+network at all, and carries the unseen count on its icon
 ([docs/INSTALL.md](docs/INSTALL.md)).
 
-What is next: taking chat off the public log (conversation rooms and strands), which has
-design decisions to settle first. The full picture, milestone by milestone, is in
+What is next: naming someone in a post with `@`, so the name is a link and a notice; waking
+an installed phone whose app is closed, which turns out to need no server of ours; and
+taking chat off the public log (conversation rooms and strands), which has design decisions
+to settle first. The full picture, milestone by milestone, is in
 [DESIGN.md §13](docs/DESIGN.md#13-roadmap); what is still undecided, and why, is in
 [§14](docs/DESIGN.md#14-open-decisions).
 
@@ -192,6 +198,9 @@ server, and nobody in it has to be trusted.
   map of the code.
 - **[docs/MESSAGING.md](docs/MESSAGING.md)** — private messaging in detail: X3DH, the
   Double Ratchet, sender keys and epochs for groups.
+- **[docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md)** — mentions and notifications: a screen
+  derived from the logs already held, and the argument that waking a closed phone through
+  Web Push needs no server we operate.
 - **[docs/SEED.md](docs/SEED.md)** — an always-on peer on a server, so that someone who
   connects when nobody else is around still finds a network.
 - **[docs/INSTALL.md](docs/INSTALL.md)** — installing to a home screen, and why an app with

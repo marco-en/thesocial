@@ -16,6 +16,7 @@ export const messages = {
   'nav.everyone': 'みんな',
   'nav.people': 'ユーザー',
   'nav.messages': 'メッセージ',
+  'nav.notifications': 'お知らせ',
   'nav.network': 'ネットワーク',
   'nav.profile': 'プロフィール',
   'nav.sections': 'セクション',
@@ -68,6 +69,18 @@ export const messages = {
 
   'everyone.intro': 'この端末に届いたすべての投稿を、新しい順に表示します。',
   'everyone.empty': 'まだ投稿がありません。「ネットワーク」でピアにつなぐか、最初の一本を書いてみてください。',
+
+  'notices.like': '{who} があなたの投稿にいいねしました',
+  'notices.rewisp': '{who} があなたの投稿をリポストしました',
+  'notices.reply': '{who} が返信しました',
+  'notices.follow': '{who} があなたをフォローしました',
+  'notices.whoTwo': '{first} と {second}',
+  'notices.whoMany': { other: '{first} ほか {count} 人' },
+  'notices.sectionFollows': 'フォローしている人',
+  'notices.sectionEveryone': 'みんな',
+  'notices.everyoneIntro': '鍵は誰でも作れます。フォローしていない人からのいいね・返信・フォローはここに残り、どの件数にも入りません。',
+  'notices.empty': 'まだ何もありません。フォローしている人のいいね・リポスト・返信・新しいフォロワーがここに出ます。',
+  'notices.emptyEveryone': 'ほかの人からは何もありません。',
 
   'people.followById': 'ID でフォロー',
   'people.pasteId': '誰かの ID を貼り付けてください',
@@ -342,6 +355,12 @@ export const messages = {
   'network.videosAlways': '動画まるごと',
   'network.videosOpening': '冒頭の数秒',
   'network.videosNever': 'しない',
+
+  'network.notices': 'お知らせ',
+  'network.noticesInApp': 'アプリ内のお知らせ',
+  'network.noticesInAppDesc': 'ベルの件数、インストール済みならアプリアイコンのバッジ、そして開いている間に何かあったときの画面下の一行。',
+  'network.noticesEveryone': '「みんな」も件数に入れる',
+  'network.noticesEveryoneDesc': '鍵は誰でも作れるので、既定ではフォローしている人だけを数えます。ほかの人の分もお知らせの画面には残ります。',
 
   'network.invite': '招待コード',
   'network.inviteDesc':

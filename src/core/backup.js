@@ -48,6 +48,7 @@ import { identityFromKeyPairs, saveIdentity } from './identity.js';
 import { imageVariantsOf } from './images.js';
 import { isAuthorId } from './feed.js';
 import { isAutomatic, linkDevices } from './devices.js';
+import { markNoticesSeen } from './notices.js';
 
 // FROZEN. These are the first 8 bytes of, and the extension on, every backup
 // file anyone already holds, so they outlive the rename to The Social
@@ -295,6 +296,12 @@ export async function restoreBackup(backup, { backend, store, blobs = null, chat
   }
   const messages = backup.chats && chats ? await chats.importHistory(backup.chats) : 0;
   await saveIdentity(backend, backup.keyPairs); // no `root`: this browser now holds the root key
+  // Every restored message has just been given a fresh `receivedAt`, which is
+  // what "new to this device" is measured on (docs/NOTIFICATIONS.md §4.4), so
+  // without this the restored app opens on a notification for everything that
+  // ever happened to this identity. The last step, after the log is in and the
+  // identity is switched: a restore that failed leaves the mark alone.
+  await markNoticesSeen(backend);
   return { added: results.filter((r) => r.status === 'added').length, images, messages };
 }
 

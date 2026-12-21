@@ -19,6 +19,7 @@ import Toolbar from '@mui/material/Toolbar';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import InfoIcon from '@mui/icons-material/InfoOutlined';
+import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
 import { useMe } from '../state/services.jsx';
 import { useViews } from '../state/views.jsx';
 import { useNetworkState } from '../state/network.js';
@@ -29,7 +30,8 @@ import { ColorModeToggle } from './ColorModeToggle.jsx';
 import { LanguageMenu } from './LanguageMenu.jsx';
 import Badge from '@mui/material/Badge';
 import { useChats } from '../state/chats.jsx';
-import { BOTTOM_NAV_HEIGHT, NAV_ITEMS, activeSection } from './navigation.jsx';
+import { useNotices } from '../state/notices.jsx';
+import { BOTTOM_NAV_HEIGHT, BOTTOM_NAV_ITEMS, NAV_ITEMS, activeSection } from './navigation.jsx';
 
 const NAV_WIDTH = 176;
 const CONTENT_WIDTH = 640;
@@ -141,6 +143,30 @@ function AboutLink() {
   );
 }
 
+/**
+ * The way to the notifications screen, carrying its count
+ * (docs/NOTIFICATIONS.md §4.6). In the top bar rather than only in the
+ * navigation, because the number should be visible from every screen — which
+ * the top bar is and the current section is not. What it counts is the people
+ * you follow, unless this device was asked to count everyone too (§4.5).
+ */
+function Bell() {
+  const t = useT();
+  const { badge } = useNotices();
+  const label = t('nav.notifications');
+  return (
+    <Tooltip title={label}>
+      {/* data-count: the number itself, for the browser tests, which a hidden
+          badge still renders as text. */}
+      <IconButton component={RouterLink} to="/notifications" aria-label={label} size="small" className="bell" data-count={badge}>
+        <Badge color="primary" badgeContent={badge} max={99} className="notices-badge">
+          <NotificationsOutlinedIcon />
+        </Badge>
+      </IconButton>
+    </Tooltip>
+  );
+}
+
 function TopBar() {
   const t = useT();
   const me = useMe();
@@ -180,6 +206,7 @@ function TopBar() {
           label={t('shell.peers', { count: identifiedPeers })}
           sx={{ color: 'text.secondary', '& .MuiChip-icon': { ml: 1.25 } }}
         />
+        <Bell />
         <AboutLink />
         <LanguageMenu />
         <ColorModeToggle />
@@ -237,12 +264,14 @@ function SideNav({ active }) {
   );
 }
 
-/** A section's icon, carrying the number of unread messages where there are any. */
+/** A section's icon, carrying its count where it has one: unread messages, unseen notices. */
 function NavIcon({ item }) {
   const { unreadTotal } = useChats();
-  if (item.id !== 'messages' || !unreadTotal) return item.icon;
+  const { badge } = useNotices();
+  const count = item.id === 'messages' ? unreadTotal : item.id === 'notifications' ? badge : 0;
+  if (!count) return item.icon;
   return (
-    <Badge color="primary" badgeContent={unreadTotal} max={99} className="unread">
+    <Badge color="primary" badgeContent={count} max={99} className={item.id === 'messages' ? 'unread' : 'notices-nav'}>
       {item.icon}
     </Badge>
   );
@@ -269,7 +298,7 @@ function BottomNav({ active }) {
       {/* The height is MUI's own, named here because the composer pins itself
           above this bar and must know how tall it is (navigation.jsx). */}
       <BottomNavigation showLabels value={active ?? false} sx={{ height: BOTTOM_NAV_HEIGHT - 1 }}>
-        {NAV_ITEMS.map((item) => (
+        {BOTTOM_NAV_ITEMS.map((item) => (
           <BottomNavigationAction
             key={item.id}
             value={item.id}
