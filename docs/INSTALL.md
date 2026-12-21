@@ -1,13 +1,16 @@
 # Installing: the home screen and offline
 
-Status: draft · Last updated: 2026-12-20
+Status: draft · Last updated: 2026-12-21
 
 The app can be installed. On Android the browser offers it; on an iPhone it is Share →
 *Add to Home Screen*. What you get is an icon that opens The Social with no browser
 chrome around it, and that starts **with no network at all**.
 
 This is [DESIGN.md §13](DESIGN.md#13-roadmap)'s last milestone, the "PWA/offline" half of
-it. Notifications are not here and are not planned by this document.
+it. Notifications are not here; they are designed in
+[NOTIFICATIONS.md](NOTIFICATIONS.md), which argues that the push service a closed app needs
+to be woken by is not a backend we would have to operate, and that a peer's browser can
+post to one directly.
 
 Three files do the whole of it:
 
@@ -191,7 +194,10 @@ is also how that test confirms registration happens on a plain visit.
 - **No install prompt of our own.** Chrome's `beforeinstallprompt` is not intercepted, so
   the browser's own affordance is the only one, and iOS — which has no such event — gets
   no hint that Share → *Add to Home Screen* is worth doing.
-- **No push notifications.** They need a server to push *from*, which is the one thing
-  this project does not have. "Replies to you" is still a roadmap line and still unsolved.
+- **No push notifications** — not built, but no longer thought to need a server. The push
+  service a closed app is woken by is the browser vendor's, already on the device, and the
+  Web Push protocol is an HTTPS POST that a *peer's browser* may make directly. What that
+  turns the problem into is "who is allowed to wake your phone", which is
+  [NOTIFICATIONS.md](NOTIFICATIONS.md) §5.
 - **No `navigator.storage.estimate()`**, as DESIGN.md §9 already notes: the cache adds
   roughly a megabyte to a quota the app does not measure.

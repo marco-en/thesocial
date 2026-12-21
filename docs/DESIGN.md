@@ -1,6 +1,6 @@
 # The Social — Design
 
-Status: draft · Last updated: 2026-12-20
+Status: draft · Last updated: 2026-12-21
 
 A serverless social network that runs entirely in the browser. Peers connect over
 WebRTC, store data in IndexedDB, and sign (and where needed, encrypt) everything
@@ -1762,10 +1762,9 @@ Milestones:
 13. **PWA/offline is done** ([INSTALL.md](INSTALL.md)): a manifest and generated icons, so
     the app installs to a home screen and opens without browser chrome; a service worker
     that precaches one whole build, so it starts with no network at all — which for an app
-    with no backend means an installed copy outlives the host it came from. Notifications
-    ("replies to you") are still later, and still want a server to push from, which is the
-    one thing there is not. Not built alongside: an update prompt (a new build is taken up
-    the next time the app is fully closed) and an install prompt of our own.
+    with no backend means an installed copy outlives the host it came from. Not built
+    alongside: an update prompt (a new build is taken up the next time the app is fully
+    closed) and an install prompt of our own.
 14. **Video** (§4.5, §4.6, §7.4): release 1 done, release 2 not. A video is a manifest blob plus
     segments that each fit the existing 1 MB blob ceiling, so the wire protocol is unchanged
     and the work is in policy: a keep rule that holds the opening rather than the whole, a
@@ -1798,6 +1797,18 @@ Milestones:
     `playing` priority with its readahead window, and the `bhave` frame can all follow.
     Whether any of it ships is the open decision below, and it is now a decision about
     whether people may *post* video — they can already watch it.
+15. **Mentions and notifications** ([NOTIFICATIONS.md](NOTIFICATIONS.md)): designed and
+    settled, nothing built. `@` in a post as a signed span plus an author id, so a name is
+    a link and a notice; a notifications screen derived from the logs already held (likes,
+    reposts, replies, mentions, follows), which needs no protocol change at all; and waking an
+    installed phone through Web Push **without a server we operate** — the push service is
+    the vendor's, already on the device, and a peer's browser can post to it directly, which
+    is the one thing milestone 13 assumed was impossible. Two things decide the order of it:
+    a post body is validated with `hasExactKeys`, so a new `mentions` field forks the log of
+    every client that predates it and mentions need the same two-release deploy as stage B
+    and video; and a push is a key that rings somebody's phone, so it goes to the people you
+    follow and nobody else, only the person who did the thing may send one, and it is off by
+    default.
 
 ## 14. Open decisions
 
