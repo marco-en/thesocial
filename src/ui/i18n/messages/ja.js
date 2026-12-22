@@ -82,6 +82,7 @@ export const messages = {
   'notices.everyoneIntro': '鍵は誰でも作れます。フォローしていない人からのいいね・返信・フォローはここに残り、どの件数にも入りません。',
   'notices.empty': 'まだ何もありません。フォローしている人のいいね・リポスト・返信・メンション・新しいフォロワーがここに出ます。',
   'notices.emptyEveryone': 'ほかの人からは何もありません。',
+  'notices.someone': '誰か',
 
   'people.followById': 'ID でフォロー',
   'people.pasteId': '誰かの ID を貼り付けてください',
@@ -363,6 +364,17 @@ export const messages = {
   'network.noticesInAppDesc': 'ベルの件数、インストール済みならアプリアイコンのバッジ、そして開いている間に何かあったときの画面下の一行。',
   'network.noticesEveryone': '「みんな」も件数に入れる',
   'network.noticesEveryoneDesc': '鍵は誰でも作れるので、既定ではフォローしている人だけを数えます。ほかの人の分もお知らせの画面には残ります。',
+
+  'network.pushExplain':
+    '端末のメーカー（Google・Apple・Mozilla）には、あなたに何かあったことは伝わります。内容は決して伝わりません。フォローしている人には、あなたの端末を起こせる鍵が渡ります。いつでも取り消せます。',
+  'network.pushWake': 'アプリを閉じているときもこの端末を起こす',
+  'network.pushWakeDesc': 'アプリが動いていなくても、フォローしている人のいいね・リポスト・返信・メンション・新しいフォロワーが届きます。',
+  'network.pushDetail': 'ロック画面に誰が何をしたかを出す',
+  'network.pushDetailDesc': 'オフにすると、通知は「何かあった」とだけ伝えます。どちらでも名前は送られません。名前はこの端末で読み出しています。',
+  'network.pushAny': '新しい動き',
+  'network.pushInstall': 'iPhone や iPad では、先にこのアプリをホーム画面に追加してください。',
+  'network.pushNoService': 'このブラウザにはプッシュサービスがないので、起こすものがありません。この画面のほかの機能はそのまま使えます。',
+  'network.pushDenied': 'このブラウザが通知を拒否しています。このサイトに許可してから、もう一度お試しください。',
 
   'network.invite': '招待コード',
   'network.inviteDesc':

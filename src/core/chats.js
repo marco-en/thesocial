@@ -71,8 +71,9 @@ import {
   isControlPayload,
   isFramePayload,
   isGroupPayload,
+  isPayload,
   messageFrom,
-  openPayload,
+  openSealedBox,
   payloadOf,
   plaintextOf,
   sealPayload,
@@ -82,6 +83,7 @@ import { clockFor, clockFromWire, clockToWire, groupSummary } from './causal.js'
 import { deviceIndex } from './epochs.js';
 import { fromUtf8 } from './encoding.js';
 import { isAuthorId, isMentionList } from './feed.js';
+import { isWakeKey } from './wake.js';
 
 const SCAN_KEY = 'chatScan';
 const STATE_KEY = 'chatState';
@@ -458,6 +460,32 @@ export class Chats extends Emitter {
   }
 
   /**
+   * Hand somebody a wake key (docs/NOTIFICATIONS.md §5.3): the same envelope a
+   * message uses, carrying a payload that is not a message.
+   *
+   * It is a write to our own log like any other, so it costs one message and
+   * the recipient's client drops it quietly if it predates this build — which
+   * is the whole reason a payload needs no two-release wait where a post body
+   * would (§2). Nothing is kept here and nothing is accepted: handing out a
+   * key does not start a conversation.
+   */
+  async sendWake(partner, payload) {
+    if (!isAuthorId(partner)) throw new ChatError('not a person', 'chat.badPartner');
+    if (!isWakeKey(payload)) throw new ChatError('not a wake key', 'chat.empty');
+    const ratchet = this.#envelopeFor(partner) === 'ratchet';
+    const plaintext = plaintextOf(payload);
+    if (ratchet) {
+      const body = await this.#sessions.seal(partner, plaintext);
+      if (!body) throw new ChatError('no device to encrypt to', 'chat.noDevice');
+      return this.#store.publish(this.#identity, 'chat', body);
+    }
+    const recipientEnc = encKeyOf(this.#store, partner);
+    if (!recipientEnc) throw new ChatError('no published encryption key', 'chat.noKey');
+    const body = await sealPayload({ recipientEnc, ownEnc: this.#identity.encryptionPublicKey, payload });
+    return this.#store.publish(this.#identity, 'dm', body);
+  }
+
+  /**
    * Seal a message to a group under our sender chain for the current epoch and
    * append it to our log (§4.5). One key entry, whatever the group's size: the
    * payload is encrypted once, and every member finds the same entry with the
@@ -742,8 +770,10 @@ export class Chats extends Emitter {
   /** True if this entry changed anything. */
   async #tryOpen(entry, personOf) {
     if (this.#messages.has(entry.id) || this.#deferred.has(entry.id)) return false;
-    const payload = await openPayload(this.#identity, entry.msg.body);
+    const payload = await openSealedBox(this.#identity, entry.msg.body);
     if (!payload) return false; // someone else's conversation, or malformed
+    if (isWakeKey(payload)) return this.#takeWakeKey(entry, payload, personOf);
+    if (!isPayload(payload)) return false;
     const message = messageFrom({ entry, payload, personOf, me: this.#identity.id });
     if (message) {
       this.#messages.set(entry.id, message);
@@ -817,6 +847,10 @@ export class Chats extends Emitter {
         return false;
       }
     }
+    // A wake key is the other payload nobody wrote (§5.3): it carries a
+    // subscription rather than words, and like a control frame it leaves no
+    // message behind and never shows up in a conversation.
+    if (isWakeKey(payload)) return this.#takeWakeKey(entry, payload, personOf);
     if (!isFramePayload(payload)) return false;
     const message = messageFrom({ entry, payload, personOf, me: this.#identity.id });
     if (message) {
@@ -856,6 +890,25 @@ export class Chats extends Emitter {
     // As for a 1:1 frame, the message key is spent, so what is held aside is
     // the payload (see #tryFrame).
     if (this.#deferred.size < MAX_DEFERRED) this.#deferred.set(entry.id, { entry, payload, group: read });
+    return false;
+  }
+
+  /**
+   * A wake key, from either envelope (docs/NOTIFICATIONS.md §5.3): a key that
+   * makes this device's phone buzz, sent by somebody whose conversation we are
+   * in. It is reported and not stored here — conversations are not where that
+   * belongs (push-outbox.js listens) — and it leaves no bubble, no
+   * conversation and no unread count, because nobody wrote it.
+   *
+   * One thing it is *not* checked against: whether this person may send one.
+   * They may: a key only travels to somebody we follow or whose conversation
+   * we accepted, and what arrives is a key of *theirs*, which is permission to
+   * wake *them*. Holding one obliges this device to nothing.
+   *
+   * False, because nothing about the conversation changed.
+   */
+  #takeWakeKey(entry, payload, personOf) {
+    this.emit('wake-key', personOf(entry.msg.author), payload);
     return false;
   }
 

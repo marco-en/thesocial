@@ -174,15 +174,28 @@ signed span of the text plus the person's own id, so the name is a link to them,
 the profile that id publishes rather than from what the post calls them. Typing `@` in the
 composer offers the people your device knows of and writes the one you pick, and the post
 tells them. That goes out a day behind the release that merely accepts the field, because a
-new field in a signed body has to be accepted everywhere before anything writes it. It
-also **installs**: your browser will offer to put it on your home screen, where it opens
-like any other app, starts with no network at all, and carries the unseen count on its icon
-([docs/INSTALL.md](docs/INSTALL.md)).
+new field in a signed body has to be accepted everywhere before anything writes it. The same
+completion works in a conversation, where the span rides in the encrypted payload instead of
+a post. It also **installs**: your browser will offer to put it on your home screen, where
+it opens like any other app, starts with no network at all, and carries the unseen count on
+its icon ([docs/INSTALL.md](docs/INSTALL.md)).
 
-What is next: naming someone in a conversation, where the span rides in a payload instead of
-a post; waking an installed phone whose app is closed, which turns out to need no server of ours; and
-taking chat off the public log (conversation rooms and strands), which has design decisions
-to settle first. The full picture, milestone by milestone, is in
+And an installed copy can now be **woken while it is closed**, with no server of ours in the
+path: the push service that wakes a phone is the browser vendor's, already on the device,
+and a peer's browser posts to it directly. So when somebody likes your post, *their* browser
+is what makes your phone buzz — which means they need a key that does it, and the whole
+design is about who gets one. The people you follow do, and nobody else; only the person who
+did the thing may send a push, from the device they did it on; and the push carries a kind
+and an id and no text at all, so the name on your lock screen is read from the profile your
+own device already holds. The push service learns that something happened and when, which
+cannot be padded away — so this is **off until you turn it on**, and the screen says exactly
+that before it asks.
+
+What is next: taking chat off the public log (conversation rooms and strands), which has
+design decisions to settle first; posting video, where watching it already works; and one
+check that is owed rather than built — the three real push services answering a cross-origin
+POST, which is how this is run rather than anything a standard promises. The full picture,
+milestone by milestone, is in
 [DESIGN.md §13](docs/DESIGN.md#13-roadmap); what is still undecided, and why, is in
 [§14](docs/DESIGN.md#14-open-decisions).
 
@@ -204,8 +217,8 @@ server, and nobody in it has to be trusted.
 - **[docs/MESSAGING.md](docs/MESSAGING.md)** — private messaging in detail: X3DH, the
   Double Ratchet, sender keys and epochs for groups.
 - **[docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md)** — mentions and notifications: a screen
-  derived from the logs already held, and the argument that waking a closed phone through
-  Web Push needs no server we operate.
+  derived from the logs already held, and how a closed phone is woken through Web Push with
+  no server we operate — including who may hold a key that rings it.
 - **[docs/SEED.md](docs/SEED.md)** — an always-on peer on a server, so that someone who
   connects when nobody else is around still finds a network.
 - **[docs/INSTALL.md](docs/INSTALL.md)** — installing to a home screen, and why an app with

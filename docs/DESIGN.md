@@ -75,6 +75,10 @@ plain ES modules with no dependencies, loaded directly by Node and by the browse
 | [src/core/views.js](../src/core/views.js) | Derived state per person (all their devices): profiles, follows, followers, likes, rewisps, threads, feeds, and the events a notification is made of |
 | [src/core/blocks.js](../src/core/blocks.js) | Mute (local, private) and block (a public `block` message, purge and refusal), and counts over the people you follow (§7.3) |
 | [src/core/notices.js](../src/core/notices.js) | The notifications screen's rows: grouping, order, caps, the two sections, and the read mark — a reader over `views.noticeEvents()`, publishing and storing nothing ([NOTIFICATIONS.md](NOTIFICATIONS.md) §4) |
+| [src/core/push.js](../src/core/push.js) | Web Push on the wire: RFC 8291 `aes128gcm` to a subscription's keys, the RFC 8292 VAPID token, the fixed-size padding — a function over bytes, no state and no `fetch` ([NOTIFICATIONS.md](NOTIFICATIONS.md) §5.2) |
+| [src/core/wake.js](../src/core/wake.js) | Who may ring whose phone, as pure rules: what a wake key is, eight per person, the freshness window, the rate limit, and what one of our own messages should wake somebody for (NOTIFICATIONS.md §5.3, §5.4) |
+| [src/core/push-outbox.js](../src/core/push-outbox.js) | The sender: the keys others handed this device, and the small bounded queue of pushes it owes, over an injected clock and `fetch` (NOTIFICATIONS.md §5.4, §5.6) |
+| [src/sw-notify.js](../src/sw-notify.js) | What a push becomes on a lock screen; inlined into the built worker, a module here so the part that can be wrong is tested (NOTIFICATIONS.md §5.5) |
 | [src/core/images.js](../src/core/images.js) | Which blobs the logs refer to: the index from hash to what the signed posts say about it (§4.1) |
 | [src/core/videos.js](../src/core/videos.js) | Which blobs a video is made of: reading a manifest against the post that names it, which of them are its opening, how much of it is here, and joining the fragments back into a file (§4.5, §7.4) |
 | [src/core/blobs.js](../src/core/blobs.js) | Content-addressed blob store: id is the SHA-256 of the bytes, checked on every put; two size ceilings over four eviction classes (§9) |
@@ -1590,7 +1594,7 @@ asked for, cached, and dropped early.
 ## 9. Storage
 
 - **IndexedDB**, not localStorage (≈5 MB, strings only, blocks the page).
-- Object stores: `messages` (key = message id, index on author) and `meta` (keys, settings — the notifications read mark `noticesSeenAt` among them, [NOTIFICATIONS.md](NOTIFICATIONS.md) §4.4 — last backup, block list, room priorities); since schema v2, `blobs` (image bytes by hash) and `blobMeta` (`{ hash, bytes, lastUsed }`, the only part read at startup); since schema v3, `chatMessages` (the plaintext of the DMs this device has opened, §8), with the meta keys `chatScan` (how far each log has been read) and `chatState` (what was read, accepted or declined, which is local and published nowhere); since schema v4, `strands` (per-conversation logs, kept out of `messages` so that nothing deriving state from the logs this device replicates can see one — docs/MESSAGING.md §3.2), empty until the stage that writes it; since schema v5, `chatSessions` (one ratchet session per pair of devices, with its skipped keys — docs/MESSAGING.md §9), written with strict durability, because a session the browser forgot after sending is one whose chain the other side has moved past; since schema v6, `chats` (one record per group: its current epoch, the one it replaced, who proposed it and who invited us) and `groupChains` (one sender chain per group, epoch and device — docs/MESSAGING.md §4.5), also strict, and separate from each other because they have opposite lifetimes and opposite rules: a group record belongs in a backup and a chain must never be in one.
+- Object stores: `messages` (key = message id, index on author) and `meta` (keys, settings — the notifications read mark `noticesSeenAt` among them, [NOTIFICATIONS.md](NOTIFICATIONS.md) §4.4 — last backup, block list, room priorities, the wake keys other people have handed this device and the pushes it owes (`push`, NOTIFICATIONS.md §5.3), and the handful of lines the service worker shows on a lock screen in the reader's language (`pushStrings`, §5.5)); since schema v2, `blobs` (image bytes by hash) and `blobMeta` (`{ hash, bytes, lastUsed }`, the only part read at startup); since schema v3, `chatMessages` (the plaintext of the DMs this device has opened, §8), with the meta keys `chatScan` (how far each log has been read) and `chatState` (what was read, accepted or declined, which is local and published nowhere); since schema v4, `strands` (per-conversation logs, kept out of `messages` so that nothing deriving state from the logs this device replicates can see one — docs/MESSAGING.md §3.2), empty until the stage that writes it; since schema v5, `chatSessions` (one ratchet session per pair of devices, with its skipped keys — docs/MESSAGING.md §9), written with strict durability, because a session the browser forgot after sending is one whose chain the other side has moved past; since schema v6, `chats` (one record per group: its current epoch, the one it replaced, who proposed it and who invited us) and `groupChains` (one sender chain per group, epoch and device — docs/MESSAGING.md §4.5), also strict, and separate from each other because they have opposite lifetimes and opposite rules: a group record belongs in a backup and a chain must never be in one.
 - **Images** (`src/core/blobs.js`): every put is checked against its hash. Two ceilings bound what is held, and eviction is least recently used first within each:
   - **`cacheBytes`**: images nothing protects — strangers' posts, fetched because you scrolled past them. First to go.
   - **`totalBytes`**: *everything*, the kept images included. Images of your own and of the people you follow (and of posts you rewisped or quoted, §4.3) are kept for good, so your followers can serve them while the author is offline — but "for good" used to mean "unmeasured", and the cache limit filtered them out before it counted. Following two hundred people who post pictures then grew this store without any limit at all. Since IndexedDB's quota is **per origin and shared with `messages`, `chatSessions` and `groupChains`**, that growth does not stop at missing images: it eventually fails the strict-durability writes forward secrecy depends on, and a ratchet session that cannot be written back is a conversation that cannot be decrypted. Hence a ceiling over the lot.
@@ -1664,9 +1668,13 @@ English is bundled; the other six are **lazy `import()` chunks** (~9 KB gzipped 
 | Brigading the block count | Only the blocks of people you follow count, never a global total, and they demote behind a line rather than refuse (§7.3, §12) |
 | A badge a stranger can light up | A notice from outside the people you follow is in its own section, counted on its own and never on the bell: identities are free, so the set that reaches you is the set you chose ([NOTIFICATIONS.md](NOTIFICATIONS.md) §4.5) |
 | A mention that lies about whose name it is | The label is read from the mentioned id's own profile, never from the author's text, and the short id is beside it as everywhere else; where no profile has arrived the author's text is shown as unverified ([NOTIFICATIONS.md](NOTIFICATIONS.md) §3.3) |
-| A mention used to put text in front of someone | A mention from outside the people you follow is a row under *Everyone*: no badge, no toast, and from stage 5 no push (NOTIFICATIONS.md §4.5) |
+| A mention used to put text in front of someone | A mention from outside the people you follow is a row under *Everyone*: no badge, no toast, no push (NOTIFICATIONS.md §4.5) |
 | A mention pointing at a log nobody holds, to make a client chase it | A mention is an author id, not a ref: it is a link and a notice, and fetches nothing on its own — it joins no room and queues no lookup (NOTIFICATIONS.md §3.1) |
 | A new body field forking the logs of clients that predate it | Two releases with a wait between them, and the acceptance rule frozen at the first, so no later writer can publish what an earlier reader refuses — `mentions`, like stage B's `chat` and the `video` field before it (§4, NOTIFICATIONS.md §2) |
+| Anyone being able to wake your phone | A push needs a wake key, and a wake key is a private message sent only to the people you follow and the conversations you accepted. There is no server of ours in the path, so the subscription *is* the secret (NOTIFICATIONS.md §5.3, §5.4) |
+| Someone you follow using your wake key to spam you | Only the person who did the thing may push it, from the device they did it on, so holding a key is not a licence to send anything: at most 10 an hour per recipient, nothing about an event older than an hour, `Topic` collapsing the rest. Blocking them drops the key, and it expires in a month anyway (NOTIFICATIONS.md §5.4, §5.6) |
+| The push service reading what it carries | The payload is encrypted to the subscription's own keys (RFC 8291), carries no text at all — a kind and an id, with the name read from the profile the device already holds — and is padded to a fixed size, so its length says nothing either (NOTIFICATIONS.md §5.5, §5.9) |
+| The push service learning *when* things happen for you | Unavoidable: it is Google's, Apple's or Mozilla's, and timing cannot be padded away. Which is why push is off by default and says so in the person's own words before it is turned on, rather than after (NOTIFICATIONS.md §5.9) |
 | A notification flood after restoring a backup | A restore sets the seen mark to now, as does a first launch; what is new is measured on this device's own `receivedAt` and never on a sender's `ts` (NOTIFICATIONS.md §4.4) |
 | A sender backdating a like to push it to the top of your notifications | Order is `sortTime`, already capped at when we received it; whether a notice is unseen is `receivedAt` alone, which is local and unsigned (§4, NOTIFICATIONS.md §4.4) |
 | A crawler, or a page load, arriving as a person | A visit writes nothing: a device's prekey bundle waits for the person's first message, so there is no log to replicate. Any such log — a crawler's that an older build let through, or one made on purpose — is left out of every listing, which asks for a profile, a post, or a follow of your own, and never for a log or for somebody else's follow (§3) |
@@ -1809,8 +1817,8 @@ Milestones:
     `playing` priority with its readahead window, and the `bhave` frame can all follow.
     Whether any of it ships is the open decision below, and it is now a decision about
     whether people may *post* video — they can already watch it.
-15. **Mentions and notifications** ([NOTIFICATIONS.md](NOTIFICATIONS.md)): designed and
-    settled; **stages 1 to 4 are done** and the last one is not. What is built is
+15. **Mentions and notifications** ([NOTIFICATIONS.md](NOTIFICATIONS.md)): designed,
+    settled and **done, all five stages**. What is built is
     the half that needed nothing from anybody: a **notifications screen** at
     `#/notifications`, derived from the logs already held — likes, reposts, replies,
     mentions and new followers, grouped one row per thing of yours, split into *People
@@ -1843,15 +1851,32 @@ Milestones:
     forking its author's log, so accept still ships before write but needs no day between
     them. Naming somebody in a conversation raises no notice — a payload is not in the
     logs notices are derived from, and the conversation's own unread count is what tells
-    you. Still to come: waking an installed phone through Web Push
-    **without a server we operate** — the push service is the vendor's, already on the device, and a peer's
-    browser can post to it directly, which is the one thing milestone 13 assumed was
-    impossible. Two things decide the order of it: a post body is validated with
-    `hasExactKeys`, so a new `mentions` field forks the log of every client that
-    predates it and mentions need the same two-release deploy as stage B and video; and
-    a push is a key that rings somebody's phone, so it goes to the people you follow and
-    nobody else, only the person who did the thing may send one, and it is off by
-    default.
+    you. **Stage 5 wakes an installed phone through Web Push without a server we
+    operate**, which is the one thing milestone 13 assumed was impossible: the push
+    service is the vendor's, already on the device, and a peer's browser posts to it
+    directly. What one person hands another is a **wake key** — the subscription plus the
+    VAPID keypair it was made with — sent as a payload in an existing conversation, so it
+    needs no new message type and no wait; a payload a client predates is one dropped
+    message rather than a forked log. It goes to the people you follow and the
+    conversations you accepted, which is the same set the badge counts, and holding one is
+    not a licence to send anything: **only the person who did the thing may push it, from
+    the device they did it on**, at most ten an hour, nothing about an event older than an
+    hour, and `Topic` collapsing the retries. The payload carries a kind and an id and
+    **never any text** — the name on the lock screen is read from the profile the
+    receiving device already holds, which is also why a push may arrive before the post
+    does — and it is padded to a fixed size, so the push service learns only that
+    something happened and when. That last part cannot be removed, only declined, which is
+    why the feature is **off by default** and says what it costs in the person's own words
+    above the switch rather than after it. One thing is genuinely owed: the cross-origin
+    POST that all of this rests on is **not** promised by RFC 8030 — it is how Google,
+    Mozilla and Apple happen to run their endpoints — and the probe written to check that
+    against the three real browsers (`npm run probe:push`) has not been run yet. The code
+    is written so that a vendor who refuses is one person who never gets woken rather
+    than an error anybody reads. Two things decided the order of all of it: a post body is
+    validated with `hasExactKeys`, so a new `mentions` field forks the log of every client
+    that predates it and mentions needed the same two-release deploy as stage B and video;
+    and a push is a key that rings somebody's phone, so it is the one place in this design
+    where the conservative line was taken on every question at once.
 
 ## 14. Open decisions
 

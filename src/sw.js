@@ -26,6 +26,13 @@
 //   to the browser untouched. The worker is the one piece of this app that sits
 //   between it and the network, so it is written to get out of the way.
 
+// src/sw-notify.js, inlined by the build: what a push turns into on a lock
+// screen (docs/NOTIFICATIONS.md §5.5). Inlined rather than imported, because
+// everything above about one cache per build assumes one file — and kept in a
+// module of its own all the same, so that the part of it which could be wrong
+// is tested (test/push.test.js) rather than only looked at.
+__NOTIFY__
+
 const BUILD = '__BUILD__';
 const PRECACHE = __PRECACHE__;
 
@@ -158,4 +165,153 @@ self.addEventListener('fetch', (event) => {
 // button; the worker answers to nobody else, so an unused handler costs nothing.
 self.addEventListener('message', (event) => {
   if (event.data === 'skip-waiting') self.skipWaiting();
+});
+
+// ---------------------------------------------------------------- push
+//
+// The one event that runs with the app closed (docs/NOTIFICATIONS.md §5).
+//
+// Everything that could be wrong here is in the inlined mapping above, which
+// is tested; what is left is the shell. It does three things, and none of them
+// is a judgement: decrypt (the browser has already done that), look up a name
+// in the database the app keeps, and show a notification.
+//
+// There is no network here and there must not be: a worker woken by a push has
+// seconds, and the post that the push is about has very likely not arrived yet
+// — which is the point of pushing rather than waiting for gossip. Tapping the
+// notification opens the notifications screen, which shows the row with a
+// placeholder until replication catches up (§4.3).
+
+// The installed app runs the default profile; `?profile=` is a testing
+// affordance (src/bootstrap.js) and nothing installs a second one.
+const DB_NAME = 'p2p-social/default';
+const SETTINGS_KEY = 'settings';
+const STRINGS_KEY = 'pushStrings';
+
+/** Open the app's database read-only, or null if it is not there yet. */
+function openDb() {
+  return new Promise((resolve) => {
+    let request;
+    try {
+      request = indexedDB.open(DB_NAME);
+    } catch {
+      return resolve(null);
+    }
+    // No version: open whatever is there. If nothing is, this would create an
+    // empty database, so an unexpected upgrade is abandoned rather than
+    // written — the app owns the schema and the worker only ever reads.
+    request.onupgradeneeded = () => request.transaction.abort();
+    request.onsuccess = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('messages') || !db.objectStoreNames.contains('meta')) {
+        db.close();
+        return resolve(null);
+      }
+      resolve(db);
+    };
+    request.onerror = () => resolve(null);
+    request.onblocked = () => resolve(null);
+  });
+}
+
+/** An IndexedDB request as a promise that never rejects: undefined on failure. */
+const asPromise = (req) =>
+  new Promise((resolve) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(undefined);
+  });
+
+/**
+ * The display name a person published, or null. Profiles count only in the
+ * root log (DESIGN.md §3.2), which is the log an author id names, so this is
+ * one index lookup and the last `profile` message in it.
+ */
+async function nameOf(db, person) {
+  const entries = await asPromise(db.transaction('messages', 'readonly').objectStore('messages').index('author').getAll(person));
+  let name = null;
+  for (const entry of entries ?? []) if (entry?.msg?.type === 'profile') name = entry.msg.body.name ?? name;
+  return name;
+}
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    (async () => {
+      let payload = null;
+      try {
+        payload = event.data ? event.data.json() : null;
+      } catch {
+        payload = null;
+      }
+      const db = await openDb();
+      let options = { name: null, strings: {}, detail: 'who' };
+      if (db) {
+        try {
+          const meta = db.transaction('meta', 'readonly').objectStore('meta');
+          const settings = (await asPromise(meta.get(SETTINGS_KEY))) ?? {};
+          options.strings = (await asPromise(meta.get(STRINGS_KEY))) ?? {};
+          options.detail = settings.pushDetail === 'any' ? 'any' : 'who';
+          const read = readPushPayload(payload);
+          if (read?.a) options.name = await nameOf(db, read.a);
+        } catch {
+          // A database being upgraded by a tab that woke at the same moment.
+          // The notification is worth showing without a name; it is not worth
+          // failing over.
+        }
+        db.close();
+      }
+
+      const notice = notificationFor(payload, options);
+      // `userVisibleOnly: true` is mandatory, so something is always shown:
+      // a push that showed nothing would cost the subscription. A payload we
+      // cannot read still means something happened, and says that much.
+      const shown = notice ?? { title: options.strings.any || 'New activity', tag: 'any', hash: '#/notifications', renotify: true };
+      await self.registration.showNotification(shown.title, {
+        tag: shown.tag,
+        renotify: shown.renotify,
+        data: { hash: shown.hash },
+        badge: new URL('icons/icon-192.png', BASE).href,
+        icon: new URL('icons/icon-192.png', BASE).href,
+      });
+    })(),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const hash = event.notification.data?.hash ?? '#/notifications';
+  event.waitUntil(
+    (async () => {
+      const target = new URL(hash, BASE).href;
+      for (const client of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
+        if (!client.url.startsWith(BASE.href)) continue;
+        // An app already open goes to the screen rather than being reloaded:
+        // the tab holds the live profile (src/session.js) and reloading it
+        // would make it fight itself for the database.
+        await client.focus();
+        client.postMessage({ type: 'notification-click', hash });
+        return;
+      }
+      await self.clients.openWindow(target);
+    })(),
+  );
+});
+
+// A push service may rotate a subscription whenever it likes (§5.7). The
+// worker re-subscribes at once, with the same application server key, so that
+// pushes keep arriving; the new endpoint reaches the people who hold a wake
+// key the next time the app runs and hands one out, and until then the notices
+// are simply in the app, as they are for everybody who never turned this on.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      const key = event.oldSubscription?.options?.applicationServerKey;
+      if (!key) return;
+      try {
+        await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      } catch {
+        // Nothing to do and nobody to tell: a dead subscription is a feature
+        // that is off until the app next runs, never an error anybody reads.
+      }
+    })(),
+  );
 });

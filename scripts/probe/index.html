@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Web Push probe</title>
+    <style>
+      body {
+        font: 16px/1.5 system-ui, sans-serif;
+        margin: 0 auto;
+        max-width: 42rem;
+        padding: 2rem 1.25rem 4rem;
+        color-scheme: light dark;
+      }
+      h1 {
+        font-size: 1.3rem;
+      }
+      p {
+        color: color-mix(in srgb, currentColor 70%, transparent);
+      }
+      button {
+        font: inherit;
+        padding: 0.6rem 1.1rem;
+        border-radius: 0.5rem;
+        border: 1px solid currentColor;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+      }
+      ol {
+        padding-left: 1.2rem;
+      }
+      li {
+        margin: 0.4rem 0;
+      }
+      .mark {
+        font-weight: 700;
+        width: 1.2em;
+        display: inline-block;
+      }
+      .ok .mark {
+        color: #1a7f37;
+      }
+      .no .mark {
+        color: #cf222e;
+      }
+      .detail {
+        display: block;
+        font-size: 0.85rem;
+        opacity: 0.75;
+        margin-left: 1.2em;
+        word-break: break-all;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Web Push probe</h1>
+    <p>
+      Does this browser’s push service answer an ordinary cross-origin POST? If it does, a peer’s browser can wake a phone with no server in the
+      path (docs/NOTIFICATIONS.md §5.2). If it does not, push to users of this browser is one disabled feature and nothing else changes.
+    </p>
+    <p><button id="run">Run the probe</button></p>
+    <ol id="steps"></ol>
+    <script type="module" src="./probe.js"></script>
+  </body>
+</html>

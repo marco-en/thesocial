@@ -1,7 +1,9 @@
 # Mentions and notifications — design
 
-Status: settled · **stages 1–4 built** (in-app notifications §9.1; mentions release 1
-§9.2, release 2 §9.3, conversations §9.4); stage 5 not · Last updated: 2026-12-22
+Status: settled · **all five stages built** (in-app notifications §9.1; mentions release 1
+§9.2, release 2 §9.3, conversations §9.4; push §9.5) · **one thing is still owed**: the
+probe of unit 5.1 is written and has not been run against the three real push services
+(§5.2) · Last updated: 2026-12-22
 
 Two things the social network is missing: a way to **name someone in a post** so that the
 name is a link to them and they get told, and a **place where the things that happened to
@@ -24,9 +26,23 @@ of §3**: a `mentions` field a post may carry (§3.1), the frozen validator that
 completion that writes one (§3.4) — the query under the caret, the ranking, the offsets
 resolved at submit, and the popup in the composer. Release 2 is a **deploy** a day behind
 release 1, not a commit behind it (§2): the two were written in one sitting, as §9 said
-they could be, and what the day governs is the order they go out in. Lines marked *as
-built* below are where the code refines or differs from what was planned; everything else
-in §3.1–§3.4 and §4 reads as it was written. §3.5 and §5 are designs still.
+they could be, and what the day governs is the order they go out in.
+
+**§5 is built too**, which was the half this document existed to argue was possible:
+[push.js](../src/core/push.js) encrypts a payload to a subscription's keys (RFC 8291) and
+signs for it (RFC 8292), [wake.js](../src/core/wake.js) holds the rules about who may ring
+whose phone, [push-outbox.js](../src/core/push-outbox.js) is the sender, the wake key is a
+payload in a conversation like any other, and [sw.js](../src/sw.js) wakes and shows a line
+assembled out of what the device already held. It is off by default and says what it costs
+before it asks (§5.9). One thing is genuinely not done and is marked everywhere it
+matters: the probe of §5.2 is written (`npm run probe:push`) and nobody has yet pressed its
+button in Chrome, Firefox and Safari. **Until that has happened, the claim this whole
+section rests on — that a push service answers a cross-origin POST from a page — is still a
+claim**, and the code is written so that a vendor who refuses is one person who never gets
+woken rather than an error anybody reads.
+
+Lines marked *as built* below are where the code refines or differs from what was planned;
+everything else reads as it was written. Nothing in this document is a design only.
 
 Every decision this document once left open has been taken; they are recorded with their
 answers in §11. The words it uses for its own pieces are the plainest ones available, and
@@ -46,7 +62,8 @@ gap between the release that accepts a new field and the release that writes one
 | A mention as a row on the notifications screen **(built)** | `views.noticeEvents()`, `notices.js` | No — derived, like every other notice |
 | The notifications screen and its badge **(built)** | `#/notifications`, a new page | **No** — derived from logs already held (§4.2) |
 | A count on the installed app's icon **(built)** | `navigator.setAppBadge` | No |
-| A notification on a phone with the app closed | Web Push, peer to push service (§5) | A new private payload kind, which does **not** fork a log (§5.3) |
+| A notification on a phone with the app closed **(built)** | Web Push, peer to push service (§5) | A new private payload kind, which does **not** fork a log (§5.3) |
+| A key that lets somebody wake your phone **(built)** | `wake-key`, a payload in a conversation (§5.3) | As above: a payload, not a message type |
 
 Only one of these changes what a signed message may contain, and it is the one that
 decides the deploy order.
@@ -501,10 +518,10 @@ A notice whose post has not arrived (a reply to a post of mine this device no lo
 a mention in a post that has not replicated) renders with the existing `MissingPost`
 placeholder. It is the same situation and should look the same.
 
-*As built*, the mention half of that sentence cannot happen yet and is waiting for stage 5:
-a mention is read *from* the post that carries it, so there is no mention notice without
-it. What arrives before the post is a **push** (§5.5), which is the whole reason the
-placeholder is named here.
+*As built*, the mention half of that sentence was waiting for stage 5, and stage 5 is here:
+a mention is read *from* the post that carries it, so there is no mention notice without the
+post — but a **push** (§5.5) arrives ahead of replication, which is the whole reason the
+placeholder is named here, and is now a thing that happens rather than a thing anticipated.
 
 ### 4.4 Read state: when you last looked
 
@@ -634,6 +651,42 @@ push to users of *that* vendor does not work and the rest of the design is unaff
 key simply has no taker, and §4's in-app notifications and icon badge carry on. Write it
 so a refusing endpoint is one disabled feature, never an error anybody reads.
 
+*As built.* Three things this section said, said more exactly now that it has been written
+against.
+
+**The claim is weaker than this paragraph made it sound, and the probe matters more.**
+"The Web Push protocol requires push services to answer one from a browser" is not in RFC
+8030: that document defines the request an application server makes and says nothing
+whatever about CORS. What is true is that Google's, Mozilla's and Apple's endpoints are
+*run* so as to answer one. That is a reasonable thing to depend on and not a thing to
+assume, which is exactly why unit 5.1 is the gate — and the gate has **not been passed**.
+`npm run probe:push` serves a page that subscribes for real, sends a deliberately
+malformed cross-origin POST (an answer of any kind is the result; a `TypeError` is the
+claim being false), then sends a real encrypted and signed one and waits for its own
+worker to report it. Its results belong here, and this is where they will go:
+
+| Browser | Subscribes | Answers a cross-origin POST | Accepts a real push | Arrives |
+|---------|-----------|-----------------------------|---------------------|---------|
+| Chrome | not yet run | | | |
+| Firefox | not yet run | | | |
+| Safari | not yet run | | | |
+
+**It is not 40 lines, and could not have been.** A real subscription needs a real browser
+signed in to a real push service, so there is no headless version of this: it is a page, a
+person and three browsers (`scripts/probe/`), with a small node server beside it that
+serves only that page and the modules it imports and prints what comes back. It imports
+the app's own `src/core/push.js` rather than a copy, so a passing probe also says that our
+RFC 8291 and RFC 8292 code is right about a thing that matters — the RFCs' own test
+vectors say it agrees with the documents, and only this says it agrees with Google.
+
+**A cross-origin POST is governed by our own Content-Security-Policy**, which is the one
+way this feature can be refused before it reaches anybody's network — and the one way it
+can pass every local check and fail only on the deployed site, since the policy is not
+enforced by the dev server. `connect-src` now names the three push origins and Edge's
+legacy one, in both copies of the policy (vite.config.js and public/_headers, which
+`test/pwa.test.js` holds in step), and the probe prints the origin it actually saw so this
+list can be kept honest.
+
 ### 5.3 The wake key: what you hand someone so they can wake you
 
 A subscription plus a signing key is **a key that makes your phone buzz**. There is nothing
@@ -668,6 +721,33 @@ A wake key is per device: each of your devices subscribes separately and sends i
 sender keeps up to 8 of them per person and pushes to all of them, since it cannot know
 which one you are holding.
 
+*As built.* The shape is exactly the one above, and three details were decided by writing
+it.
+
+**A device is its VAPID public key, not its endpoint.** The eight slots are keyed off
+`vapid.pub`, because a push service rotates an endpoint whenever it likes (§5.7) and a
+device that re-subscribes keeps the keypair it generated — so keying off the endpoint
+would fill all eight slots with one phone. It is also what makes "a null `sub` takes it
+back" mean anything: such a key names no endpoint, so what it takes back has to be
+whatever that *device* had subscribed with.
+
+**`exp` is a month, renewed inside the last week** (`WAKE_KEY_TTL_MS`). It is the only
+thing that limits the damage of having given a key to somebody who turned out not to
+deserve it, since there is no server to revoke anything at; a month is short enough to
+matter and long enough that a device used now and then keeps working. An `exp` that has
+passed is dropped when the outbox loads, not merely ignored at use — a restart that
+quietly restored a key its owner had let lapse would be the wrong kind of robust.
+
+**It arrives where every other payload does, and leaves nothing behind.** `Chats` checks
+`isWakeKey` on both envelopes — the sealed box and the ratcheted frame — before it checks
+whether the payload is a message, exactly as it already did for a group's control frames,
+and reports it as an event (`'wake-key'`) rather than storing it: conversations are not
+where a key that rings a phone belongs. No bubble, no conversation, no unread count, and
+`sendWake` accepts nobody — handing out a key is not talking to somebody. The one rough
+edge: a key written on a device whose `device` message has not arrived is filed under that
+device's log rather than under its person, and is simply replaced by the next one that
+comes after the link.
+
 ### 5.4 Who may wake you
 
 Two questions, and they have different answers.
@@ -689,6 +769,17 @@ Mechanically: when a client publishes a `like`, `rewisp`, reply or mention, it c
 whether the person it concerns has sent it a wake key, and if so sends the push right then.
 When it has no network, the attempt waits in a small bounded outbox and is retried while
 the event is still fresh (24 hours), then dropped.
+
+*As built.* "Only the person who did the thing" is enforced as **only the device that did
+the thing**: `pushEventsFor` refuses an entry that does not sit in this device's own log.
+That is narrower than the sentence above and is what the sentence meant — a like written
+on a phone and replicated to a laptop was already pushed by the phone, and the laptop
+pushing it again is a second buzz for one act. The two consequences below are unchanged;
+one more is that the "same person's two devices both pushing after a sync" which §5.6
+allows for cannot now happen at all, so `Topic` is left collapsing retries.
+
+A reply that also names the person it answers is **one** notice, not two: the reply wins
+and the mention is dropped, because two buzzes for one act is the thing §5.6 is about.
 
 Two consequences, both real and neither an oversight:
 
@@ -723,6 +814,31 @@ nothing else, and the worker shows "New activity". `userVisibleOnly: true` is ma
 anyway: the browser requires that every push show *something*, and a push that showed
 nothing would get the subscription revoked.
 
+*As built*, two changes, and the first is a straightforward improvement on what is written
+above.
+
+**The "just new activity" setting is the reader's and is applied by the reader's worker**,
+not sent by the sender. The sender always sends the kind; `notificationFor` in
+[sw-notify.js](../src/sw-notify.js) decides what may be shown, reading `pushDetail` from
+the same database it reads the name from. A setting enforced on the device that shows the
+notification works whatever the sender does with it, which a setting the sender has to
+honour does not — and the sender was never told the preference anyway, so this also saves
+a field. `{ k: 'any' }` remains a thing a sender may send and is still handled.
+
+**The worker is given its lines rather than translating them.** A service worker has no
+interface around it and cannot reach the message catalogues, so a notification assembled
+there would have been in English on a French phone. The app leaves the handful of lines it
+needs in storage (`pushStrings`) in the reader's own language whenever the language
+changes, and the worker interpolates one name into one of them. That is one line of state
+and it buys the whole of §10's seven languages on a lock screen.
+
+The payload-to-notification mapping is a module of its own and is **inlined into dist/sw.js
+by the build**, not imported by it: a worker written from a template is one file, and the
+per-build cache name and the precache list both rest on that (INSTALL.md). Keeping it a
+module anyway is what lets the part that could be wrong be unit-tested while the handlers
+around it stay a shell — and it means the validator that *reads* a push payload shares no
+module with the one that writes it, so the two cannot be wrong in the same way.
+
 ### 5.6 Duplicates, retries, and what one sender costs
 
 With one sender per notice (§5.4), a push depends on that person's browser being able to
@@ -744,6 +860,21 @@ older than an hour, so that coming online after a week of backlog cannot turn in
 hundred buzzes.
 
 Send with `TTL: 86400` and `Urgency: normal`.
+
+*As built*, **there is one window and it is an hour**. §5.4 above says the outbox retries
+"while the event is still fresh (24 hours)" and this paragraph says a sender skips anything
+older than an hour; both cannot hold, and the hour is the one worth keeping — a notice
+pushed 23 hours late is precisely the buzz this paragraph exists to prevent. So an event
+older than an hour is dropped from the outbox rather than retried, and the outbox is small
+(40) for the same reason: a queue of things only worth sending within the hour is a queue
+whose length is a measure of what will be thrown away. `TTL: 86400` is unchanged and is a
+different clock — how long the *push service* holds a message for a phone that is off,
+once it has accepted it.
+
+A failure that never reached the push service is retried (six attempts, which an outage
+either outlasts or does not); a 404 or a 410 drops that key on the first answer and nothing
+tries it again; anything else — a 429, a 500 — is the push service's business and is not
+retried into, because the notice is in the app either way.
 
 ### 5.7 When it breaks
 
@@ -794,22 +925,34 @@ already lives.
 |---------|---------|-------|
 | Notifications in the app (toasts, badge, icon count) | on | yes |
 | Count "Everyone" in the badge too | off | yes |
-| Wake this device when it is closed (push) | **off** | stage 5 |
-| Show who and what on the lock screen, or just "new activity" | who and what, once push is on | stage 5 |
+| Wake this device when it is closed (push) | **off** | yes |
+| Show who and what on the lock screen, or just "new activity" | who and what, once push is on | yes |
 | Which kinds notify | all five | not yet |
 
 Per-person mute already exists and should silence notices from that person too; that is one
 line in the hidden filter and not a setting.
 
-*As built*, the card holds the first two rows and nothing else. The two push rows are
-about a push that cannot be sent yet. The last row has run out of excuses — stage 3 writes
-mentions, so every one of the five kinds is now a kind somebody can cause — and it did not
-come with the composer after all: it is not one of the four units stage 3 is made of (§9.3)
-and the design does not say what turning a kind off should do to the *screen*, only to what
-notifies. Both answers are defensible (a row you can still find, or a row that is not
-there), which makes it a decision rather than a line of code, and it is the one piece of
-this table still waiting on one. Until it is taken, all five kinds notify, and per-person
-mute is the way to silence a person rather than a kind.
+*As built*, the card holds four of the five rows, and the push pair comes with something
+the other rows did not need: **the explanation of §5.9 sits above the switch**, not in a
+dialog after it and not in a link beside it. That is the whole point of it — an app with no
+backend has earned the right to say what turning this on costs before it asks, and a
+browser's own permission prompt says nothing about the push service or the key.
+
+Where push cannot be used the switch is off and disabled with one line saying which of
+three reasons it is — this is an iPhone that has not been installed (§5.8), this browser
+has no push service at all, or notifications have been refused for this site — because
+which one it is is the only part the person can act on. None of the three is an error, a
+toast or a dialog: the two rows above them keep working, which is the whole of §5.2's
+"one disabled feature".
+
+The last row has run out of excuses — stage 3 writes mentions, so every one of the five
+kinds is now a kind somebody can cause — and it did not come with the composer after all:
+it is not one of the four units stage 3 is made of (§9.3) and the design does not say what
+turning a kind off should do to the *screen*, only to what notifies. Both answers are
+defensible (a row you can still find, or a row that is not there), which makes it a
+decision rather than a line of code, and it is now the **only** piece of this table waiting
+on one. Until it is taken, all five kinds notify, and per-person mute is the way to silence
+a person rather than a kind.
 
 ## 7. Threat model, the rows this adds
 
@@ -845,7 +988,11 @@ into the units it is actually built in.
 4. **Mentions in conversations** — the payload field and the same completion in the chat
    composer.
 5. **Push** — the probe of §5.2 first, then wake keys, the worker's `push` handler, the
-   settings card. Off by default.
+   settings card. Off by default. **Built** (§9.5), with the probe written and not yet run:
+   it is a by-hand check against three real browsers and it gates nothing in the code, only
+   the confidence that any of this reaches a phone. Deploying it costs nothing either way —
+   the feature is off until somebody turns it on, and a vendor that refuses is one person
+   who never gets woken.
 
 ## 9. Development units
 
@@ -860,12 +1007,23 @@ looks right".
 | **2** | Mentions, release 1: accepted, indexed, rendered. Nothing writes one | 2.1–2.4 | nothing | **a new body field** (§2) | **built** |
 | **3** | Mentions, release 2: the `@` completion and `mentions` in published posts | 3.1–3.4 | release 1 **deployed**, plus a day | writes that field | **built** |
 | **4** | Mentions in conversations | 4.1–4.2 | stage 3, which is built | a payload field; no log forks (§3.5) | **built** |
-| **5** | Push: waking a phone whose app is closed | 5.1–5.6 | the probe of §5.2 answering | a private payload kind (§5.3) | not built |
+| **5** | Push: waking a phone whose app is closed | 5.1–5.6 | the probe of §5.2 answering | a private payload kind (§5.3) | **built**, probe not yet run |
 
 Stage 1 is most of the value and needs nothing from anybody: no protocol change, no wait,
 no permission prompt. Stages 2 and 3 are a day apart and could be written in one sitting,
 as long as they are *deployed* as two (§2). Stage 5 is paced by something outside the code:
 a real browser's push service answering 5.1.
+
+*As built*, stage 5 was written with 5.1 **written and not run**, which is a departure from
+"nothing below starts until it answers" and is worth being explicit about. The reasoning is
+the one video's release 1 used (DESIGN.md §13.14): none of 5.2–5.6 is a thing the probe's
+answer can invalidate. RFC 8291 and RFC 8292 are documents with published test vectors,
+`Topic` and the rate limit are rules about time, the wake key is a payload in a
+conversation, and the worker's mapping is a function — a vendor refusing cross-origin
+senders makes none of that wrong, it makes it unused by the people on that vendor's
+browser, which the code already treats as one disabled feature. What the probe still
+decides is whether this feature does anything at all, and until it is run the answer is
+honestly unknown.
 
 Two gates run on every unit: `npm test` (node, `test/*.test.js`), and for anything that
 touches the interface `npm run test:browser` — the browser units plus the two-tab scenario,
@@ -956,21 +1114,33 @@ different days.
 
 ### 9.5 Stage 5 — push
 
-*Not built, and not startable until 5.1 answers.*
+***Built**, all six units — with 5.1 **written and not yet run**, which is the one thing
+this document still owes (§5.2, and the note under §9's table about why the rest was
+written anyway). Off by default; nothing about it is on for anybody who has not read the
+line above the switch and turned it on.*
 
-| Unit | What lands | Test gate |
-|------|-----------|-----------|
-| **5.1** | `scripts/push-probe.js`: the §5.2 cross-origin POST against a real subscription on Chrome, Firefox and Safari | it *is* the gate. Nothing below starts until it answers, and its answers are written into §5.2 |
-| **5.2** | `src/core/push.js`: RFC 8291 `aes128gcm` to a subscription's keys, the RFC 8292 VAPID JWT, the fixed 400-byte padding — a function over bytes, WebCrypto only | `test/push.test.js` against the RFCs' own test vectors, not against our own output |
-| **5.3** | Subscribing and the wake key: the payload kind, one per device, at most 8 per person, `exp`, taking it back with a null `sub`, dropped on 404/410 | `test/push.test.js` with an injected clock; `test/chat.test.js` for the payload kind; `test/blocks.test.js` for a block dropping the key |
-| **5.4** | The sender: **your own actions only**, the bounded outbox, `Topic`, the rate limit, the freshness window, `TTL`/`Urgency` | `test/push.test.js` with an injected `fetch` and clock: the headers; nothing sent for somebody else's like, even holding their recipient's key; duplicates collapsed by topic; 10 per recipient per hour; nothing older than an hour; nothing to someone who does not follow you; nothing at all while the setting is off |
-| **5.5** | The worker: the payload-to-notification mapping as a function, then the thin `push`, `notificationclick` and `pushsubscriptionchange` handlers in [sw.js](../src/sw.js) | unit for the mapping, the `'any'` setting included; the handlers by hand, with 5.1 |
-| **5.6** | The permission flow, the iOS install gate (§5.8), the §5.9 explanation, the settings rows, off by default | scenario with `pushManager` absent: the rows explain themselves and nothing errors — a refusing or missing push service is one disabled feature, never an error anybody reads |
+| Unit | What lands | Test gate | Status |
+|------|-----------|-----------|--------|
+| **5.1** | `scripts/push-probe.js`: the §5.2 cross-origin POST against a real subscription on Chrome, Firefox and Safari | it *is* the gate. Nothing below starts until it answers, and its answers are written into §5.2 | **written, not run** — `npm run probe:push`; a page, a person and three browsers (`scripts/probe/`), because a real subscription needs a real push service and no harness can give it one |
+| **5.2** | `src/core/push.js`: RFC 8291 `aes128gcm` to a subscription's keys, the RFC 8292 VAPID JWT, the fixed 400-byte padding — a function over bytes, WebCrypto only | `test/push.test.js` against the RFCs' own test vectors, not against our own output | **built** — RFC 8291's example reproduced byte for byte, every one of its Appendix A intermediate values included, and RFC 8292's published token verified against the key published beside it |
+| **5.3** | Subscribing and the wake key: the payload kind, one per device, at most 8 per person, `exp`, taking it back with a null `sub`, dropped on 404/410 | `test/push.test.js` with an injected clock; `test/chat.test.js` for the payload kind; `test/blocks.test.js` for a block dropping the key | **built** — the rules in `wake.js`, the state in `push-outbox.js`; a device is its VAPID key and not its endpoint, for the reason in §5.3 |
+| **5.4** | The sender: **your own actions only**, the bounded outbox, `Topic`, the rate limit, the freshness window, `TTL`/`Urgency` | `test/push.test.js` with an injected `fetch` and clock: the headers; nothing sent for somebody else's like, even holding their recipient's key; duplicates collapsed by topic; 10 per recipient per hour; nothing older than an hour; nothing to someone who does not follow you; nothing at all while the setting is off | **built** — "your own actions" is enforced as *this device's own log*, so a phone's like is never pushed again by the laptop it synced to (§5.4) |
+| **5.5** | The worker: the payload-to-notification mapping as a function, then the thin `push`, `notificationclick` and `pushsubscriptionchange` handlers in [sw.js](../src/sw.js) | unit for the mapping, the `'any'` setting included; the handlers by hand, with 5.1 | **built** — the mapping is [sw-notify.js](../src/sw-notify.js), a module the build inlines into one worker file; the lock-screen setting is applied here, on the reader's device (§5.5) |
+| **5.6** | The permission flow, the iOS install gate (§5.8), the §5.9 explanation, the settings rows, off by default | scenario with `pushManager` absent: the rows explain themselves and nothing errors — a refusing or missing push service is one disabled feature, never an error anybody reads | **built** — the scenario takes `PushManager` away *before the app's own script runs*, which is the only moment a capability can be made to look absent; `getRegistration()` rather than `ready`, because `ready` never settles where no worker is registered and a switch that spins is worse than one that says it cannot be used |
 
 Two things here are honestly untestable: the real endpoints, and the worker handler. 5.1
 covers the first by hand and 5.5 shrinks the second to a shell over a function that is
 tested. Everything between them is a function over an injected `fetch` and an injected
 clock.
+
+*As built*, the shell is thinner than "a shell" promised and is worth saying what is in it,
+since it is the one part of this stage nothing checks: `push` reads the payload, opens the
+app's own database read-only to look up one name and two settings, and shows one
+notification; `notificationclick` focuses an open window and tells it which hash to go to,
+or opens one; `pushsubscriptionchange` re-subscribes with the same application server key
+and tells nobody. There is no network in any of them and there must not be — a worker woken
+by a push has seconds, and the post it is about has very likely not arrived yet, which is
+the whole point of pushing rather than waiting for gossip.
 
 ## 10. Tests
 
@@ -1004,7 +1174,20 @@ In the house style, which is "the browser tests find elements by plain class nam
   it, and the test asserts the silence rather than the refusal.
 - `test/push.test.js` — the RFC 8291 and RFC 8292 vectors; and the sender over an injected
   `fetch`: its headers, its rate limit, its freshness window, and that it pushes **only**
-  what this device's own person did.
+  what this device's own person did. *As built*, the RFC half goes further than "the
+  vectors": RFC 8291 publishes every intermediate value of its example in Appendix A, and
+  each one is checked separately, because a test that can only compare the final ciphertext
+  says a thing is wrong and not where. It also decrypts a push from the *receiver's* side
+  with the receiver's own key, which is the only end-to-end statement available without a
+  push service — and the only one that would have caught the first version of this code,
+  which appended HKDF's counter byte to every `info` itself and so derived keys that agreed
+  with nothing in the world. RFC 8292's example signature cannot be reproduced (ECDSA is
+  randomised), so what is checked is that **its** token verifies against **its** key, that a
+  single flipped character of the signature does not, and that ours has the same shape and
+  verifies too. The sender half adds what the design decided rather than what the RFCs did:
+  nothing for a linked device's act, one notice for a reply that also names its parent's
+  author, a dead key dropped on a 410 and never tried again, the queue bounded under a long
+  outage, and a key that survives a restart but not its own `exp`.
 - `test/stage-c.test.js` — naming somebody in a **group**: the spans the composer's own
   `resolveMentions` writes, carried to both other members and read back from each of their
   conversations, and a span that does not fit its text refused before anything is sealed.
@@ -1029,8 +1212,26 @@ In the house style, which is "the browser tests find elements by plain class nam
   itself (`window.__carol.named()`). The typing happens in Alice's tab because a key press
   from the debugger reaches one of the open tabs and not whichever was last brought to the
   front; what the other tabs do here is read.
+- `src/sw-notify.js`'s mapping, tested in `test/push.test.js`: one push becomes one line built
+  from what the device already holds, the name is read here and never sent, "just new
+  activity" is honoured whatever the sender said, a payload that does not check out yields
+  nothing to show, and every kind the sender can write is a kind the reader can read —
+  which is the one way two files with no import between them could drift apart. Plus one
+  check on `dist/sw.js` itself, because the build inlines that module and the two ways that
+  can ship broken — a token never filled in, an `export` left behind — both make a worker
+  that throws on registration and an app that silently stops working offline.
+- `test/pwa.test.js` gained the push origins in `connect-src`, in both copies of the
+  policy. It is the only check that would catch a feature which works everywhere locally
+  and is refused by our own headers on the deployed site.
 - Push itself cannot be tested in this harness. The probe of §5.2 is a script under
   `scripts/`, run by hand against real browsers, and its results belong in this document.
+  *As built*, the browser scenario does cover the half of §5.6 that needs no push service:
+  `PushManager` is taken away from Bob's tab before the app's own script runs, and the step
+  then reads what the settings card says for itself — the explanation of §5.9 above the
+  switch rather than below it, the switch off and disabled, the line saying which of the
+  three reasons it is, and the two rows that need no push service still working. That is
+  how most browsers in the world look to this app, and the whole of the gate is that it
+  costs one disabled row.
 
 ## 11. Decisions taken
 

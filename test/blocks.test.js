@@ -10,6 +10,9 @@ import { createIdentity } from '../src/core/identity.js';
 import { Blocks } from '../src/core/blocks.js';
 import { blocksOf, buildViews } from '../src/core/views.js';
 import { Rooms } from '../src/net/rooms.js';
+import { PushOutbox } from '../src/core/push-outbox.js';
+import { generateVapidKeys } from '../src/core/push.js';
+import { wakePayloadOf } from '../src/core/wake.js';
 import { createDevice, createMediaNode, fakeImage, until } from './helpers.js';
 
 async function setup() {
@@ -210,6 +213,32 @@ test('a blocked person loses their room and is never wanted', async () => {
   assert.equal(rooms.reason(bob.id), 'leaving');
   assert.ok(joined.has(carol.id), 'the others are untouched');
   rooms.stop();
+});
+
+test('blocking somebody drops the key that rings their phone', async () => {
+  const { alice, bob, carol, backend, store, blocks, publish } = await setup();
+  const outbox = await new PushOutbox({ backend, store, identity: alice, fetch: async () => ({ ok: true, status: 201 }), auto: false }).open();
+  // What bootstrap.js wires: a block is not a state in which to be holding a
+  // key that wakes somebody (docs/NOTIFICATIONS.md §5.3, §7).
+  blocks.on('change', () => {
+    for (const person of outbox.people()) if (blocks.isBlocked(person)) outbox.forget(person);
+  });
+
+  const exp = Date.now() + 7 * 24 * 3600 * 1000;
+  const sub = (n) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, p256dh: 'B'.repeat(87), auth: 'C'.repeat(22) });
+  await outbox.keyFrom(bob.id, wakePayloadOf({ sub: sub(1), vapid: await generateVapidKeys(), exp }));
+  await outbox.keyFrom(carol.id, wakePayloadOf({ sub: sub(2), vapid: await generateVapidKeys(), exp }));
+  assert.deepEqual(outbox.people().sort(), [bob.id, carol.id].sort());
+
+  await blocks.block(bob.id, publish);
+  assert.deepEqual(outbox.people(), [carol.id], 'bob’s key is gone, and nobody else’s');
+  assert.equal(outbox.keysFor(bob.id).length, 0);
+
+  // Unblocking does not give it back: there is no copy of it here to give,
+  // and the only way to hold one again is for Bob to hand over a new one.
+  await blocks.unblock(bob.id, publish);
+  assert.equal(outbox.keysFor(bob.id).length, 0);
+  outbox.stop();
 });
 
 test('a purge drops the images of the log it dropped', async () => {

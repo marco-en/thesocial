@@ -10,6 +10,7 @@ import { ChatsProvider, useConversation } from './state/chats.jsx';
 import { RefsProvider } from './state/refs.jsx';
 import { ToastProvider } from './state/toast.jsx';
 import { NoticesProvider } from './state/notices.jsx';
+import { PushProvider } from './state/push.jsx';
 import { AppShell } from './layout/AppShell.jsx';
 import { HomePage } from './pages/HomePage.jsx';
 import { EveryonePage } from './pages/EveryonePage.jsx';
@@ -34,9 +35,14 @@ export function App({ services }) {
                   conversations, which decide what counts as someone you
                   follow (docs/NOTIFICATIONS.md §4.5). */}
               <NoticesProvider>
-                <HashRouter>
-                  <AppRoutes />
-                </HashRouter>
+                {/* Inside the conversations, whose partners are half of who
+                    gets a wake key, and inside the views, which are the other
+                    half (docs/NOTIFICATIONS.md §5.4). */}
+                <PushProvider>
+                  <HashRouter>
+                    <AppRoutes />
+                  </HashRouter>
+                </PushProvider>
               </NoticesProvider>
             </ToastProvider>
           </RefsProvider>

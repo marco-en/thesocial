@@ -122,5 +122,12 @@ test('the policy allows the manifest, the workers and a played video', async () 
     // the element refuses it — "Media load rejected by URL safety check" —
     // while every image on the page, which has img-src, carries on fine.
     assert.match(text, /media-src blob:/, `${source} does not allow a played video`);
+    // A push is a cross-origin POST to the vendor's push service
+    // (docs/NOTIFICATIONS.md §5.2), so connect-src decides whether stage 5
+    // works at all — and it fails in the one place nothing local would catch
+    // it: the built, deployed page, where the policy is enforced.
+    for (const origin of ['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com']) {
+      assert.ok(text.includes(`https://${origin}`), `${source} does not allow pushing to ${origin}`);
+    }
   }
 });

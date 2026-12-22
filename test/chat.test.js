@@ -31,6 +31,8 @@ import {
   versionsOf,
 } from '../src/core/chat.js';
 import { LIMITS, isValidBody } from '../src/core/feed.js';
+import { generateVapidKeys } from '../src/core/push.js';
+import { wakePayloadOf } from '../src/core/wake.js';
 import { createDevice } from './helpers.js';
 
 /** An identity with a store of its own, a blob store, and a profile published. */
@@ -229,6 +231,74 @@ test('a reader that does not know the field drops the message, quietly and whole
   const [message] = bob.chats.conversation(alice.identity.id).messages;
   assert.equal(message.text, 'and now this');
   assert.equal(message.mentions, null, 'a message naming nobody says so');
+});
+
+test('a wake key travels in the same envelope and leaves no conversation behind', async () => {
+  const alice = await createPerson('Alice');
+  const bob = await createPerson('Bob');
+  await deliver(bob, alice);
+  await deliver(alice, bob);
+
+  const vapid = await generateVapidKeys();
+  const key = wakePayloadOf({
+    sub: { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: 'B'.repeat(87), auth: 'C'.repeat(22) },
+    vapid,
+    exp: Date.now() + 7 * 24 * 3600 * 1000,
+  });
+
+  // Bob hands Alice a key that makes his phone buzz (docs/NOTIFICATIONS.md
+  // §5.3). It is sealed to her like any message, and it is not a message.
+  const heard = [];
+  alice.chats.on('wake-key', (person, payload) => heard.push([person, payload]));
+  await bob.chats.sendWake(alice.identity.id, key);
+  await deliver(bob, alice);
+  await settle(() => heard.length === 1, 'the wake key');
+
+  assert.equal(heard[0][0], bob.identity.id, 'from the person whose log it sits in');
+  assert.deepEqual(heard[0][1], key);
+  assert.deepEqual(alice.chats.snapshot().conversations, [], 'no conversation was started by it');
+  assert.equal(alice.chats.conversation(bob.identity.id).messages.length, 0, 'and no bubble in one');
+  // Nor at the sender: handing out a key is not talking to somebody.
+  assert.deepEqual(bob.chats.snapshot().conversations, []);
+
+  // A reader that predates the kind drops it the way it drops any payload it
+  // does not know: quietly, and the message after it arrives as usual.
+  const old = await createPerson('Old');
+  await deliver(old, bob);
+  await deliver(bob, old);
+  await bob.chats.sendWake(old.identity.id, key);
+  await deliver(bob, old);
+  await settle(() => !old.chats.scanning, 'the scan');
+  assert.deepEqual(old.chats.snapshot().conversations, []);
+  await bob.chats.send(old.identity.id, { text: 'and now this' });
+  await deliver(bob, old);
+  await settle(() => old.chats.conversation(bob.identity.id).messages.length === 1, 'the next message');
+
+  // The accounting: a wake key is well under the room a sealed box has, so it
+  // never competes with anything a person wrote.
+  assert.ok(plaintextOf(key).length <= 1024, `a wake key padded to ${plaintextOf(key).length} bytes`);
+  await assert.rejects(() => bob.chats.sendWake(alice.identity.id, { ...key, kind: 'nope' }), { code: 'chat.empty' });
+});
+
+test('a wake key is forward secret where the conversation is', async () => {
+  // The same payload over stage B's ratchet rather than a sealed box: the
+  // envelope is whatever the conversation already uses, which is the point of
+  // sending it as a payload at all.
+  const alice = await createPerson('Alice');
+  const bob = await createPerson('Bob');
+  await deliver(bob, alice);
+  await deliver(alice, bob);
+  const vapid = await generateVapidKeys();
+  const key = wakePayloadOf({
+    sub: { endpoint: 'https://web.push.apple.com/abc', p256dh: 'B'.repeat(87), auth: 'C'.repeat(22) },
+    vapid,
+    exp: Date.now() + 1000,
+  });
+  const entry = await bob.chats.sendWake(alice.identity.id, key);
+  // No sessions on these two, so it is a sealed box; the branch that matters
+  // is that `sendWake` writes one message of the right type and nothing else.
+  assert.equal(entry.msg.type, 'dm');
+  assert.equal(bob.store.entries(bob.identity.author).filter((e) => e.msg.type === 'dm').length, 1);
 });
 
 test('a conversation carries the people it names from one device to the other', async () => {

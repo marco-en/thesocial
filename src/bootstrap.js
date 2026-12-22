@@ -32,6 +32,7 @@ import { Media } from './net/media.js';
 import { TrackerBook } from './net/tracker-book.js';
 import { turnConfig, NO_TURN } from './net/turn.js';
 import { createDeviceService } from './net/pairing.js';
+import { PushOutbox } from './core/push-outbox.js';
 
 const NAMESPACE = 'p2p-social/v1';
 // imagePrefetch: 'always' | 'unmetered' | 'never' (DESIGN.md §7.2)
@@ -47,6 +48,13 @@ const NAMESPACE = 'p2p-social/v1';
 // noticesSeenAt: when the notifications screen was last opened, on this
 //   device's own clock. Not a default: a first launch sets it to now, because
 //   everything already in the store would otherwise be new (§4.4).
+// pushWake: whether this device may be woken when it is closed, and may wake
+//   others (docs/NOTIFICATIONS.md §5). Off, and off is the default that needs
+//   no argument: turning it on puts somebody else's push service in the path
+//   of your social activity, and hands the people you follow a key that rings
+//   your phone. Both are explained at the moment it is offered (§5.9).
+// pushDetail: 'who' | 'any' — how much a notification may say on a lock
+//   screen. Read by the service worker, on the device that shows it (§5.5).
 const DEFAULT_SETTINGS = {
   internet: true,
   local: true,
@@ -56,6 +64,8 @@ const DEFAULT_SETTINGS = {
   blockThreshold: 2,
   noticesInApp: true,
   noticesEveryone: false,
+  pushWake: false,
+  pushDetail: 'who',
   turn: NO_TURN,
 };
 const PROFILE_RE = /^[A-Za-z0-9_-]{1,32}$/;
@@ -124,7 +134,7 @@ function isMetered() {
 }
 
 /**
- * @returns {Promise<{ store, blobs, blocks, seeds, chats, sessions, groups, swarm, network, rooms, media, backups, devices, identity, settings, saveSettings, profileName }>}
+ * @returns {Promise<{ store, blobs, blocks, seeds, chats, sessions, groups, push, swarm, network, rooms, media, backups, devices, identity, settings, saveSettings, profileName }>}
  */
 export async function bootstrap(params = new URLSearchParams(location.search)) {
   const profileName = profileFrom(params);
@@ -225,6 +235,29 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
   // following the store. The people we talk to are asked for from every peer
   // but get no room of their own, so the trackers learn nothing from it.
   const chats = await new Chats({ backend, store, blobs, identity, sessions, groups }).open();
+  // Waking a phone whose app is closed (docs/NOTIFICATIONS.md §5): the wake
+  // keys other people have handed this device, and the small queue of pushes
+  // it owes. Opened whatever the setting says — it has to be here to *receive*
+  // a key, and `enabled` is what decides whether it ever sends one, read live
+  // so that flipping the switch needs no restart.
+  const push = await new PushOutbox({
+    backend,
+    store,
+    identity,
+    enabled: () => settings.pushWake === true,
+  }).open();
+  // A wake key is a payload in a conversation (§5.3), so it arrives where
+  // every other payload does and is handed straight on: `Chats` reports one
+  // and keeps none, and this is the only thing that holds them.
+  chats.on('wake-key', (person, payload) => {
+    push.keyFrom(person, payload).catch(() => {});
+  });
+  // Blocking somebody is not a state in which to be holding a key that rings
+  // their phone (§7, and the same line the rooms are rebuilt on).
+  blocks.on('change', () => {
+    for (const person of push.people()) if (blocks.isBlocked(person)) push.forget(person);
+  });
+
   backups.setChats(chats); // a backup carries conversations from stage B on (§9)
   media.addSource((hash) => chats.blobRef(hash));
   const followConversations = () => rooms.converse(chats.partners());
@@ -269,6 +302,7 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
     exchange.stop();
     blocks.stop();
     chats.stop();
+    push.stop();
     sessions.stop();
     blobs.close();
   };
@@ -291,6 +325,7 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
     chats,
     sessions,
     groups,
+    push,
     swarm,
     network,
     rooms,

@@ -387,11 +387,16 @@ export function sealPayload({ recipientEnc, ownEnc, payload }) {
 }
 
 /**
- * Open a `dm` body with our own X25519 key. Returns the payload, or null if
- * the box is not addressed to us, if it does not decode, or if what it holds
- * is not a valid payload.
+ * Open a `dm` body with our own X25519 key and return whatever it holds, or
+ * null if the box is not addressed to us or does not decode.
+ *
+ * Whatever it holds, because not every payload is a message any more: a wake
+ * key (docs/NOTIFICATIONS.md §5.3) travels in the same envelope and is not
+ * something anybody wrote. Nothing is validated here — the caller knows which
+ * kinds it is willing to act on, and checks for them one at a time, exactly as
+ * the ratcheted path does with a control frame.
  */
-export async function openPayload(identity, body) {
+export async function openSealedBox(identity, body) {
   let bytes;
   try {
     bytes = await open(identity.encryptionKey, identity.encryptionPublicKey, body);
@@ -399,13 +404,21 @@ export async function openPayload(identity, body) {
     return null; // malformed entries in the box
   }
   if (!bytes) return null;
-  let payload;
   try {
-    payload = JSON.parse(fromUtf8(unpad(bytes)));
+    return JSON.parse(fromUtf8(unpad(bytes)));
   } catch {
     return null;
   }
-  return isPayload(payload) ? payload : null;
+}
+
+/**
+ * Open a `dm` body as a message. Returns the payload, or null if the box is
+ * not addressed to us, if it does not decode, or if what it holds is not a
+ * valid payload.
+ */
+export async function openPayload(identity, body) {
+  const payload = await openSealedBox(identity, body);
+  return payload && isPayload(payload) ? payload : null;
 }
 
 /**

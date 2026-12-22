@@ -100,7 +100,13 @@ export async function launchChrome({ args = [] } = {}) {
   const port = new URL(devtools).port;
   const pages = [];
 
-  async function openPage(url, { width = 1100, height = 900 } = {}) {
+  /**
+   * `before` is JavaScript run in a fresh page before any of its own script,
+   * which is the only moment at which a browser capability can be made to look
+   * absent. A test that deletes one after the app has started is testing a
+   * different app from the one it meant to.
+   */
+  async function openPage(url, { width = 1100, height = 900, before = null } = {}) {
     const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
     const cdp = connect(target.webSocketDebuggerUrl);
     await cdp.ready;
@@ -115,6 +121,7 @@ export async function launchChrome({ args = [] } = {}) {
     await cdp.send('Runtime.enable');
     await cdp.send('Page.enable');
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    if (before) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: before });
     const loaded = new Promise((resolve) => cdp.onEvent((msg) => msg.method === 'Page.loadEventFired' && resolve()));
     await cdp.send('Page.navigate', { url });
     await Promise.race([loaded, sleep(15_000)]);

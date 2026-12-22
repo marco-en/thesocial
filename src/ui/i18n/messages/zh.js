@@ -81,6 +81,7 @@ export const messages = {
   'notices.everyoneIntro': '任何人都能造一个身份，所以你没有关注的人的赞、回复和关注都留在这里，不计入任何计数。',
   'notices.empty': '还没有内容。你关注的人的赞、转发、回复、提及和新的关注者会出现在这里。',
   'notices.emptyEveryone': '其他人那边没有动静。',
+  'notices.someone': '有人',
 
   'people.followById': '按 ID 关注',
   'people.pasteId': '粘贴某人的 ID',
@@ -350,6 +351,17 @@ export const messages = {
   'network.noticesInAppDesc': '铃铛上的计数、已安装时应用图标上的角标，以及你在应用里时屏幕底部的一行提示。',
   'network.noticesEveryone': '把“所有人”也算进计数',
   'network.noticesEveryoneDesc': '任何人都能造一个身份，所以默认只统计你关注的人。其他人的动静仍然在通知页面里。',
+
+  'network.pushExplain':
+    '你手机的厂商（Google、Apple 或 Mozilla）会知道什么时候有事发生，但永远不知道是什么事。你关注的人会拿到一把能唤醒你手机的钥匙；你随时可以收回。',
+  'network.pushWake': '应用关闭时唤醒这台设备',
+  'network.pushWakeDesc': '即使应用没有在运行，你关注的人的赞、转发、回复、提及和新的关注者也能送达。',
+  'network.pushDetail': '在锁屏上显示是谁、做了什么',
+  'network.pushDetailDesc': '关掉以后，通知只说有事发生。两种情况下都不会发送姓名：姓名是在这台设备上读出来的。',
+  'network.pushAny': '有新动静',
+  'network.pushInstall': '在 iPhone 或 iPad 上，请先把这个应用添加到主屏幕。',
+  'network.pushNoService': '这个浏览器没有推送服务，所以没有什么可唤醒的。本页其他功能照常可用。',
+  'network.pushDenied': '这个浏览器拒绝了通知。请为本站点允许通知后再试。',
 
   'network.invite': '邀请码',
   'network.inviteDesc': '完全不经服务器，直接连接某个人：通过聊天、邮件或任何别的方式交换两段代码。',

@@ -20,7 +20,8 @@
     "test:browser": "node scripts/test-browser.js",
     "test:live": "node scripts/test-live.js",
     "tracker": "node scripts/lib/mock-tracker.js",
-    "check:trackers": "node scripts/check-trackers.js"
+    "check:trackers": "node scripts/check-trackers.js",
+    "probe:push": "node scripts/push-probe.js"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

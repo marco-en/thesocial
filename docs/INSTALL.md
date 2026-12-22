@@ -196,11 +196,18 @@ is also how that test confirms registration happens on a plain visit.
 - **No install prompt of our own.** Chrome's `beforeinstallprompt` is not intercepted, so
   the browser's own affordance is the only one, and iOS — which has no such event — gets
   no hint that Share → *Add to Home Screen* is worth doing.
-- **No push notifications** — not built, but no longer thought to need a server. The push
-  service a closed app is woken by is the browser vendor's, already on the device, and the
-  Web Push protocol is an HTTPS POST that a *peer's browser* may make directly. What that
-  turns the problem into is "who is allowed to wake your phone", which is
-  [NOTIFICATIONS.md](NOTIFICATIONS.md) §5. The count on the icon is built and needs none of
-  it: what an installed copy misses is the buzz, not the number.
+- **Push notifications are built**, and this entry stays here because the shape of them
+  belongs with the worker. The push service a closed app is woken by is the browser
+  vendor's, already on the device, and the Web Push protocol is an HTTPS POST that a
+  *peer's browser* makes directly — so there is still no server, and the problem was always
+  "who is allowed to wake your phone", which is [NOTIFICATIONS.md](NOTIFICATIONS.md) §5. The
+  worker gained three handlers for it (`push`, `notificationclick`,
+  `pushsubscriptionchange`), each a shell over a function tested elsewhere, plus a
+  read-only look into the app's own IndexedDB for the one name a notification shows.
+  Nothing in them touches the network: a worker woken by a push has seconds, and the post
+  it is about has very likely not arrived yet. It is **off by default**, and on iOS it is
+  offered only once the app is on the Home Screen, which is the one place where installing
+  buys a capability rather than a convenience. Still owed: the probe of §5.2, which checks
+  by hand that the three real push services answer a cross-origin POST at all.
 - **No `navigator.storage.estimate()`**, as DESIGN.md §9 already notes: the cache adds
   roughly a megabyte to a quota the app does not measure.

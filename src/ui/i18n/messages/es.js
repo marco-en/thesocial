@@ -84,6 +84,7 @@ export const messages = {
   'notices.empty':
     'Nada por ahora. Los me gusta, republicaciones, respuestas, menciones y nuevos seguidores de las personas a las que sigues aparecen aquí.',
   'notices.emptyEveryone': 'Nada de los demás.',
+  'notices.someone': 'Alguien',
 
   'people.followById': 'Seguir por ID',
   'people.pasteId': 'Pega el ID de alguien',
@@ -390,6 +391,19 @@ export const messages = {
   'network.noticesEveryone': 'Contar también «Todos»',
   'network.noticesEveryoneDesc':
     'Cualquiera puede crearse una identidad, así que de base solo se cuentan las personas a las que sigues. Lo que hacen los demás sigue estando en las notificaciones.',
+
+  'network.pushExplain':
+    'Quien fabrica tu teléfono (Google, Apple o Mozilla) sabrá cuándo pasa algo para ti, nunca qué. Las personas a las que sigues reciben una clave que les permite despertar tu teléfono; puedes retirarla cuando quieras.',
+  'network.pushWake': 'Despertar este dispositivo cuando esté cerrado',
+  'network.pushWakeDesc':
+    'Los me gusta, republicaciones, respuestas, menciones y nuevos seguidores de las personas a las que sigues te llegan aunque la aplicación no esté abierta.',
+  'network.pushDetail': 'Mostrar quién y qué en la pantalla de bloqueo',
+  'network.pushDetailDesc':
+    'Desactivado, una notificación solo dice que ha pasado algo. En ningún caso se envía el nombre: se lee en este dispositivo.',
+  'network.pushAny': 'Nueva actividad',
+  'network.pushInstall': 'En un iPhone o iPad, añade antes esta aplicación a la pantalla de inicio.',
+  'network.pushNoService': 'Este navegador no tiene servicio de notificaciones, así que no hay nada que despertar. Todo lo demás de esta pantalla funciona.',
+  'network.pushDenied': 'Este navegador está rechazando las notificaciones. Permítelas para este sitio y vuelve a intentarlo.',
 
   'network.invite': 'Códigos de invitación',
   'network.inviteDesc':

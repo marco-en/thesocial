@@ -57,7 +57,14 @@ const CSP = [
   // directive it falls back to default-src 'none' and every <video> is
   // refused: "Media load rejected by URL safety check".
   "media-src blob:",
-  "connect-src 'self' wss: ws://localhost:* ws://127.0.0.1:*",
+  // A push is an ordinary cross-origin POST to the browser vendor's own push
+  // service (docs/NOTIFICATIONS.md §5.2) — which means CSP governs it, and
+  // without these four origins the whole of stage 5 is refused by our own
+  // policy before it reaches anybody's network. The list is what
+  // `npm run probe:push` reports as the endpoint origin on each browser;
+  // a vendor that moves is a line here, and a browser whose origin is not
+  // here is one person who never gets woken, never an error anybody reads.
+  "connect-src 'self' wss: ws://localhost:* ws://127.0.0.1:* https://fcm.googleapis.com https://updates.push.services.mozilla.com https://web.push.apple.com https://*.notify.windows.com",
   // The image worker (src/ui/lib/images.js) and the service worker. Both would
   // otherwise fall back through child-src to script-src, which allows them —
   // but that fallback chain has differed between browsers, and a worker that
@@ -130,19 +137,28 @@ function serviceWorker() {
       const dist = path.join(ROOT, 'dist');
       const files = (await filesIn(dist)).filter((file) => !NOT_PRECACHED.has(file));
       const source = await readFile(path.join(ROOT, 'src', 'sw.js'), 'utf8');
+      // src/sw-notify.js, inlined rather than imported: a worker built from a
+      // template is one file (src/sw.js), and the per-build cache name and the
+      // precache list both rest on that. It is a module in the tree all the
+      // same, so what it holds is unit-tested rather than only read — see the
+      // note at the top of it. `export` is the only thing in its way, and
+      // stripping the keyword is the whole of the transformation.
+      const notify = (await readFile(path.join(ROOT, 'src', 'sw-notify.js'), 'utf8')).replace(/^export (?=const |function )/gm, '');
       // The names in assets/ are already content hashes, so hashing the list
       // gives a new build a new name and an unchanged one the same name — and
       // the worker's own source is in it, so editing src/sw.js also counts as a
       // new build. Equal bytes, equal cache: a rebuild of unchanged sources
       // does not make every client re-download the app.
-      const build = createHash('sha256').update(files.join('\n')).update(source).digest('hex').slice(0, 12);
+      const build = createHash('sha256').update(files.join('\n')).update(source).update(notify).digest('hex').slice(0, 12);
 
-      for (const token of ["'__BUILD__'", '__PRECACHE__']) {
+      for (const token of ["'__BUILD__'", '__PRECACHE__', '__NOTIFY__']) {
         if (!source.includes(token)) this.error(`src/sw.js no longer contains ${token}`);
       }
+      if (/\bexport\b/.test(notify)) this.error('src/sw-notify.js has an export the inliner did not strip');
       const filled = source
         .replace("'__BUILD__'", JSON.stringify(build))
-        .replace('__PRECACHE__', JSON.stringify(files, null, 2));
+        .replace('__PRECACHE__', JSON.stringify(files, null, 2))
+        .replace('__NOTIFY__', notify);
       await writeFile(path.join(dist, 'sw.js'), filled);
       this.info(`sw.js: ${files.length} files, build ${build}`);
     },

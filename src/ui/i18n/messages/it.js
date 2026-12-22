@@ -84,6 +84,7 @@ export const messages = {
   'notices.empty':
     'Ancora niente. Mi piace, ripubblicazioni, risposte, menzioni e nuovi follower delle persone che segui compaiono qui.',
   'notices.emptyEveryone': 'Niente dagli altri.',
+  'notices.someone': 'Qualcuno',
 
   'people.followById': 'Segui tramite ID',
   'people.pasteId': 'Incolla l’ID di qualcuno',
@@ -391,6 +392,19 @@ export const messages = {
   'network.noticesEveryone': 'Conta anche «Tutti»',
   'network.noticesEveryoneDesc':
     'Chiunque può crearsi un’identità, perciò di base contano solo le persone che segui. Quello che fanno gli altri resta comunque nelle notifiche.',
+
+  'network.pushExplain':
+    'Chi produce il tuo telefono (Google, Apple o Mozilla) saprà quando succede qualcosa per te, mai che cosa. Le persone che segui ricevono una chiave che permette loro di svegliare il tuo telefono; puoi riprendertela quando vuoi.',
+  'network.pushWake': 'Sveglia questo dispositivo quando è chiuso',
+  'network.pushWakeDesc':
+    'Mi piace, ripubblicazioni, risposte, menzioni e nuovi follower delle persone che segui ti raggiungono anche quando l’app non è in esecuzione.',
+  'network.pushDetail': 'Mostra chi e cosa sulla schermata di blocco',
+  'network.pushDetailDesc':
+    'Se è spento, una notifica dice soltanto che è successo qualcosa. In nessuno dei due casi viene inviato il nome: viene letto da questo dispositivo.',
+  'network.pushAny': 'Nuova attività',
+  'network.pushInstall': 'Su iPhone o iPad, aggiungi prima questa app alla schermata Home.',
+  'network.pushNoService': 'Questo browser non ha un servizio di notifiche, quindi non c’è nulla da svegliare. Tutto il resto di questa schermata funziona.',
+  'network.pushDenied': 'Questo browser rifiuta le notifiche. Consentile per questo sito e riprova.',
 
   'network.invite': 'Codici d’invito',
   'network.inviteDesc':

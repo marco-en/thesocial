@@ -85,6 +85,7 @@ export const messages = {
   'notices.empty':
     'Rien pour l’instant. Les j’aime, republications, réponses, mentions et nouveaux abonnés des personnes que vous suivez apparaissent ici.',
   'notices.emptyEveryone': 'Rien de la part des autres.',
+  'notices.someone': 'Quelqu’un',
 
   'people.followById': 'Suivre par ID',
   'people.pasteId': 'Collez l’ID de quelqu’un',
@@ -397,6 +398,19 @@ export const messages = {
   'network.noticesEveryone': 'Compter « Tout le monde » aussi',
   'network.noticesEveryoneDesc':
     'N’importe qui peut se créer une identité : par défaut, seules les personnes que vous suivez sont comptées. Ce que font les autres reste visible dans les notifications.',
+
+  'network.pushExplain':
+    'Le fabricant de votre téléphone (Google, Apple ou Mozilla) saura quand il se passe quelque chose pour vous, jamais quoi. Les personnes que vous suivez reçoivent une clé qui leur permet de réveiller votre téléphone ; vous pouvez la reprendre à tout moment.',
+  'network.pushWake': 'Réveiller cet appareil quand il est fermé',
+  'network.pushWakeDesc':
+    'Les j’aime, republications, réponses, mentions et nouveaux abonnés des personnes que vous suivez vous parviennent même quand l’application ne tourne pas.',
+  'network.pushDetail': 'Afficher qui et quoi sur l’écran verrouillé',
+  'network.pushDetailDesc':
+    'Désactivé, une notification dit seulement qu’il s’est passé quelque chose. Rien n’est envoyé dans un cas comme dans l’autre : le nom est lu sur cet appareil.',
+  'network.pushAny': 'Nouvelle activité',
+  'network.pushInstall': 'Sur iPhone ou iPad, ajoutez d’abord cette application à l’écran d’accueil.',
+  'network.pushNoService': 'Ce navigateur n’a pas de service de notifications : il n’y a rien à réveiller. Tout le reste de cet écran fonctionne.',
+  'network.pushDenied': 'Ce navigateur refuse les notifications. Autorisez-les pour ce site, puis réessayez.',
 
   'network.invite': 'Codes d’invitation',
   'network.inviteDesc':

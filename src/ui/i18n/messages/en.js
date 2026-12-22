@@ -105,6 +105,9 @@ export const messages = {
     'Anyone can make an identity, so likes, replies and follows from people you don’t follow are kept here, where they count towards nothing.',
   'notices.empty': 'Nothing yet. Likes, reposts, replies, mentions and new followers from the people you follow show up here.',
   'notices.emptyEveryone': 'Nothing from anyone else.',
+  // The name on a lock screen when the profile has not arrived: a push can
+  // outrun replication, which is the point of it (docs/NOTIFICATIONS.md §5.5).
+  'notices.someone': 'Someone',
 
   // ----------------------------------------------------------------- people
   'people.followById': 'Follow by ID',
@@ -417,6 +420,19 @@ export const messages = {
   'network.noticesEveryone': 'Count “Everyone” in the count too',
   'network.noticesEveryoneDesc':
     'Anyone can make an identity, so by default only the people you follow are counted. What everyone else did is still on the notifications screen.',
+
+  // Waking a phone whose app is closed (docs/NOTIFICATIONS.md §5). The
+  // explanation comes before the switch, in the person's own words (§5.9).
+  'network.pushExplain':
+    'Your phone’s maker (Google, Apple or Mozilla) will know when something happens for you, though never what. The people you follow get a key that lets them wake your phone; you can take it back at any time.',
+  'network.pushWake': 'Wake this device when it is closed',
+  'network.pushWakeDesc': 'Likes, reposts, replies, mentions and new followers from the people you follow reach you even when the app is not running.',
+  'network.pushDetail': 'Show who and what on the lock screen',
+  'network.pushDetailDesc': 'Off, a notification says only that something happened. Nothing is sent either way: the name is read from this device.',
+  'network.pushAny': 'New activity',
+  'network.pushInstall': 'On an iPhone or iPad, add this app to the Home Screen first.',
+  'network.pushNoService': 'This browser has no push service, so there is nothing to wake. Everything else on this screen still works.',
+  'network.pushDenied': 'This browser is refusing notifications. Allow them for this site, then try again.',
 
   // -------------------------------------------------------- network: invite
   'network.invite': 'Invite codes',

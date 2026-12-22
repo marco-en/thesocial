@@ -116,7 +116,13 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
     });
 
     await step('bob joins and the tabs connect', async () => {
-      bob = ui(await chrome.openPage(appUrl('bob')));
+      // Bob's browser has no push service (docs/NOTIFICATIONS.md §5.2): the
+      // capability is taken away before the app's own script runs, which is
+      // the only moment it can be made to look absent. This is how most of
+      // the world's browsers look to this app — Firefox on Linux, an iPhone
+      // that has not been installed, a private window — and the whole of unit
+      // 5.6's gate is that it costs one disabled row and nothing else.
+      bob = ui(await chrome.openPage(appUrl('bob'), { before: 'delete window.PushManager;' }));
       if (screenshotDir) await bob.page.setColorScheme('light');
       await createProfile(bob, 'Bob', 'Here for the gossip.');
       await bob.page.waitFor(`document.querySelector('.net-pill').textContent.includes('1 peer')`, { message: 'bob: 1 peer' });
@@ -208,6 +214,51 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       });
       await alice.page.waitFor(`!document.querySelector('.notice.follow .post')`, { message: 'nothing of hers is attached to a follow' });
       await alice.go('#/home');
+    });
+
+    await step('a browser with no push service says so, and nothing else changes', async () => {
+      await bob.go('#/network');
+      const card = '.notices-settings';
+      await bob.page.waitFor(`document.querySelector('${card} input[name="pushWake"]')`, { message: 'the push row' });
+
+      // The explanation of §5.9 is there, and it is *above* the switch: an app
+      // with no backend has earned the right to say what turning this on costs
+      // before it asks, not after.
+      const explain = await bob.text(`${card} .push-explain`);
+      if (!explain?.includes('Google, Apple or Mozilla')) throw new Error(`the explanation reads: ${explain}`);
+      const order = await bob.page.evaluate(
+        `(() => {
+          const card = document.querySelector('${card}');
+          const note = card.querySelector('.push-explain');
+          const row = card.querySelector('input[name="pushWake"]').closest('label');
+          return note.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING ? 'before' : 'after';
+        })()`,
+      );
+      if (order !== 'before') throw new Error(`the explanation comes ${order} the switch`);
+
+      // Off, and not available to turn on — with a line saying which of the
+      // three reasons it is, because that is the one thing the person can act
+      // on. Not an error, not a toast, not a dialog.
+      const state = await bob.page.evaluate(
+        `(() => {
+          const wake = document.querySelector('${card} input[name="pushWake"]');
+          const detail = document.querySelector('${card} input[name="pushDetail"]');
+          return { on: wake.checked, blocked: wake.disabled, detail: detail.disabled, why: document.querySelector('${card} .push-unavailable')?.textContent ?? null };
+        })()`,
+      );
+      assert.deepEqual(
+        { on: state.on, blocked: state.blocked, detail: state.detail },
+        { on: false, blocked: true, detail: true },
+        'the push rows should be off and unavailable',
+      );
+      if (!state.why?.includes('no push service')) throw new Error(`the reason reads: ${state.why}`);
+
+      // And the two rows that need no push service at all are untouched: the
+      // feature that is missing is the one that is missing (§5.2).
+      await bob.page.waitFor(`!document.querySelector('${card} input[name="noticesInApp"]').disabled`, {
+        message: 'in-app notifications still work',
+      });
+      await bob.go('#/home');
     });
 
     await step('no stray "null" or "undefined" text in any section', async () => {
