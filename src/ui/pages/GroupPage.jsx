@@ -82,7 +82,9 @@ export function GroupPage({ id }) {
       )}
       <GroupNotices conversation={conversation} />
       <MessageList key={id} messages={messages} inGroup emptyText={t(scanning ? 'messages.reading' : 'groups.conversationEmpty')} />
-      {group.isMember && <ChatComposer target={id} />}
+      {/* Everyone in the group heads the `@` list: naming somebody in a group
+          is what the completion is mostly for (docs/NOTIFICATIONS.md §3.5). */}
+      {group.isMember && <ChatComposer target={id} people={group.members} />}
     </Stack>
   );
 }

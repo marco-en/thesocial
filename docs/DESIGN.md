@@ -365,7 +365,7 @@ Modelled on Secure Scuttlebutt.
 | Type      | Body |
 |-----------|------|
 | `profile` | `{ name, bio?, enc }` — `enc` is the X25519 public key |
-| `post`    | `{ text?, images?, video?, sensitive?, reply?, quote?, mentions? }`: text, 1–4 images (§4.1) or one video (§4.5, accepted, shown, stored by its own rules and played, written nowhere yet), or text with either; `reply` makes it a reply, `quote` a quote rewisp (§4.3); `mentions` names up to 8 people as spans of the text (accepted, indexed and rendered, written nowhere yet — [NOTIFICATIONS.md](NOTIFICATIONS.md) §3.1) |
+| `post`    | `{ text?, images?, video?, sensitive?, reply?, quote?, mentions? }`: text, 1–4 images (§4.1) or one video (§4.5, accepted, shown, stored by its own rules and played, written nowhere yet), or text with either; `reply` makes it a reply, `quote` a quote rewisp (§4.3); `mentions` names up to 8 people as spans of the text, written by the composer's `@` completion and read back as links to those people ([NOTIFICATIONS.md](NOTIFICATIONS.md) §3.1); a conversation's payload carries the same field under the same rule (§3.5) |
 | `follow`  | `{ target, following: bool }` |
 | `like`    | `{ target, value: bool }` |
 | `rewisp`  | `{ target, value: bool }` — passing someone's post on unchanged (§4.3); the interface calls this a **repost** |
@@ -1810,7 +1810,7 @@ Milestones:
     Whether any of it ships is the open decision below, and it is now a decision about
     whether people may *post* video — they can already watch it.
 15. **Mentions and notifications** ([NOTIFICATIONS.md](NOTIFICATIONS.md)): designed and
-    settled; **stages 1 to 3 are done** and the other two are not. What is built is
+    settled; **stages 1 to 4 are done** and the last one is not. What is built is
     the half that needed nothing from anybody: a **notifications screen** at
     `#/notifications`, derived from the logs already held — likes, reposts, replies,
     mentions and new followers, grouped one row per thing of yours, split into *People
@@ -1834,8 +1834,16 @@ Milestones:
     for it in the final text, so editing is never tracked and a name edited away is
     simply not a mention; what the composer produces is refused by the same validator
     every reader checks a mention with, so release 2 cannot write what release 1 would
-    not take. Still to come: the same completion in conversations, where the field rides
-    in a payload and forks nothing; and waking an installed phone through Web Push
+    not take. **Stage 4 carries the same thing into conversations**, and it is built: a
+    `mentions` field in the payload rather than in a body, accepted in all three of them
+    — stage A's sealed message, stage B's frame and stage C's group message — under that
+    same frozen rule, and written by the same completion in the message box, where the
+    people already in the conversation head the list. A payload is cheap to extend where
+    a body is not: a reader that does not know the field drops one message instead of
+    forking its author's log, so accept still ships before write but needs no day between
+    them. Naming somebody in a conversation raises no notice — a payload is not in the
+    logs notices are derived from, and the conversation's own unread count is what tells
+    you. Still to come: waking an installed phone through Web Push
     **without a server we operate** — the push service is the vendor's, already on the device, and a peer's
     browser can post to it directly, which is the one thing milestone 13 assumed was
     impossible. Two things decide the order of it: a post body is validated with

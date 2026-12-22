@@ -17,7 +17,7 @@
 //
 // Messages read newest-first and a page at a time (`MessageList`).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -53,6 +53,10 @@ export function ConversationPage({ partner }) {
   const { messages, state } = useConversation(partner);
   const name = views.nameOf(partner);
   const canWrite = chats.canWriteTo(partner);
+  // Who is in this conversation, for the `@` completion: one person, and
+  // `useMemo` only so that the list it is handed does not change identity on
+  // every render.
+  const people = useMemo(() => [partner], [partner]);
 
   // Opening a conversation reads it. Done on every change, not only on mount,
   // so a message arriving while it is on screen does not leave a badge behind.
@@ -79,7 +83,9 @@ export function ConversationPage({ partner }) {
         messages={messages}
         emptyText={t(scanning ? 'messages.reading' : partner === me ? 'messages.notesEmpty' : 'messages.conversationEmpty')}
       />
-      <ChatComposer target={partner} disabled={!canWrite} />
+      {/* The person on the other side heads the `@` list, as the people in a
+          thread do in a post (docs/NOTIFICATIONS.md §3.4). */}
+      <ChatComposer target={partner} people={people} disabled={!canWrite} />
     </Stack>
   );
 }

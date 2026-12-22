@@ -41,11 +41,15 @@ import { useI18n, useT } from '../i18n/index.jsx';
 import { chatMessage, imageMessage } from '../i18n/errors.js';
 import { BOTTOM_NAV_HEIGHT } from '../layout/navigation.jsx';
 import { prepareImage } from '../lib/images.js';
+import { resolveMentions } from '../lib/mentions.js';
 import { EmptyState } from './common.jsx';
+import { MentionComplete, useMentionComplete } from './MentionComplete.jsx';
 import { RichText } from './RichText.jsx';
 import { ShortId } from './people.jsx';
 
 const COUNTER_FROM = 500;
+const EMPTY_PICKED = [];
+const EMPTY_PEOPLE = [];
 
 /** How many messages a conversation shows at first, and adds per page. */
 const PAGE_SIZE = 30;
@@ -255,18 +259,37 @@ function Attachment({ image, load }) {
  * keys come from, and that decision belongs to the service (chats.js `send`),
  * not here. The draft is kept per target, so a half-written line survives a
  * reload and does not follow you into another conversation.
+ *
+ * Typing `@` offers people and writes the one picked into the message's
+ * `mentions` (docs/NOTIFICATIONS.md §3.5) — the same component, rules and keys
+ * as the post composer's. `people` are the ones already in this conversation,
+ * who go to the top of the list: the members of a group, or the person on the
+ * other side of a 1:1. As in a post, the draft remembers *who* was picked and
+ * never where: the offsets are worked out once, from the text as it finally
+ * stands, when the message is sent.
  */
-export function ChatComposer({ target, disabled = false }) {
+export function ChatComposer({ target, people = EMPTY_PEOPLE, disabled = false }) {
   const { t, fmt } = useI18n();
   const { chats } = useServices();
   const toast = useToast();
   const draftKey = `dm:${target}`;
   const draft = draftImages(draftKey);
   const [text, setText] = usePersistentState(`draft:${draftKey}`, '');
+  const [picked, setPicked] = usePersistentState(`draft:mentions:${draftKey}`, EMPTY_PICKED);
   const items = useDraftImages(draftKey);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef(null);
+  const textInput = useRef(null);
+  const mention = useMentionComplete({
+    text,
+    setText,
+    inputRef: textInput,
+    picked,
+    setPicked,
+    chain: people,
+    maxLength: CHAT_LIMITS.textLength,
+  });
 
   const left = CHAT_LIMITS.textLength - text.length;
   const processing = items.some((item) => item.status === 'processing');
@@ -303,8 +326,14 @@ export function ChatComposer({ target, disabled = false }) {
       const attached = draft.get();
       const images = [];
       for (const item of attached) images.push(await encryptImage(item.prepared, item.alt));
-      await chats.send(target, { text, images });
+      // The offsets, worked out here and only here, against the text the
+      // payload will carry — which is the trimmed one (chat.js `payloadOf`).
+      // A name the author edited away is simply not in the message.
+      const trimmed = text.trim();
+      const mentions = trimmed && picked.length ? resolveMentions(trimmed, picked) : [];
+      await chats.send(target, { text, images, mentions });
       setText('');
+      setPicked(EMPTY_PICKED);
       draft.clear();
       // The message just written is now the first in the list (`MessageList`),
       // which is at the top of the page: somebody who had scrolled back
@@ -406,30 +435,48 @@ export function ChatComposer({ target, disabled = false }) {
             event.target.value = '';
           }}
         />
-        <TextField
-          name="text"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onPaste={(event) => {
-            const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'));
-            if (!files.length) return;
-            event.preventDefault();
-            addFiles(files);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
+        <Box sx={{ position: 'relative', flex: 1, minWidth: 0 }}>
+          <TextField
+            name="text"
+            value={text}
+            inputRef={textInput}
+            onChange={(event) => {
+              setText(event.target.value);
+              mention.update(event.target);
+            }}
+            onBlur={mention.close}
+            onPaste={(event) => {
+              const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'));
+              if (!files.length) return;
               event.preventDefault();
-              event.currentTarget.closest('form').requestSubmit();
-            }
-          }}
-          placeholder={t(disabled ? 'messages.cannotWrite' : 'messages.placeholder')}
-          disabled={disabled}
-          multiline
-          maxRows={6}
-          fullWidth
-          size="small"
-          slotProps={{ htmlInput: { maxLength: CHAT_LIMITS.textLength, 'aria-label': t('messages.yourMessage') } }}
-        />
+              addFiles(files);
+            }}
+            onKeyDown={(event) => {
+              // While the popup is open Enter takes the highlighted person; it
+              // is a send again as soon as it closes.
+              if (mention.onKeyDown(event)) return;
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                event.currentTarget.closest('form').requestSubmit();
+              }
+            }}
+            placeholder={t(disabled ? 'messages.cannotWrite' : 'messages.placeholder')}
+            disabled={disabled}
+            multiline
+            maxRows={6}
+            fullWidth
+            size="small"
+            slotProps={{
+              htmlInput: {
+                maxLength: CHAT_LIMITS.textLength,
+                'aria-label': t('messages.yourMessage'),
+                'aria-expanded': mention.open,
+                autoComplete: 'off',
+              },
+            }}
+          />
+          <MentionComplete state={mention} above />
+        </Box>
         {left < COUNTER_FROM && (
           <Typography variant="body2" color="warning.main" className="counter" sx={{ pb: 1 }}>
             {fmt.number(left)}

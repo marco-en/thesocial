@@ -1276,6 +1276,81 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       await alice2.page.waitFor(`document.querySelector('.dm.mine .dm-delivered') !== null`, { message: 'delivery out of the clocks' });
     });
 
+    // Mentions in a conversation (docs/NOTIFICATIONS.md §3.5): the same
+    // completion in the message box, the span carried in a payload rather than
+    // in a body, and the name read from the profile at the far end. Naming
+    // somebody in a group is the case the field exists for, so that is where
+    // this is tested — with a third member reading it on the core alone.
+    //
+    // Typed in Alice's tab, as the post composer's completion is: a key press
+    // from the debugger reaches one of the open tabs and not whichever one has
+    // most recently been brought to the front, so the tab that types is the
+    // one that can. What the other tabs do here is read.
+    await step('naming somebody in a group writes a span, and reads as their name', async () => {
+      await alice2.page.bringToFront();
+      const popup = `document.querySelector('.dm-composer .mention-complete')`;
+      const focus = () => alice2.page.evaluate(`document.querySelector('.dm-composer textarea').focus()`);
+
+      // An empty query offers the people in this conversation first, which in a
+      // group is the group: Bob and Carol, and never Alice herself.
+      await focus();
+      await alice2.fill('.dm-composer textarea', 'and @');
+      await alice2.page.waitFor(`${popup}?.querySelectorAll('.candidate').length >= 2`, { message: 'the people in the group' });
+      await alice2.page.waitFor(`document.querySelector('.dm-composer .candidate[data-id="' + ${js(bobId)} + '"]')`, {
+        message: 'bob among them',
+      });
+      assert.equal(
+        await alice2.page.evaluate(`!!document.querySelector('.dm-composer .candidate[data-id="' + ${js(aliceId)} + '"]')`),
+        false,
+        'and never yourself',
+      );
+      await shot(alice2.page, '17b-mention-in-group');
+
+      // Enter belongs to the completion while the popup is open…
+      await alice2.fill('.dm-composer textarea', 'and @Bo');
+      await alice2.page.waitFor(`${popup} && document.querySelector('.dm-composer .candidate[data-id="' + ${js(bobId)} + '"]')`, {
+        message: 'narrowed to bob',
+      });
+      await focus();
+      await alice2.page.press('Enter');
+      await alice2.page.waitFor(`document.querySelector('.dm-composer textarea').value === 'and @Bob '`, {
+        message: 'his name written into the box, and no newline in it',
+      });
+      await alice2.page.waitFor(`!${popup}`, { message: 'the popup is done' });
+      // …and is the send it always was as soon as that popup has closed.
+      await focus();
+      await alice2.page.press('Enter');
+      // Her own bubble reads what he will read: his name from his profile, not
+      // the characters she typed.
+      await alice2.page.waitFor(alice2.saidExpr('mine', `and Bob ${bobId.slice(0, 8)}`), { message: "alice's message, naming bob" });
+      await alice2.page.waitFor(`[...document.querySelectorAll('.dm.mine .mention')].some((el) => el.dataset.id === ${js(bobId)})`, {
+        message: 'the span in it',
+      });
+      assert.equal(await alice2.page.evaluate(`document.querySelector('.dm-composer textarea').value`), '', 'and the draft is spent');
+
+      // At Bob's: the span resolves to his own profile and links to his page,
+      // exactly as a mention in a post does.
+      await bob.page.bringToFront();
+      await bob.page.waitFor(bob.saidExpr('theirs', `and Bob ${bobId.slice(0, 8)}`), {
+        message: 'the message at bob',
+        timeout: 20_000,
+      });
+      await bob.page.waitFor(
+        `[...document.querySelectorAll('.dm.theirs .mention')].some(
+           (el) => el.dataset.id === ${js(bobId)} && el.querySelector('.author')?.getAttribute('href') === ${js(`#/u/${bobId}`)}
+             && el.querySelector('.author')?.textContent === 'Bob')`,
+        { message: 'a link to the person named, labelled from his own profile' },
+      );
+      await shot(bob.page, '17c-mention-in-group-read');
+
+      // And at the third member, who has no interface at all: the payload
+      // carries the span itself, which is the thing stage 4 adds to the wire.
+      await carol.waitFor(
+        `window.__carol.named(${js(groupId)}).some((spans) => spans?.some((span) => span.id === ${js(bobId)}))`,
+        { message: 'the span at the third member', timeout: 20_000 },
+      );
+    });
+
     await step('a stranger replicating the group cannot tell it from a 1:1', async () => {
       // Bob holds Carol's log and every frame in it, and nothing in a group
       // frame says which group, or that it is a group at all (§15): one key

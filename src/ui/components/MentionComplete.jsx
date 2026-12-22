@@ -1,7 +1,7 @@
 // The `@` completion (docs/NOTIFICATIONS.md §3.4): a hook that holds what is
 // being typed and who is highlighted, and the popup that shows them. One of
-// each, because the composer and — once a payload carries the field (§3.5) —
-// the message box should have one behaviour to learn.
+// each, because the composer and the message box (§3.5) have one behaviour to
+// learn between them.
 //
 // The rules it runs on are in src/ui/lib/mentions.js, with no interface around
 // them. What is left here is a list, four keys and an insertion.
@@ -68,11 +68,16 @@ export function useMentionComplete({ text, setText, inputRef, picked, setPicked,
   const pick = useCallback(
     (id) => {
       if (!query) return;
-      const el = inputRef.current;
       const label = mentionLabel(views.nameOf(id), id);
       const insert = `@${label} `;
-      const caret = el?.selectionStart ?? query.at + 1 + query.query.length;
-      const next = text.slice(0, query.at) + insert + text.slice(caret);
+      // What is replaced is the query, start to end, and the end is where the
+      // caret was when the query was read — not where the field's selection
+      // happens to be now. The two are the same while somebody types, and only
+      // the query is right when they are not: a caret moved since says the
+      // popup is stale, and a field that has never been focused says nothing
+      // at all.
+      const end = query.at + 1 + query.query.length;
+      const next = text.slice(0, query.at) + insert + text.slice(end);
       setQuery(null);
       if (next.length > maxLength) return; // nothing silently truncated: the text stays as it is
       setText(next);
@@ -119,10 +124,14 @@ export function useMentionComplete({ text, setText, inputRef, picked, setPicked,
 }
 
 /**
- * The list itself, under the box being typed in. The caller wraps the field in
- * something positioned, since the popup places itself against it.
+ * The list itself, against the box being typed in. The caller wraps the field
+ * in something positioned, since the popup places itself against it.
+ *
+ * `above` opens it upwards, which is what a conversation's composer needs: that
+ * box sits at the foot of the window, where there is nothing below it to open
+ * into.
  */
-export function MentionComplete({ state }) {
+export function MentionComplete({ state, above = false }) {
   const t = useT();
   const views = useViews();
   if (!state.open) return null;
@@ -132,7 +141,17 @@ export function MentionComplete({ state }) {
       elevation={8}
       role="listbox"
       aria-label={t('composer.mentionList')}
-      sx={{ position: 'absolute', zIndex: 'modal', top: '100%', left: 0, minWidth: 260, maxWidth: '100%', maxHeight: 264, overflowY: 'auto', py: 0.5 }}
+      sx={{
+        position: 'absolute',
+        zIndex: 'modal',
+        ...(above ? { bottom: '100%', mb: 0.5 } : { top: '100%' }),
+        left: 0,
+        minWidth: 260,
+        maxWidth: '100%',
+        maxHeight: 264,
+        overflowY: 'auto',
+        py: 0.5,
+      }}
     >
       {state.candidates.map((id, i) => (
         <ListItemButton

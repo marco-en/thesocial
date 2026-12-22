@@ -16,7 +16,7 @@ import { Store } from '../src/core/store.js';
 import { MemoryBackend } from '../src/core/memory-backend.js';
 import { BlobStore } from '../src/core/blobs.js';
 import { createIdentity } from '../src/core/identity.js';
-import { isValidBody } from '../src/core/feed.js';
+import { isMentionList, isValidBody } from '../src/core/feed.js';
 import { buildViews } from '../src/core/views.js';
 import { Chats } from '../src/core/chats.js';
 import { Sessions } from '../src/core/sessions.js';
@@ -36,6 +36,7 @@ import {
 } from '../src/core/epochs.js';
 import { createBackup, openBackup, restoreBackup } from '../src/core/backup.js';
 import { createDeviceService } from '../src/net/pairing.js';
+import { resolveMentions } from '../src/ui/lib/mentions.js';
 import { createDevice } from './helpers.js';
 
 // ------------------------------------------------------------------ fixtures
@@ -387,6 +388,38 @@ test('a group is created, its keys are distributed, and everyone can talk', asyn
   assert.equal(conversation.gaps, 0);
   assert.equal(conversation.encryption, 'ratchet');
   assert.equal(conversation.legacy, false);
+  close(a, b, c);
+});
+
+test('naming somebody in a group travels with the message, as spans of its text', async () => {
+  const [a, b, c] = await three();
+  const group = await a.groups.create({ name: 'Trip', members: [b.identity.id, c.identity.id] });
+  await converge(a, b, c);
+  await settle(() => b.groups.get(group.id) && c.groups.get(group.id), 'the invitation to arrive');
+
+  // What the composer does at submit (docs/NOTIFICATIONS.md §3.5, through
+  // src/ui/lib/mentions.js): who was picked while writing, matched against the
+  // text as it finally stands. The name is the one Carol's profile publishes,
+  // because that is what the completion writes and what a reader will read.
+  const text = 'ask @Carol, she has the maps';
+  const mentions = resolveMentions(text, [{ id: c.identity.id, name: 'Carol' }]);
+  assert.deepEqual(mentions, [{ at: 4, len: 6, id: c.identity.id }]);
+  assert.ok(isMentionList(mentions, text), 'and it satisfies the rule frozen at mentions release 1');
+
+  await a.chats.send(group.id, { text, mentions });
+  await converge(a, b, c);
+  for (const person of [a, b, c]) {
+    await settle(() => said(person, group.id) === text, `the message at ${person.identity.id.slice(0, 6)}`);
+    const [message] = person.chats.conversation(group.id).messages;
+    assert.deepEqual(message.mentions, mentions, 'with the span, for everyone in the group');
+  }
+
+  // A span that does not fit the text it claims to be of is refused before
+  // anything is sealed: the frozen rule holds the writer, in a group exactly as
+  // in a post.
+  const before = a.store.latest(a.identity.author).seq;
+  await assert.rejects(() => a.chats.send(group.id, { text: 'nothing of the sort', mentions }), { code: 'chat.empty' });
+  assert.equal(a.store.latest(a.identity.author).seq, before, 'the log did not grow');
   close(a, b, c);
 });
 

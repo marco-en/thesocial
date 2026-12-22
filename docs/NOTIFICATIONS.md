@@ -1,8 +1,7 @@
 # Mentions and notifications — design
 
-Status: settled · **stages 1–3 built** (in-app notifications §9.1; mentions release 1
-§9.2, release 2 §9.3), **stage 4 unit 4.1 built** (§9.4); the rest not · Last updated:
-2026-12-22
+Status: settled · **stages 1–4 built** (in-app notifications §9.1; mentions release 1
+§9.2, release 2 §9.3, conversations §9.4); stage 5 not · Last updated: 2026-12-22
 
 Two things the social network is missing: a way to **name someone in a post** so that the
 name is a link to them and they get told, and a **place where the things that happened to
@@ -349,6 +348,25 @@ The renderer is shared rather than copied: `PostText` and `Mention` moved out of
 bubble now both use. One argument came with it — `inherit`, which hands the link and the
 short id the surrounding colour, because a bubble's own background decides what can be read
 on it and the app's link colour on a filled bubble cannot be.
+
+*As built* for the writing half (unit 4.2), the conversation composer gained a `people`
+prop and nothing else: the members of a group, or the person on the other side of a 1:1,
+which is the thread tier of §3.4 in a box that has no thread. Three things the plan did not
+say:
+
+- **The popup opens upwards.** The message box is pinned to the foot of the window, where
+  there is nothing below it to open into, so `MentionComplete` took an `above` argument —
+  the one difference between the two boxes, and it is a placement.
+- **Enter does two things in order, and the scenario proves both.** While the popup is open
+  it takes the highlighted person; the moment it closes it is the send it has always been.
+  In the post composer the second half is Ctrl/⌘ + Enter, so this is the one place where
+  the same bare key means two things, half a second apart.
+- **What is replaced is the query, not what the field's caret says.** `pick` used to splice
+  at `selectionStart`; it now ends the replacement where the query itself ends, which is
+  where the caret was when the query was read. The two agree while somebody is typing, and
+  only the query is right when they are not — a caret moved since says the popup is stale,
+  and a field nothing has ever focused says nothing at all. That last case is how the
+  scenario found it.
 
 A mention in a conversation raises **no notice**: notices are derived from the logs
 everyone replicates (§4.2) and a payload is not in them, so what tells you about a message
@@ -841,7 +859,7 @@ looks right".
 | **1** | Notifications, in-app: the screen, the bell, the two sections, the read mark, the icon badge | 1.1–1.6 | nothing | nothing changes | **built** |
 | **2** | Mentions, release 1: accepted, indexed, rendered. Nothing writes one | 2.1–2.4 | nothing | **a new body field** (§2) | **built** |
 | **3** | Mentions, release 2: the `@` completion and `mentions` in published posts | 3.1–3.4 | release 1 **deployed**, plus a day | writes that field | **built** |
-| **4** | Mentions in conversations | 4.1–4.2 | stage 3, which is built | a payload field; no log forks (§3.5) | **4.1 built** |
+| **4** | Mentions in conversations | 4.1–4.2 | stage 3, which is built | a payload field; no log forks (§3.5) | **built** |
 | **5** | Push: waking a phone whose app is closed | 5.1–5.6 | the probe of §5.2 answering | a private payload kind (§5.3) | not built |
 
 Stage 1 is most of the value and needs nothing from anybody: no protocol change, no wait,
@@ -922,13 +940,15 @@ earlier.
 
 ### 9.4 Stage 4 — mentions in conversations
 
-*Unit 4.1 **built**; 4.2 not. Wants stage 3's components, which are built and shaped for
-it: the rules are functions over text and a views, and the popup is a hook plus a list.*
+***Built**, both units. Wanted stage 3's components, which were built and shaped for it:
+the rules are functions over text and a views, and the popup is a hook plus a list — so
+this stage added a field to a payload and a prop to a component, and no behaviour anybody
+has to learn twice.*
 
 | Unit | What lands | Test gate | Status |
 |------|-----------|-----------|--------|
-| **4.1** | `mentions` accepted in `isPayload` / `isGroupPayload` ([chat.js](../src/core/chat.js)), bubbles rendered with 2.2's splitter | `test/chat.test.js`: round-trip and the size accounting against `MAX_PAYLOAD_BYTES`; and that a reader which does not know the field drops the payload **quietly** — no empty bubble, nothing in the conversation | **built** — three validators, not two (stage B's `isFramePayload` is the 1:1 path now), one rule between them; `chats.send` takes the field, and nothing in the interface passes it yet |
-| **4.2** | The composer writes them, in a conversation and in a group | scenario; `test/stage-c.test.js` for the group path | not built |
+| **4.1** | `mentions` accepted in `isPayload` / `isGroupPayload` ([chat.js](../src/core/chat.js)), bubbles rendered with 2.2's splitter | `test/chat.test.js`: round-trip and the size accounting against `MAX_PAYLOAD_BYTES`; and that a reader which does not know the field drops the payload **quietly** — no empty bubble, nothing in the conversation | **built** — three validators, not two (stage B's `isFramePayload` is the 1:1 path now), one rule between them; `chats.send` takes the field, which nothing in the interface wrote until 4.2 |
+| **4.2** | The composer writes them, in a conversation and in a group | scenario; `test/stage-c.test.js` for the group path | **built** — the same hook, with `people` naming who is already in the conversation, and one argument added to the popup: `above`, since this box sits at the foot of the window |
 
 Accept ships before write here too, for a tenth of §2's cost: a payload an old client cannot
 read is a dropped message, not a dropped field, so the two want different releases but not
@@ -985,6 +1005,9 @@ In the house style, which is "the browser tests find elements by plain class nam
 - `test/push.test.js` — the RFC 8291 and RFC 8292 vectors; and the sender over an injected
   `fetch`: its headers, its rate limit, its freshness window, and that it pushes **only**
   what this device's own person did.
+- `test/stage-c.test.js` — naming somebody in a **group**: the spans the composer's own
+  `resolveMentions` writes, carried to both other members and read back from each of their
+  conversations, and a span that does not fit its text refused before anything is sealed.
 - The browser tests get the bell's badge (`.notices-badge`) and the completion popup
   (`.mention-complete`), and the e2e scenario gains one mention passed between two peers,
   with the link resolving to the right profile on the receiving side. *As built* for stage
@@ -998,6 +1021,14 @@ In the house style, which is "the browser tests find elements by plain class nam
   his bell and in the row the other four kinds use. The keys are pressed through the
   debugger's input path rather than dispatched as events, so what is tested is that the
   completion takes Enter *instead of* the textarea, which a synthetic event cannot show.
+  *As built* for stage 4, the scenario names somebody in a **group** made in the interface:
+  Alice is offered the two other members and never herself, takes Bob with the keyboard,
+  sends with the same key a moment later, and the span is read three ways — her own bubble
+  and his, where his name comes from his own profile and the link goes to his page, and the
+  third member's, who runs the core with no interface and finds the span in the payload
+  itself (`window.__carol.named()`). The typing happens in Alice's tab because a key press
+  from the debugger reaches one of the open tabs and not whichever was last brought to the
+  front; what the other tabs do here is read.
 - Push itself cannot be tested in this harness. The probe of §5.2 is a script under
   `scripts/`, run by hand against real browsers, and its results belong in this document.
 

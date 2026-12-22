@@ -7,7 +7,7 @@
 //
 // window.__carol once published: { ready, id, author, posts: { grid, sensitive,
 // clip }, zoomHash, clip, peers(), requested, say(), reply(), rewisp(), quote(),
-// dm(), dms(), groups(), said() }.
+// dm(), dms(), groups(), said(), named() }.
 //
 // She runs the whole messaging stack — her own prekey bundle, her own sessions,
 // and the group service — because the scenario needs a third person who writes
@@ -216,6 +216,12 @@ window.__carol = {
    * public message naming it anywhere (docs/MESSAGING.md §6.2).
    */
   groups: () => groups.list().map(({ id, name, epoch, members }) => ({ id, name, epoch, members })),
+  /**
+   * The people each message in a conversation names, as the spans it carries
+   * (docs/NOTIFICATIONS.md §3.5): a third member reading a group with the core
+   * alone, so what is checked is the payload and not a rendering of it.
+   */
+  named: (id) => chats.conversation(id).messages.map((m) => m.mentions),
   /** What she can read in one conversation, group or person, oldest first. */
   said: (id) =>
     chats
