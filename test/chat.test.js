@@ -16,6 +16,10 @@ import {
   PAD_BUCKETS,
   decryptImage,
   encryptImage,
+  framePayloadOf,
+  groupPayloadOf,
+  isFramePayload,
+  isGroupPayload,
   isPayload,
   openPayload,
   pad,
@@ -117,6 +121,139 @@ test('an attachment is refused unless its ciphertext is described properly', () 
   assert.ok(!isPayload({ v: 1, from, to, images: [{ ...image, zoom: { ...image, hash: 'z'.repeat(43) } }] })); // a thumb in the zoom
   assert.ok(isPayload({ v: 1, from, to, images: [{ ...image, zoom: { ...version, hash: 'z'.repeat(43) } }] }));
   assert.ok(!isPayload({ v: 1, from, to, images: Array.from({ length: 5 }, (_, i) => ({ ...image, hash: String(i).repeat(43) })) }));
+});
+
+// ------------------------------------------------- the people a message names
+
+// docs/NOTIFICATIONS.md §3.5. The same spans a post carries and the same frozen
+// rule (`isMentionList`), in a payload rather than in a body — which is why this
+// needs no release of its own: a reader that does not know the field drops one
+// message, where an unknown field in a post would fork a log for good (§2).
+test('a payload may name people, as spans of its own text', () => {
+  const from = 'a'.repeat(43);
+  const to = 'b'.repeat(43);
+  const id = 'c'.repeat(43);
+  const other = 'd'.repeat(43);
+  const text = 'ask @Carol and @Dave about it';
+  const span = { at: 4, len: 6, id };
+
+  for (const of_ of [
+    (extra) => ({ v: 1, from, to, ...extra }),
+    (extra) => ({ v: 2, from, to, ts: 1, ...extra }),
+    (extra) => ({ v: 3, from, g: to, ts: 1, ...extra }),
+  ]) {
+    const valid = (extra) => [isPayload, isFramePayload, isGroupPayload].some((check) => check(of_(extra)));
+    assert.ok(valid({ text, mentions: [span] }), 'a span of the text');
+    assert.ok(valid({ text, mentions: [span, { at: 15, len: 5, id: other }] }), 'two of them');
+    assert.ok(!valid({ text, mentions: [] }), 'an empty list names nobody');
+    assert.ok(!valid({ text, mentions: [{ at: 5, len: 6, id }] }), 'a span that does not start at the @');
+    assert.ok(!valid({ text, mentions: [{ at: 4, len: 40, id }] }), 'a span past the end of the text');
+    assert.ok(!valid({ text, mentions: [span, { at: 6, len: 6, id: other }] }), 'two spans over the same characters');
+    assert.ok(!valid({ text, mentions: [{ at: 15, len: 5, id: other }, span] }), 'and spans out of order');
+    assert.ok(!valid({ text, mentions: [span, { at: 15, len: 5, id }] }), 'the same person twice');
+    assert.ok(!valid({ text, mentions: [{ at: 4, len: 6, id, extra: 1 }] }), 'a field we do not know');
+    assert.ok(!valid({ mentions: [span] }), 'mentions with no text to be spans of');
+    assert.ok(
+      !valid({ text, mentions: Array.from({ length: LIMITS.mentions + 1 }, (_, i) => ({ at: 4, len: 6, id: String(i).repeat(43) })) }),
+      'more people than a message may name',
+    );
+  }
+});
+
+test('a payload carries the mentions a message was written with, and only of its own text', () => {
+  const from = 'a'.repeat(43);
+  const to = 'b'.repeat(43);
+  const carol = 'c'.repeat(43);
+  // The offsets are of the text as the payload writes it, which is the trimmed
+  // one: a writer resolving them against the untrimmed text is refused here
+  // rather than sealing a message no reader will accept.
+  const mentions = [{ at: 4, len: 6, id: carol }];
+  for (const build of [payloadOf, framePayloadOf, (fields) => groupPayloadOf({ ...fields, g: fields.to })]) {
+    const payload = build({ from, to, text: '  ask @Carol about it  ', mentions });
+    assert.equal(payload.text, 'ask @Carol about it');
+    assert.deepEqual(payload.mentions, mentions, 'the spans line up with the text that was sealed');
+    assert.equal(build({ from, to, text: 'ask @Carol about it' }).mentions, undefined, 'and a message naming nobody has no field');
+    assert.throws(() => build({ from, to, text: 'ask @Carol about it', mentions: [{ at: 5, len: 6, id: carol }] }), TypeError);
+  }
+});
+
+test('the longest message naming the most people still fits a sealed box', () => {
+  const from = 'a'.repeat(43);
+  const to = 'b'.repeat(43);
+  const text = `@${'n'.repeat(30)} `.repeat(LIMITS.mentions) + 'x'.repeat(CHAT_LIMITS.textLength - 32 * LIMITS.mentions);
+  const mentions = Array.from({ length: LIMITS.mentions }, (_, i) => ({ at: i * 32, len: 31, id: String(i).repeat(43) }));
+  assert.equal(text.length, CHAT_LIMITS.textLength, 'the longest text there is');
+  const payload = payloadOf({ from, to, text, mentions });
+  assert.equal(payload.mentions.length, LIMITS.mentions);
+  // Eight names cost about 70 bytes each (§3.1), and the worst case still has
+  // room to spare in the largest bucket — so nothing a composer can write is
+  // sealed and then refused, which is the whole of the size accounting here.
+  assert.equal(plaintextOf(payload).length, MAX_PAYLOAD_BYTES, 'the largest bucket, as the longest text alone already is');
+
+  // And the bucket is all a length says: a line that names somebody is padded
+  // to exactly the length of one that names nobody.
+  const named = payloadOf({ from, to, text: 'ask @Carol about it', mentions: [{ at: 4, len: 6, id: 'c'.repeat(43) }] });
+  const plain = payloadOf({ from, to, text: 'ask @Carol about it' });
+  assert.equal(plaintextOf(named).length, plaintextOf(plain).length, 'who was named is not in the length');
+});
+
+test('a reader that does not know the field drops the message, quietly and whole', async () => {
+  const alice = await createPerson('Alice');
+  const bob = await createPerson('Bob');
+  await deliver(bob, alice);
+  await deliver(alice, bob);
+
+  // What a payload carrying a field this build predates looks like from here:
+  // `hasExactKeys` refuses it, exactly as a build predating `mentions` refuses
+  // one that carries them. What matters is what happens next — nothing.
+  const payload = { ...payloadOf({ from: alice.identity.id, to: bob.identity.id, text: 'hello' }), later: 1 };
+  assert.equal(isPayload(payload), false);
+  const body = await sealPayload({
+    recipientEnc: bob.identity.encryptionPublicKey,
+    ownEnc: alice.identity.encryptionPublicKey,
+    payload,
+  });
+  await alice.store.publish(alice.identity, 'dm', body);
+  await deliver(alice, bob);
+  await settle(() => !bob.chats.scanning, 'the scan');
+
+  assert.equal(await openPayload(bob.identity, body), null, 'it opens and holds nothing this build will read');
+  assert.deepEqual(bob.chats.snapshot().conversations, [], 'no conversation');
+  assert.equal(bob.chats.conversation(alice.identity.id).messages.length, 0, 'and no empty bubble in one');
+
+  // The message after it arrives as if nothing had happened: one dropped
+  // payload is one dropped message, and never a log that stops being read.
+  await alice.chats.send(bob.identity.id, { text: 'and now this' });
+  await deliver(alice, bob);
+  await settle(() => bob.chats.conversation(alice.identity.id).messages.length === 1, 'the next message');
+  const [message] = bob.chats.conversation(alice.identity.id).messages;
+  assert.equal(message.text, 'and now this');
+  assert.equal(message.mentions, null, 'a message naming nobody says so');
+});
+
+test('a conversation carries the people it names from one device to the other', async () => {
+  const alice = await createPerson('Alice');
+  const bob = await createPerson('Bob');
+  const carol = await createIdentity();
+  await deliver(bob, alice);
+
+  const text = `ask @Carol about it`;
+  const mentions = [{ at: 4, len: 6, id: carol.id }];
+  await alice.chats.send(bob.identity.id, { text, mentions });
+  assert.deepEqual(alice.chats.conversation(bob.identity.id).messages[0].mentions, mentions, "the sender's own copy");
+
+  await deliver(alice, bob);
+  await settle(() => bob.chats.conversation(alice.identity.id).messages.length === 1, 'the message');
+  const [message] = bob.chats.conversation(alice.identity.id).messages;
+  assert.equal(message.text, text);
+  assert.deepEqual(message.mentions, mentions, 'and the spans with it');
+
+  // A message whose spans do not fit its text is never sealed in the first
+  // place: the composer resolves them against the text it is about to send
+  // (src/ui/lib/mentions.js), and this is the rule that holds it to that.
+  await assert.rejects(() => alice.chats.send(bob.identity.id, { text, mentions: [{ at: 0, len: 6, id: carol.id }] }), {
+    code: 'chat.empty',
+  });
 });
 
 // ---------------------------------------------------------------- sealing

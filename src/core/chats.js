@@ -81,7 +81,7 @@ import {
 import { clockFor, clockFromWire, clockToWire, groupSummary } from './causal.js';
 import { deviceIndex } from './epochs.js';
 import { fromUtf8 } from './encoding.js';
-import { isAuthorId } from './feed.js';
+import { isAuthorId, isMentionList } from './feed.js';
 
 const SCAN_KEY = 'chatScan';
 const STATE_KEY = 'chatState';
@@ -405,16 +405,18 @@ export class Chats extends Emitter {
 
   /**
    * Seal a message to `partner` and append it to our log. `images` are the
-   * results of chat.js `encryptImage`, each { entry, blobs }.
+   * results of chat.js `encryptImage`, each { entry, blobs }; `mentions` are
+   * the people it names, as spans of the trimmed text
+   * (docs/NOTIFICATIONS.md §3.5, src/ui/lib/mentions.js).
    * Throws ChatError for anything the person should be told about.
    */
-  async send(partner, { text = '', images = [] } = {}) {
-    if (this.#groups?.has(partner)) return this.#sendToGroup(partner, { text, images });
+  async send(partner, { text = '', images = [], mentions = [] } = {}) {
+    if (this.#groups?.has(partner)) return this.#sendToGroup(partner, { text, images, mentions });
     if (!isAuthorId(partner)) throw new ChatError('not a person', 'chat.badPartner');
     const ratchet = this.#envelopeFor(partner) === 'ratchet';
     const recipientEnc = ratchet ? null : encKeyOf(this.#store, partner);
     if (!ratchet && !recipientEnc) throw new ChatError('no published encryption key', 'chat.noKey');
-    const fields = { from: this.#identity.id, to: partner, text, images: images.map((image) => image.entry) };
+    const fields = { from: this.#identity.id, to: partner, text, images: images.map((image) => image.entry), mentions };
     let payload;
     try {
       payload = ratchet ? framePayloadOf(fields) : payloadOf(fields);
@@ -461,7 +463,7 @@ export class Chats extends Emitter {
    * payload is encrypted once, and every member finds the same entry with the
    * same tag.
    */
-  async #sendToGroup(id, { text, images }) {
+  async #sendToGroup(id, { text, images, mentions = [] }) {
     const group = this.#groups.get(id);
     if (!group.isMember) throw new ChatError('not in this group', 'chat.notMember');
     const held = [...this.#messages.values()].filter((message) => message.group === id);
@@ -474,6 +476,7 @@ export class Chats extends Emitter {
         g: id,
         text,
         images: images.map((image) => image.entry),
+        mentions,
         clk: clockToWire(clk, index),
       });
     } catch {
@@ -924,6 +927,11 @@ function isChatRecord(record) {
     Number.isSafeInteger(record.ts) &&
     Number.isSafeInteger(record.receivedAt) &&
     (record.text === null || typeof record.text === 'string') &&
+    // Absent in a record written before conversations could name anybody
+    // (docs/NOTIFICATIONS.md §3.5), which is every record in an older backup.
+    (record.mentions === null ||
+      record.mentions === undefined ||
+      (typeof record.text === 'string' && isMentionList(record.mentions, record.text))) &&
     Array.isArray(record.images) &&
     (record.kind === 'sealed' || record.kind === 'ratchet') &&
     // A group message carries where it sat in the group's causal order (§6.3).

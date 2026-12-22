@@ -9,7 +9,7 @@
 //
 // The payload, inside the box:
 //
-//   { v: 1, from, to, text?, images? }
+//   { v: 1, from, to, text?, images?, mentions? }
 //
 // `from` and `to` are people (root ids, §3.2), not logs: a DM sent from a
 // linked device has the device key as the message's `author`, and `from` is
@@ -41,7 +41,7 @@ import {
   randomContentKey,
   seal,
 } from './crypto.js';
-import { IMAGE_TYPES, LIMITS, isAuthorId } from './feed.js';
+import { IMAGE_TYPES, LIMITS, isAuthorId, isMentionList } from './feed.js';
 import { MAX_MEMBER_DEVICES, isEpoch } from './epochs.js';
 
 /** The width a chain counter has in a frame's header (ratchet.js). */
@@ -69,7 +69,7 @@ export class ChatError extends Error {
 // Stage B's payload, inside a ratcheted frame rather than a sealed box
 // (docs/MESSAGING.md §5):
 //
-//   { v: 2, from, to, ts, text?, images? }
+//   { v: 2, from, to, ts, text?, images?, mentions? }
 //
 // The same fields as above, plus `ts`. Stage B's frame is still a message in
 // the sender's log, so it has a signed `ts` of its own; the one in the payload
@@ -84,7 +84,7 @@ export const FRAME_VERSION = 2;
 // opened it rather than on anything in the frame:
 //
 //   a group message, under the sender's chain for the epoch (§4.5):
-//     { v: 3, from, g, ts, clk?, text?, images? }
+//     { v: 3, from, g, ts, clk?, text?, images?, mentions? }
 //
 //   a control frame, over a pairwise session (§4.4):
 //     { v: 3, from, ts, kind, g, … }
@@ -189,19 +189,33 @@ const isImageList = (list) =>
   new Set(list.map((img) => img.hash)).size === list.length;
 
 /**
+ * The people a message names, as spans of its own text (docs/NOTIFICATIONS.md
+ * §3.5): the same list a post carries and the same frozen rule, since there is
+ * one `@` completion writing both and one renderer reading them (§3.1).
+ *
+ * A payload is cheaper to extend than a post body, and this is the only reason
+ * it needs no release of its own: a reader that does not know the field refuses
+ * the payload and drops the message, which costs one message — where an
+ * unknown field in a *post* would fork that author's log for good (§2).
+ */
+const hasValidMentions = (payload) =>
+  payload.mentions === undefined || (payload.text !== undefined && isMentionList(payload.mentions, payload.text));
+
+/**
  * A decrypted payload, which is as untrusted as anything else a stranger can
  * send: anyone holding our published X25519 key can seal a box to it, so every
  * field is checked before any of it is shown or any blob is asked for.
  */
 export function isPayload(payload) {
   return (
-    hasExactKeys(payload, ['v', 'from', 'to'], ['text', 'images']) &&
+    hasExactKeys(payload, ['v', 'from', 'to'], ['text', 'images', 'mentions']) &&
     payload.v === PAYLOAD_VERSION &&
     isAuthorId(payload.from) &&
     isAuthorId(payload.to) &&
     (payload.text !== undefined || payload.images !== undefined) &&
     (payload.text === undefined || isText(payload.text, CHAT_LIMITS.textLength)) &&
-    (payload.images === undefined || isImageList(payload.images))
+    (payload.images === undefined || isImageList(payload.images)) &&
+    hasValidMentions(payload)
   );
 }
 
@@ -212,7 +226,7 @@ export function isPayload(payload) {
  */
 export function isFramePayload(payload) {
   return (
-    hasExactKeys(payload, ['v', 'from', 'to', 'ts'], ['text', 'images']) &&
+    hasExactKeys(payload, ['v', 'from', 'to', 'ts'], ['text', 'images', 'mentions']) &&
     payload.v === FRAME_VERSION &&
     isAuthorId(payload.from) &&
     isAuthorId(payload.to) &&
@@ -220,7 +234,8 @@ export function isFramePayload(payload) {
     payload.ts >= 0 &&
     (payload.text !== undefined || payload.images !== undefined) &&
     (payload.text === undefined || isText(payload.text, CHAT_LIMITS.textLength)) &&
-    (payload.images === undefined || isImageList(payload.images))
+    (payload.images === undefined || isImageList(payload.images)) &&
+    hasValidMentions(payload)
   );
 }
 
@@ -250,7 +265,7 @@ export function isClock(clk) {
  */
 export function isGroupPayload(payload) {
   return (
-    hasExactKeys(payload, ['v', 'from', 'g', 'ts'], ['clk', 'text', 'images']) &&
+    hasExactKeys(payload, ['v', 'from', 'g', 'ts'], ['clk', 'text', 'images', 'mentions']) &&
     payload.v === GROUP_VERSION &&
     isAuthorId(payload.from) &&
     isAuthorId(payload.g) && // a group id is a SHA-256, so the same encoding
@@ -259,7 +274,8 @@ export function isGroupPayload(payload) {
     (payload.clk === undefined || isClock(payload.clk)) &&
     (payload.text !== undefined || payload.images !== undefined) &&
     (payload.text === undefined || isText(payload.text, CHAT_LIMITS.textLength)) &&
-    (payload.images === undefined || isImageList(payload.images))
+    (payload.images === undefined || isImageList(payload.images)) &&
+    hasValidMentions(payload)
   );
 }
 
@@ -292,10 +308,11 @@ export function isControlPayload(payload) {
 // ---------------------------------------------------------------- sealing
 
 /** The payload of a group message, with the empty parts left out. */
-export function groupPayloadOf({ from, g, text = '', images = [], clk = null, ts = Date.now() }) {
+export function groupPayloadOf({ from, g, text = '', images = [], mentions = [], clk = null, ts = Date.now() }) {
   const payload = { v: GROUP_VERSION, from, g, ts };
   const trimmed = text.trim();
   if (trimmed) payload.text = trimmed;
+  if (trimmed && mentions.length) payload.mentions = mentions;
   if (images.length) payload.images = images;
   if (clk && Object.keys(clk).length) payload.clk = clk;
   if (!isGroupPayload(payload)) throw new TypeError('invalid group message');
@@ -310,21 +327,31 @@ export function controlPayloadOf({ from, g, kind, ts = Date.now(), ...rest }) {
   return payload;
 }
 
-/** The payload for a message from `from` to `to`, with the empty parts left out. */
-export function payloadOf({ from, to, text = '', images = [] }) {
+/**
+ * The payload for a message from `from` to `to`, with the empty parts left out.
+ *
+ * `mentions` are spans of the text **as this function writes it**, which is the
+ * trimmed one: whoever resolves them has to resolve them against the same
+ * characters (src/ui/lib/mentions.js), and `isPayload` refuses the payload if
+ * they do not line up — the frozen rule holding a writer to what every reader
+ * checks, exactly as it does for a post (docs/NOTIFICATIONS.md §3.1).
+ */
+export function payloadOf({ from, to, text = '', images = [], mentions = [] }) {
   const payload = { v: PAYLOAD_VERSION, from, to };
   const trimmed = text.trim();
   if (trimmed) payload.text = trimmed;
+  if (trimmed && mentions.length) payload.mentions = mentions;
   if (images.length) payload.images = images;
   if (!isPayload(payload)) throw new TypeError('invalid message');
   return payload;
 }
 
 /** As payloadOf, for a ratcheted frame: the same fields, plus the sender's time. */
-export function framePayloadOf({ from, to, text = '', images = [], ts = Date.now() }) {
+export function framePayloadOf({ from, to, text = '', images = [], mentions = [], ts = Date.now() }) {
   const payload = { v: FRAME_VERSION, from, to, ts };
   const trimmed = text.trim();
   if (trimmed) payload.text = trimmed;
+  if (trimmed && mentions.length) payload.mentions = mentions;
   if (images.length) payload.images = images;
   if (!isFramePayload(payload)) throw new TypeError('invalid message');
   return payload;
@@ -411,6 +438,7 @@ export function messageFrom({ entry, payload, personOf, me }) {
     ts: ratchet ? Math.min(payload.ts, entry.msg.ts) : entry.msg.ts,
     receivedAt: entry.receivedAt ?? entry.msg.ts,
     text: payload.text ?? null,
+    mentions: payload.mentions ?? null,
     images: payload.images ?? [],
     // Which envelope carried it, so the interface can say what it protects
     // (docs/MESSAGING.md §14): 'sealed' has no forward secrecy, 'ratchet' has.
@@ -445,6 +473,7 @@ export function groupMessageFrom({ entry, payload, personOf, me, e, n, clk = {} 
     ts: Math.min(payload.ts, entry.msg.ts),
     receivedAt: entry.receivedAt ?? entry.msg.ts,
     text: payload.text ?? null,
+    mentions: payload.mentions ?? null,
     images: payload.images ?? [],
     kind: 'ratchet',
     e,

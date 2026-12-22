@@ -1,7 +1,8 @@
 # Mentions and notifications — design
 
 Status: settled · **stages 1–3 built** (in-app notifications §9.1; mentions release 1
-§9.2, release 2 §9.3); stages 4–5 not · Last updated: 2026-12-22
+§9.2, release 2 §9.3), **stage 4 unit 4.1 built** (§9.4); the rest not · Last updated:
+2026-12-22
 
 Two things the social network is missing: a way to **name someone in a post** so that the
 name is a link to them and they get told, and a **place where the things that happened to
@@ -319,6 +320,41 @@ the obvious case. Carrying the spans needs a `mentions` field in the **payload**
 That is a much cheaper change than §2: a payload an old client cannot read is dropped
 without a log forking, so the worst case is a message that does not arrive rather than a
 log that splits for good. Worth doing, and worth doing after §3.1–3.4 rather than with them.
+
+*As built* for the accepting half (unit 4.1), **three** validators rather than the two this
+section names: stage A's `isPayload`, stage B's `isFramePayload` — which is what a 1:1
+message actually travels as now (MESSAGING.md §5) — and stage C's `isGroupPayload`, each
+gaining the field through one shared rule beside them, which is `isMentionList` from
+[feed.js](../src/core/feed.js) and so literally the rule frozen at release 1. Three things
+that only showed up in the writing:
+
+- **The spans are of the text the payload writes, which is the trimmed one.** `payloadOf`
+  and its two siblings trim, as they always have, so whoever resolves offsets has to
+  resolve them against the trimmed text; a payload whose spans do not line up throws there
+  rather than sealing a message no reader will accept — the same tie between writer and
+  frozen rule that `createMessage` makes for a post (§3.1).
+- **Naming people is not in the length.** A payload is padded to a bucket before it is
+  sealed (MESSAGING.md §5), and a line naming somebody pads to the same length as one
+  naming nobody. The worst case — the longest text there is naming the full eight — still
+  lands in the largest bucket with room to spare, so nothing a composer can write is sealed
+  and then refused.
+- **A restored record is checked too.** A backup is a file the person chose, not therefore
+  a file this code wrote, so `isChatRecord` ([chats.js](../src/core/chats.js)) holds a
+  record's `mentions` to the same rule — and accepts their absence, which is what every
+  record in an older backup looks like.
+
+The renderer is shared rather than copied: `PostText` and `Mention` moved out of
+[posts.jsx](../src/ui/components/posts.jsx) into
+[RichText.jsx](../src/ui/components/RichText.jsx), which a post's text and a conversation's
+bubble now both use. One argument came with it — `inherit`, which hands the link and the
+short id the surrounding colour, because a bubble's own background decides what can be read
+on it and the app's link colour on a filled bubble cannot be.
+
+A mention in a conversation raises **no notice**: notices are derived from the logs
+everyone replicates (§4.2) and a payload is not in them, so what tells you about a message
+naming you is the thing that already tells you about a message — the conversation's unread
+count. Nothing about §4 changes, which is the other half of why this field costs so much
+less than §2's.
 
 Mentions never go anywhere else. Not in a profile bio, not in a group's name (§11,
 decision 5): a bio is not a conversation, and each would want a wait of its own for one
@@ -805,7 +841,7 @@ looks right".
 | **1** | Notifications, in-app: the screen, the bell, the two sections, the read mark, the icon badge | 1.1–1.6 | nothing | nothing changes | **built** |
 | **2** | Mentions, release 1: accepted, indexed, rendered. Nothing writes one | 2.1–2.4 | nothing | **a new body field** (§2) | **built** |
 | **3** | Mentions, release 2: the `@` completion and `mentions` in published posts | 3.1–3.4 | release 1 **deployed**, plus a day | writes that field | **built** |
-| **4** | Mentions in conversations | 4.1–4.2 | stage 3, which is built | a payload field; no log forks (§3.5) | not built |
+| **4** | Mentions in conversations | 4.1–4.2 | stage 3, which is built | a payload field; no log forks (§3.5) | **4.1 built** |
 | **5** | Push: waking a phone whose app is closed | 5.1–5.6 | the probe of §5.2 answering | a private payload kind (§5.3) | not built |
 
 Stage 1 is most of the value and needs nothing from anybody: no protocol change, no wait,
@@ -886,13 +922,13 @@ earlier.
 
 ### 9.4 Stage 4 — mentions in conversations
 
-*Not built. Wants stage 3's components, which are built and shaped for it: the rules are
-functions over text and a views, and the popup is a hook plus a list.*
+*Unit 4.1 **built**; 4.2 not. Wants stage 3's components, which are built and shaped for
+it: the rules are functions over text and a views, and the popup is a hook plus a list.*
 
-| Unit | What lands | Test gate |
-|------|-----------|-----------|
-| **4.1** | `mentions` accepted in `isPayload` / `isGroupPayload` ([chat.js](../src/core/chat.js)), bubbles rendered with 2.2's splitter | `test/chat.test.js`: round-trip and the size accounting against `MAX_PAYLOAD_BYTES`; and that a reader which does not know the field drops the payload **quietly** — no empty bubble, nothing in the conversation |
-| **4.2** | The composer writes them, in a conversation and in a group | scenario; `test/stage-c.test.js` for the group path |
+| Unit | What lands | Test gate | Status |
+|------|-----------|-----------|--------|
+| **4.1** | `mentions` accepted in `isPayload` / `isGroupPayload` ([chat.js](../src/core/chat.js)), bubbles rendered with 2.2's splitter | `test/chat.test.js`: round-trip and the size accounting against `MAX_PAYLOAD_BYTES`; and that a reader which does not know the field drops the payload **quietly** — no empty bubble, nothing in the conversation | **built** — three validators, not two (stage B's `isFramePayload` is the 1:1 path now), one rule between them; `chats.send` takes the field, and nothing in the interface passes it yet |
+| **4.2** | The composer writes them, in a conversation and in a group | scenario; `test/stage-c.test.js` for the group path | not built |
 
 Accept ships before write here too, for a tenth of §2's cost: a payload an old client cannot
 read is a dropped message, not a dropped field, so the two want different releases but not
@@ -939,6 +975,13 @@ In the house style, which is "the browser tests find elements by plain class nam
   validator they have to satisfy, and the last test there is that tie itself: every span
   `resolveMentions` writes over an awkward text — the same name twice, two people of one
   name, a name whose first character is two UTF-16 units — is a body release 1 accepts.
+- `test/chat.test.js` — the field in a payload: the frozen rule over all three validators
+  at once, the round trip through a real conversation, the size accounting, and the one
+  that is the point of accepting a release early — **a payload carrying a field this build
+  does not know is dropped quietly**: no conversation, no empty bubble, and the message
+  after it arrives as if nothing had happened. *As built*, the old reader is played by a
+  payload with an unknown key, which is what `mentions` looks like to a build that predates
+  it, and the test asserts the silence rather than the refusal.
 - `test/push.test.js` — the RFC 8291 and RFC 8292 vectors; and the sender over an injected
   `fetch`: its headers, its rate limit, its freshness window, and that it pushes **only**
   what this device's own person did.

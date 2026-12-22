@@ -6,6 +6,10 @@
 // ciphertext, and the key arrives inside the sealed message. So the blurred
 // placeholder — which travels in the payload, not as a blob — is all there is
 // to look at until the bytes come, exactly as in a post.
+//
+// A message may name people, as spans of its own text, exactly as a post does
+// (docs/NOTIFICATIONS.md §3.5): the same `@` completion writes them and the
+// same renderer reads them, so there is one behaviour to learn in either box.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router';
@@ -16,7 +20,6 @@ import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import CircularProgress from '@mui/material/CircularProgress';
 import IconButton from '@mui/material/IconButton';
-import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
@@ -38,8 +41,8 @@ import { useI18n, useT } from '../i18n/index.jsx';
 import { chatMessage, imageMessage } from '../i18n/errors.js';
 import { BOTTOM_NAV_HEIGHT } from '../layout/navigation.jsx';
 import { prepareImage } from '../lib/images.js';
-import { splitLinks } from '../lib/format.js';
 import { EmptyState } from './common.jsx';
+import { RichText } from './RichText.jsx';
 import { ShortId } from './people.jsx';
 
 const COUNTER_FROM = 500;
@@ -96,15 +99,11 @@ export function MessageBubble({ message, inGroup = false }) {
         )}
         {message.text && (
           <Typography className="dm-text" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            {splitLinks(message.text).map((part, i) =>
-              part.href ? (
-                <Link key={i} href={part.href} target="_blank" rel="noopener noreferrer nofollow ugc" color="inherit">
-                  {part.text}
-                </Link>
-              ) : (
-                part.text
-              ),
-            )}
+            {/* The names a message carries are read from the profiles those ids
+                publish, never from the text (§3.3), and both links take the
+                bubble's own colour, since its background decides what can be
+                read on it. */}
+            <RichText text={message.text} mentions={message.mentions} inherit />
           </Typography>
         )}
         {message.images.length > 0 && <Attachments images={message.images} />}

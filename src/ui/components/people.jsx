@@ -22,10 +22,21 @@ export function DisplayName({ name }) {
   );
 }
 
-/** Names are not unique, so a short id is always shown next to them. */
-export function ShortId({ id }) {
+/**
+ * Names are not unique, so a short id is always shown next to them.
+ *
+ * `color` is here for the one place the muted grey cannot be read: inside a
+ * message bubble, whose own background decides the colour of everything on it
+ * (`RichText`).
+ */
+export function ShortId({ id, color = 'text.secondary' }) {
   return (
-    <Box component="span" className="id mono" title={id} sx={{ fontFamily: monoFamily, fontSize: '0.85em', color: 'text.secondary' }}>
+    <Box
+      component="span"
+      className="id mono"
+      title={id}
+      sx={{ fontFamily: monoFamily, fontSize: '0.85em', color, ...(color === 'inherit' ? { opacity: 0.8 } : null) }}
+    >
       {shortId(id)}
     </Box>
   );

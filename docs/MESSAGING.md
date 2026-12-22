@@ -515,7 +515,12 @@ AES-GCM under that content key with an **all-zero nonce and no additional data**
 safe precisely because the content key is random and used once; everything that binds the
 frame to a session, a conversation and a pair of devices is already bound in `w` and `h`.
 The payload is JSON — `{ v, from, to, ts, text?, images? }`, the stage A fields plus `v`
-— and `from` is checked against the author's identity after decryption. Padding is not
+— and `from` is checked against the author's identity after decryption. *Since stage 4 of
+[NOTIFICATIONS.md](NOTIFICATIONS.md) (§3.5) there is one more optional field,
+`mentions`: the people the text names, as spans of it, under the same rule a post's
+`mentions` are frozen to. A payload is cheap to extend where a body is not — a reader that
+does not know the field refuses the payload and drops one message, rather than forking the
+author's log — so accepting it needed a release of its own but not a day of its own.* Padding is not
 built: a `chat` frame is as long as its content, exactly as a stage A `dm` is, and §20
 keeps it as a limit.
 
@@ -529,7 +534,7 @@ header key is derived once from the chain key it starts with and is fixed for it
 additional data is `g ‖ u32(epoch) ‖ root ‖ device`, 100 bytes, which binds a frame to its
 group, its epoch **and its sender**: a member holding every chain key in the group still
 cannot pass a frame off as another member's, and a frame relabelled into another group it
-is in opens for nobody. The group payload is `{ v: 3, from, g, ts, clk?, text?, images? }`,
+is in opens for nobody. The group payload is `{ v: 3, from, g, ts, clk?, text?, images?, mentions? }`,
 and a control frame is `{ v: 3, from, g, ts, kind, epoch | e, ck? }` with `kind` one of
 `keys` or `epoch`. §5's other `kind` values — `receipt`, `typing`, `remove`, `add`, `leave`
 — are not built: membership travels as a whole epoch rather than as a change, since there
