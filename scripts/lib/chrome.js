@@ -74,6 +74,19 @@ function connect(wsUrl) {
   };
 }
 
+/**
+ * The keys a test presses, with the codes a real keyboard sends for them, and
+ * the text the key itself would insert where it inserts any — so that a
+ * handler which forgets to prevent the default really does break the line.
+ */
+const KEYS = {
+  Enter: { code: 13, text: '\r' },
+  Tab: { code: 9 },
+  Escape: { code: 27 },
+  ArrowUp: { code: 38 },
+  ArrowDown: { code: 40 },
+};
+
 /** Launch a headless Chrome with a fresh, temporary profile. */
 export async function launchChrome({ args = [] } = {}) {
   const profileDir = await mkdtemp(path.join(os.tmpdir(), 'wisp-chrome-'));
@@ -128,6 +141,19 @@ export async function launchChrome({ args = [] } = {}) {
           Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)});
           el.dispatchEvent(new Event('input', { bubbles: true }));
         })()`),
+      /**
+       * Press a key on whatever has the focus, through Chrome's own input
+       * path: a handler sees a real keyboard event, and the default — a
+       * newline, leaving the field — happens unless something prevents it,
+       * which is the half a dispatched `KeyboardEvent` cannot test.
+       */
+      async press(key) {
+        const spec = KEYS[key];
+        if (!spec) throw new Error(`press: unknown key ${key}`);
+        const base = { key, code: key, windowsVirtualKeyCode: spec.code, nativeVirtualKeyCode: spec.code };
+        await cdp.send('Input.dispatchKeyEvent', { ...base, type: spec.text ? 'keyDown' : 'rawKeyDown', text: spec.text });
+        await cdp.send('Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
+      },
       /**
        * Poll a JS expression until it is truthy; returns its value. A DOM node
        * comes back as true: nodes owned by React can't be serialized.

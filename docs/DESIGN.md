@@ -1810,7 +1810,7 @@ Milestones:
     Whether any of it ships is the open decision below, and it is now a decision about
     whether people may *post* video — they can already watch it.
 15. **Mentions and notifications** ([NOTIFICATIONS.md](NOTIFICATIONS.md)): designed and
-    settled; **stages 1 and 2 are done** and the other three are not. What is built is
+    settled; **stages 1 to 3 are done** and the other two are not. What is built is
     the half that needed nothing from anybody: a **notifications screen** at
     `#/notifications`, derived from the logs already held — likes, reposts, replies,
     mentions and new followers, grouped one row per thing of yours, split into *People
@@ -1821,15 +1821,22 @@ Milestones:
     prompt, nothing published and nothing stored but one number (`noticesSeenAt`). Stage
     2 is the accepting half of mentions: a post **may** carry `mentions`, a list of
     spans of its own text each naming an author id, the body validator admits it under a
-    rule frozen at this release, the card renders each span as a link to that person —
+    rule frozen at that release, the card renders each span as a link to that person —
     labelled from the profile the id publishes, never from the author's text, with the
-    short id beside it as everywhere else — and the fifth notice kind exists. No
-    composer writes one, so nothing on the network has changed yet, which is exactly
-    what this release is for: the day of the two-release rule runs from when it is
-    deployed. Still to come: the `@` completion that writes a mention, release 2, a day
-    later; the same completion in conversations, where the field rides in a payload and
-    forks nothing; and waking an installed phone through Web Push **without a server we
-    operate** — the push service is the vendor's, already on the device, and a peer's
+    short id beside it as everywhere else — and the fifth notice kind exists. Nothing in
+    that release writes one, which is exactly what it is for: the day of the two-release
+    rule runs from when it is deployed. **Stage 3 is the writing half**, and it is now
+    built: typing `@` in the composer looks back from the caret for what is being typed,
+    offers the people this device knows of — those already in the thread first, then
+    whom you follow, then who follows you, matched on name, on a word inside it and on
+    short id, with yourself and anyone muted left out — and writes `@Name` into the box.
+    Where each name *sits* is worked out once, when the post is published, by looking
+    for it in the final text, so editing is never tracked and a name edited away is
+    simply not a mention; what the composer produces is refused by the same validator
+    every reader checks a mention with, so release 2 cannot write what release 1 would
+    not take. Still to come: the same completion in conversations, where the field rides
+    in a payload and forks nothing; and waking an installed phone through Web Push
+    **without a server we operate** — the push service is the vendor's, already on the device, and a peer's
     browser can post to it directly, which is the one thing milestone 13 assumed was
     impossible. Two things decide the order of it: a post body is validated with
     `hasExactKeys`, so a new `mentions` field forks the log of every client that

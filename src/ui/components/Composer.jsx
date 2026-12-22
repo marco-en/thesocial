@@ -2,6 +2,11 @@
 // §4.2, §4.3). The same component in all three; what changes is the message it
 // publishes, the draft it keeps, and what it shows above the text.
 //
+// Typing `@` offers the people this device knows of and writes the person
+// picked into the post's `mentions` (docs/NOTIFICATIONS.md §3.4). What the
+// draft remembers is who was picked, never where: the offsets are worked out
+// once, from the text as it finally stands, when the post is published.
+//
 // Images come from the attach button, a paste, or a drop on the form. Each is
 // resized and re-encoded on this device (src/ui/lib/images.js) before it can
 // be posted; the original file never leaves it. The text and the attached
@@ -40,9 +45,13 @@ import { draftImages, useDraftImages } from '../state/draftImages.js';
 import { useI18n, useT } from '../i18n/index.jsx';
 import { imageMessage } from '../i18n/errors.js';
 import { imageEntry, preparedBytes, prepareImage } from '../lib/images.js';
+import { resolveMentions } from '../lib/mentions.js';
+import { MentionComplete, useMentionComplete } from './MentionComplete.jsx';
 import { QuoteCard, refOf } from './thread.jsx';
 
 const COUNTER_FROM = 500; // show characters left once fewer than this remain
+const EMPTY_PICKED = [];
+const EMPTY_CHAIN = [];
 const ENVELOPE_BYTES = 400; // author, seq, prev, ts, type and signature around the body
 
 // What the form shows for a post, a reply and a quote rewisp, by message key.
@@ -84,12 +93,25 @@ export function Composer({ replyTo = null, quote = null, onDone, embedded = fals
   const draft = draftImages(draftKey);
   const [text, setText] = usePersistentState(`draft:${draftKey}`, '');
   const [sensitive, setSensitive] = usePersistentState(`draft:sensitive:${draftKey}`, false);
+  // Who was named while writing, beside the text and the images (§3.4). Where
+  // each name sits in the text is nobody's business until submit.
+  const [picked, setPicked] = usePersistentState(`draft:mentions:${draftKey}`, EMPTY_PICKED);
   const items = useDraftImages(draftKey);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [altFor, setAltFor] = useState(null); // id of the image whose description is being edited
   const fileInput = useRef(null);
+  const textInput = useRef(null);
   const ownBytes = useOwnImageBytes();
+  // The people already in what is being answered, the one being answered first:
+  // most mentions are written in a reply and name somebody in it (§3.4).
+  const chain = useMemo(() => {
+    const answered = replyTo ?? quote;
+    if (!answered) return EMPTY_CHAIN;
+    const above = views.ancestorsOf(answered).reverse().map((entry) => views.authorOf(entry));
+    return [...new Set([views.authorOf(answered), ...above])];
+  }, [views, replyTo, quote]);
+  const mention = useMentionComplete({ text, setText, inputRef: textInput, picked, setPicked, chain });
 
   const left = LIMITS.postLength - text.length;
   const processing = items.some((item) => item.status === 'processing');
@@ -138,6 +160,13 @@ export function Composer({ replyTo = null, quote = null, onDone, embedded = fals
     const body = {};
     const trimmed = text.trim();
     if (trimmed) body.text = trimmed;
+    // The offsets, worked out here and only here (§3.4). `isValidBody` refuses
+    // anything release 1 would refuse, so this cannot publish a post that forks
+    // a reader's log — and a name edited away is simply not in the post.
+    if (trimmed && picked.length) {
+      const named = resolveMentions(trimmed, picked);
+      if (named.length) body.mentions = named;
+    }
     if (attached.length) {
       body.images = attached.map((item) => imageEntry(item.prepared, item.alt));
       if (sensitive) body.sensitive = true;
@@ -160,6 +189,7 @@ export function Composer({ replyTo = null, quote = null, onDone, embedded = fals
       if (await publish('post', body)) {
         setText('');
         setSensitive(false);
+        setPicked(EMPTY_PICKED);
         draft.clear();
         onDone?.();
       }
@@ -199,33 +229,47 @@ export function Composer({ replyTo = null, quote = null, onDone, embedded = fals
           {t('composer.replyingTo', { name: views.nameOf(views.authorOf(replyTo)) ?? t('composer.them') })}
         </Typography>
       )}
-      <TextField
-        name="text"
-        value={text}
-        autoFocus={focus}
-        onChange={(event) => setText(event.target.value)}
-        onPaste={(event) => {
-          const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'));
-          if (!files.length) return;
-          event.preventDefault();
-          addFiles(files);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      <Box sx={{ position: 'relative' }}>
+        <TextField
+          name="text"
+          value={text}
+          autoFocus={focus}
+          inputRef={textInput}
+          onChange={(event) => {
+            setText(event.target.value);
+            mention.update(event.target);
+          }}
+          onBlur={mention.close}
+          onPaste={(event) => {
+            const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'));
+            if (!files.length) return;
             event.preventDefault();
-            event.currentTarget.closest('form').requestSubmit();
-          }
-        }}
-        placeholder={t(KINDS[kind].placeholder)}
-        multiline
-        minRows={3}
-        fullWidth
-        variant="standard"
-        slotProps={{
-          htmlInput: { maxLength: LIMITS.postLength, 'aria-label': t(KINDS[kind].label) },
-          input: { disableUnderline: true, sx: { fontSize: '1.05rem' } },
-        }}
-      />
+            addFiles(files);
+          }}
+          onKeyDown={(event) => {
+            if (mention.onKeyDown(event)) return;
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault();
+              event.currentTarget.closest('form').requestSubmit();
+            }
+          }}
+          placeholder={t(KINDS[kind].placeholder)}
+          multiline
+          minRows={3}
+          fullWidth
+          variant="standard"
+          slotProps={{
+            htmlInput: {
+              maxLength: LIMITS.postLength,
+              'aria-label': t(KINDS[kind].label),
+              'aria-expanded': mention.open,
+              autoComplete: 'off',
+            },
+            input: { disableUnderline: true, sx: { fontSize: '1.05rem' } },
+          }}
+        />
+        <MentionComplete state={mention} />
+      </Box>
       {quote && <QuoteCard quote={refOf(quote)} />}
 
       {items.length > 0 && (

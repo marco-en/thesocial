@@ -1,7 +1,7 @@
 # Mentions and notifications — design
 
-Status: settled · **stages 1–2 built** (in-app notifications §9.1; mentions release 1
-§9.2); stages 3–5 not · Last updated: 2026-12-22
+Status: settled · **stages 1–3 built** (in-app notifications §9.1; mentions release 1
+§9.2, release 2 §9.3); stages 4–5 not · Last updated: 2026-12-22
 
 Two things the social network is missing: a way to **name someone in a post** so that the
 name is a link to them and they get told, and a **place where the things that happened to
@@ -18,13 +18,15 @@ can post to one directly.
 
 What is built is §4 — `noticeEvents()` in [views.js](../src/core/views.js),
 [notices.js](../src/core/notices.js), the screen at `#/notifications`, the bell, the read
-mark, the icon badge and the settings card, now with **all five kinds** — and the
-accepting half of §3: a `mentions` field a post may carry (§3.1), the frozen validator
-that admits it (§3.2) and the renderer that turns it into a link to a person (§3.3).
-**Nothing writes one yet**: the `@` completion is stage 3, and the day between the releases
-starts when release 1 is deployed, not when it was written (§2). Lines marked *as built*
-below are where the code refines or differs from what was planned; everything else in
-§3.1–§3.3 and §4 reads as it was written. §3.4–§3.5 and §5 are designs still.
+mark, the icon badge and the settings card, now with **all five kinds** — and **both halves
+of §3**: a `mentions` field a post may carry (§3.1), the frozen validator that admits it
+(§3.2), the renderer that turns it into a link to a person (§3.3), and now the `@`
+completion that writes one (§3.4) — the query under the caret, the ranking, the offsets
+resolved at submit, and the popup in the composer. Release 2 is a **deploy** a day behind
+release 1, not a commit behind it (§2): the two were written in one sitting, as §9 said
+they could be, and what the day governs is the order they go out in. Lines marked *as
+built* below are where the code refines or differs from what was planned; everything else
+in §3.1–§3.4 and §4 reads as it was written. §3.5 and §5 are designs still.
 
 Every decision this document once left open has been taken; they are recorded with their
 answers in §11. The words it uses for its own pieces are the plainest ones available, and
@@ -273,6 +275,41 @@ disambiguate.
 **No implicit mentions.** Replying to someone does not add a mention of them: the reply
 itself is already a notice (§4.1), and a mention appearing in text nobody typed is text
 nobody typed.
+
+*As built*, the three rules are [ui/lib/mentions.js](../src/ui/lib/mentions.js) —
+`mentionQuery`, `mentionCandidates`, `resolveMentions` — beside the splitter of §3.3 and
+with no interface around them, and what is left is
+[MentionComplete.jsx](../src/ui/components/MentionComplete.jsx): a hook that holds the
+query and who is highlighted, and the list that shows them, so the conversation composer
+(§3.5) adds a field to a payload rather than a behaviour to learn. Eight things the plan
+above does not say, each the kind of decision that only comes up once something is typed
+into a real box:
+
+- **An opening bracket is any script's.** `\p{Ps}` — `(`, `[`, `「`, `（` — rather than the
+  three ASCII ones, which is the same reasoning the renderer's "not after a letter, a digit
+  or a dot" rule has (§3.3), from the other side.
+- **Yourself is not offered**, as nowhere else in the app offers you to yourself, and
+  anyone a block or a mute hides is left out: silencing somebody and then being handed
+  their name is what a mute exists to prevent.
+- **Inside a tier, the app's own order for people**: those with a name first, by name
+  through the collator, then by id — what People and the group picker already sort by. The
+  thread tier keeps the order it was given, which is the point of it.
+- **A quote rewisp counts as something being answered**, so its author heads the list as a
+  parent's would. It is a reply in everything but the field it rides in.
+- **Someone with no profile is named by their short id**, which is exactly what the card
+  renders for a person no name has arrived for (§3.3) — so the author types what the reader
+  will read, and a mention still works before a log does.
+- **One span per person.** The frozen rule wants the ids distinct (§3.2), so naming
+  somebody twice names them once, at the first occurrence, and the rest stays the
+  characters it always was.
+- **The first candidate is highlighted**, so Enter takes it the way every other `@`
+  completion does; Escape dismisses, after which Enter is a newline again. Handled keys are
+  stopped there, so Escape does not also close the reply dialog the composer may be in, and
+  Ctrl/⌘ + Enter is left alone because that posts.
+- **Over the ceiling, the earliest in the text survive** (§3.1), and an insertion that
+  would pass `LIMITS.postLength` is not made rather than truncated. A post ends up with a
+  `mentions` field only when at least one span survived, since an empty list is a thing the
+  validator refuses rather than a post naming nobody.
 
 ### 3.5 Mentions in conversations
 
@@ -710,12 +747,15 @@ already lives.
 Per-person mute already exists and should silence notices from that person too; that is one
 line in the hidden filter and not a setting.
 
-*As built*, the card holds the first two rows and nothing else. The three below are not
-postponed for the same reason: two of them are about a push that cannot be sent yet, and
-the last one was a switch for "mentions" that no message could carry. Stage 2 makes the
-fifth kind real, so that reason is spent — what is left is that a mention nobody can write
-is a kind nobody can silence yet, and the switch belongs with the composer that writes one
-(stage 3), where turning it off first means something.
+*As built*, the card holds the first two rows and nothing else. The two push rows are
+about a push that cannot be sent yet. The last row has run out of excuses — stage 3 writes
+mentions, so every one of the five kinds is now a kind somebody can cause — and it did not
+come with the composer after all: it is not one of the four units stage 3 is made of (§9.3)
+and the design does not say what turning a kind off should do to the *screen*, only to what
+notifies. Both answers are defensible (a row you can still find, or a row that is not
+there), which makes it a decision rather than a line of code, and it is the one piece of
+this table still waiting on one. Until it is taken, all five kinds notify, and per-person
+mute is the way to silence a person rather than a kind.
 
 ## 7. Threat model, the rows this adds
 
@@ -746,7 +786,8 @@ into the units it is actually built in.
    notice kind exists and is dead code until stage 3, which is fine. **Done** (§9.2), and
    the day of §2 runs from when it is deployed.
 3. **Mentions, release 2** — the `@` completion and mentions in published posts. A day after
-   release 1 (§2).
+   release 1 (§2). **Built** (§9.3); what the day governs is when it is *deployed*, and
+   release 1 has to be out there first.
 4. **Mentions in conversations** — the payload field and the same completion in the chat
    composer.
 5. **Push** — the probe of §5.2 first, then wake keys, the worker's `push` handler, the
@@ -763,8 +804,8 @@ looks right".
 |-------|------------------|-------|-------------|-------------|--------|
 | **1** | Notifications, in-app: the screen, the bell, the two sections, the read mark, the icon badge | 1.1–1.6 | nothing | nothing changes | **built** |
 | **2** | Mentions, release 1: accepted, indexed, rendered. Nothing writes one | 2.1–2.4 | nothing | **a new body field** (§2) | **built** |
-| **3** | Mentions, release 2: the `@` completion and `mentions` in published posts | 3.1–3.4 | release 1 **deployed**, plus a day | writes that field | not built |
-| **4** | Mentions in conversations | 4.1–4.2 | stage 3 | a payload field; no log forks (§3.5) | not built |
+| **3** | Mentions, release 2: the `@` completion and `mentions` in published posts | 3.1–3.4 | release 1 **deployed**, plus a day | writes that field | **built** |
+| **4** | Mentions in conversations | 4.1–4.2 | stage 3, which is built | a payload field; no log forks (§3.5) | not built |
 | **5** | Push: waking a phone whose app is closed | 5.1–5.6 | the probe of §5.2 answering | a private payload kind (§5.3) | not built |
 
 Stage 1 is most of the value and needs nothing from anybody: no protocol change, no wait,
@@ -817,8 +858,9 @@ and the note is left for the page it was written for.
 ### 9.2 Stage 2 — mentions, release 1 (accept)
 
 ***Built**, all four units. Blocked by nothing; blocks stage 3, which may not be deployed
-until a day after this one is (§2). Nothing writes a `mentions` field yet, so nothing on
-the network changes — which is the whole job of this release.*
+until a day after this one is (§2). Nothing in *this* release writes a `mentions` field, so
+nothing on the network changes — which is the whole job of it. Stage 3 is the release that
+writes one.*
 
 | Unit | What lands | Test gate | Status |
 |------|-----------|-----------|--------|
@@ -829,21 +871,23 @@ the network changes — which is the whole job of this release.*
 
 ### 9.3 Stage 3 — mentions, release 2 (write)
 
-*Not built. Opens a day after release 1 is deployed.*
+***Built**, all four units. Deploys a day after release 1 is out, which is the only part of
+this stage a commit cannot settle (§2).*
 
 Three of its four units are pure and could be written earlier; none of them may be *wired*
 earlier.
 
-| Unit | What lands | Test gate |
-|------|-----------|-----------|
-| **3.1** | `mentionQuery(text, caret)` — the §3.4 look-back | unit: at the start of the text, after whitespace or a bracket, stopping at a newline, at 32 characters and at a third space; an empty query is legal; no `@` is null |
-| **3.2** | `resolveMentions(text, picked)` — offsets computed at submit | unit: a mention edited away is dropped, two identical names claim occurrences left to right, a name carrying regex metacharacters, more than `LIMITS.mentions` trimmed — and `isValidBody('post', body)` true of every output, which is what ties the writer to 2.1's frozen rule |
-| **3.3** | Candidate ranking | unit over a views fixture: the thread's chain first, then follows, followers, the rest; case- and diacritic-insensitive word-start matching; short-id prefix; hidden filtered out; ten shown |
-| **3.4** | The popup (`.mention-complete`) wired into the composer, the draft's mention list, `mentions` in what it publishes | scenario: type `@`, pick with the keyboard, post — the other tab shows the link resolving to the right profile and the mention notice arriving (§10) |
+| Unit | What lands | Test gate | Status |
+|------|-----------|-----------|--------|
+| **3.1** | `mentionQuery(text, caret)` — the §3.4 look-back | unit: at the start of the text, after whitespace or a bracket, stopping at a newline, at 32 characters and at a third space; an empty query is legal; no `@` is null | **built** — the bracket is `\p{Ps}`, so it is one in any script |
+| **3.2** | `resolveMentions(text, picked)` — offsets computed at submit | unit: a mention edited away is dropped, two identical names claim occurrences left to right, a name carrying regex metacharacters, more than `LIMITS.mentions` trimmed — and `isValidBody('post', body)` true of every output, which is what ties the writer to 2.1's frozen rule | **built** — the names are searched for with `indexOf`, so a name is never a pattern, and one person gets one span (§3.4) |
+| **3.3** | Candidate ranking | unit over a views fixture: the thread's chain first, then follows, followers, the rest; case- and diacritic-insensitive word-start matching; short-id prefix; hidden filtered out; ten shown | **built** — `mentionCandidates` asks a views for four functions and nothing else, which is what the fixture is |
+| **3.4** | The popup (`.mention-complete`) wired into the composer, the draft's mention list, `mentions` in what it publishes | scenario: type `@`, pick with the keyboard, post — the other tab shows the link resolving to the right profile and the mention notice arriving (§10) | **built** — the scenario presses real keys through the debugger's input path, so Enter taking a candidate instead of breaking the line is tested rather than assumed |
 
 ### 9.4 Stage 4 — mentions in conversations
 
-*Not built. Wants stage 3's components; wants nothing of stage 5.*
+*Not built. Wants stage 3's components, which are built and shaped for it: the rules are
+functions over text and a views, and the popup is a hook plus a list.*
 
 | Unit | What lands | Test gate |
 |------|-----------|-----------|
@@ -890,7 +934,11 @@ In the house style, which is "the browser tests find elements by plain class nam
   `test/views.test.js`, beside the rest of what that loop derives, and the restore case in
   `test/backup.test.js`, beside the rest of what a restore does.
 - Offset resolution at submit (§3.4) as a unit test of its own: edited text, deleted
-  mention, two people with one name, a name containing a regex metacharacter.
+  mention, two people with one name, a name containing a regex metacharacter. *As built*,
+  all three of stage 3's rules are tested in `test/mentions.test.js`, under the frozen
+  validator they have to satisfy, and the last test there is that tie itself: every span
+  `resolveMentions` writes over an awkward text — the same name twice, two people of one
+  name, a name whose first character is two UTF-16 units — is a body release 1 accepts.
 - `test/push.test.js` — the RFC 8291 and RFC 8292 vectors; and the sender over an injected
   `fetch`: its headers, its rate limit, its freshness window, and that it pushes **only**
   what this device's own person did.
@@ -899,8 +947,14 @@ In the house style, which is "the browser tests find elements by plain class nam
   with the link resolving to the right profile on the receiving side. *As built* for stage
   2, the mention is carried by a **seeded link** instead (DESIGN.md §4.4), for the reason
   video's first release used one: no composer writes the field yet, and a link is the one
-  way to put a post with such a field into a real browser. The peer-to-peer half of this
-  line arrives with stage 3, where the composer can write one.
+  way to put a post with such a field into a real browser. *As built* for stage 3, the
+  peer-to-peer half arrived as promised and in the same scenario: Alice types `@`, is
+  offered the people her device knows of, dismisses the popup with Escape, narrows it to
+  Bob, takes him with the keyboard and posts — and at Bob's tab the post carries the span,
+  the name is read from his own profile, the link goes to his page, and the mention is on
+  his bell and in the row the other four kinds use. The keys are pressed through the
+  debugger's input path rather than dispatched as events, so what is tested is that the
+  completion takes Enter *instead of* the textarea, which a synthetic event cannot show.
 - Push itself cannot be tested in this harness. The probe of §5.2 is a script under
   `scripts/`, run by hand against real browsers, and its results belong in this document.
 

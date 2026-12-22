@@ -328,6 +328,7 @@ export const messages = {
   'composer.describeImage': 'وصف هذه الصورة',
   'composer.altPlaceholder': 'ماذا تُظهر؟ مَن لا يرى الصورة سيسمع هذا النص.',
   'composer.altLabel': 'وصف الصورة',
+  'composer.mentionList': 'أشخاص يمكنك ذكرهم',
 
   'posts.replyAction': 'رد ({replies} هنا)',
   'posts.rewispAction': 'إعادة النشر، أو الاقتباس',

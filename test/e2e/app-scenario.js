@@ -1481,6 +1481,75 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       await bob.go('#/home');
     });
 
+    // Mentions release 2 (§3.4): the `@` completion, and a post that carries
+    // the field release 1 learned to accept. Alice names Bob, who follows her,
+    // so this is also the fifth notice kind arriving the way the other four
+    // do — over the network, from a composer, rather than from a link.
+    await step('typing @ offers people, and the post names the one picked', async () => {
+      // His bell has had other things on it since he last looked: what this
+      // step is about is that the mention adds to them.
+      const bellBefore = Number(await bob.page.evaluate(`document.querySelector('.bell')?.dataset.count ?? 0`));
+      await alice2.page.bringToFront();
+      await alice2.go('#/home');
+      await alice2.page.waitFor(`document.querySelector('.composer textarea')`, { message: 'composer' });
+      const popup = `document.querySelector('.composer .mention-complete')`;
+      const focus = () => alice2.page.evaluate(`document.querySelector('.composer textarea').focus()`);
+
+      // An empty query is legal and lists the likeliest people; Escape puts it
+      // away and leaves the text alone.
+      await alice2.fill('.composer textarea', 'ask @');
+      await alice2.page.waitFor(`${popup}?.querySelectorAll('.candidate').length > 1`, { message: 'the people this device knows of' });
+      await shot(alice2.page, '09d-mention-complete');
+      await focus();
+      await alice2.page.press('Escape');
+      await alice2.page.waitFor(`!${popup}`, { message: 'escape dismisses it' });
+      assert.equal(await alice2.page.evaluate(`document.querySelector('.composer textarea').value`), 'ask @', 'and writes nothing');
+
+      // Typing narrows it to one person, and the keyboard takes them: Enter is
+      // the completion's, not the textarea's, while the popup is open.
+      await alice2.fill('.composer textarea', 'ask @Bo');
+      await alice2.page.waitFor(`${popup} && document.querySelector('.composer .candidate[data-id="' + ${js(bobId)} + '"]')`, {
+        message: 'bob offered',
+      });
+      await focus();
+      await alice2.page.press('ArrowDown');
+      await alice2.page.press('Enter');
+      await alice2.page.waitFor(`document.querySelector('.composer textarea').value === 'ask @Bob '`, {
+        message: 'the name written into the box, and no newline in it',
+      });
+      await alice2.page.waitFor(`!${popup}`, { message: 'the popup is done' });
+      await alice2.click('.composer button[type=submit]');
+      await alice2.page.waitFor(alice2.postExpr(`ask Bob ${bobId.slice(0, 8)}`), { message: 'her own post, with his name read from his profile' });
+
+      // What was published is the span, not the text: his id, found by his
+      // name in the final text at submit.
+      const named = await alice2.page.evaluate(
+        alice2.postExpr(`ask Bob ${bobId.slice(0, 8)}`, `.querySelector('.mention').dataset.id`),
+      );
+      assert.equal(named, bobId, 'the span names bob');
+
+      // At Bob's: the link resolves to Alice's view of him — his own profile —
+      // and the mention is a notice from someone he follows, so it lights the
+      // bell like the other four.
+      await bob.page.bringToFront();
+      await bob.go('#/home');
+      await bob.page.waitFor(bob.postExpr(`ask Bob ${bobId.slice(0, 8)}`), { message: 'the post at bob', timeout: 10_000 });
+      await bob.page.waitFor(
+        bob.postExpr(`ask Bob ${bobId.slice(0, 8)}`, `.querySelector('.mention .author').getAttribute('href') === ${js(`#/u/${bobId}`)}`),
+        { message: 'a link to the person named' },
+      );
+      await bob.page.waitFor(`Number(document.querySelector('.bell')?.dataset.count) > ${bellBefore}`, {
+        message: "the mention on bob's bell",
+      });
+      await bob.go('#/notifications');
+      await bob.page.waitFor(`document.querySelector('.notice.mention .notice-line')?.textContent === 'Alice mentioned you'`, {
+        message: 'the row at bob',
+      });
+      await bob.page.waitFor(`document.querySelector('.notice.mention .post-text')`, { message: 'the post that named him is in the row' });
+      await shot(bob.page, '09e-mention-notice');
+      await bob.go('#/home');
+    });
+
     // Video (DESIGN.md §4.5), the first of its two releases: a `video` body is
     // accepted and shown, and nothing plays it yet. Carried by a link again,
     // because that is the one way to put a video in a browser before anything

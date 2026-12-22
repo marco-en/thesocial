@@ -277,6 +277,7 @@ export const messages = {
   'composer.describeImage': 'Describe this image',
   'composer.altPlaceholder': "What does it show? People who can't see it will hear this.",
   'composer.altLabel': 'Image description',
+  'composer.mentionList': 'People you can name',
 
   // ------------------------------------------------------------------ posts
   'posts.replyAction': 'Reply ({replies} here)',

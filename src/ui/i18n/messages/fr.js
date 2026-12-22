@@ -263,6 +263,7 @@ export const messages = {
   'composer.describeImage': 'Décrire cette image',
   'composer.altPlaceholder': 'Que montre-t-elle ? Les personnes qui ne la voient pas entendront ceci.',
   'composer.altLabel': 'Description de l’image',
+  'composer.mentionList': 'Personnes que vous pouvez nommer',
 
   'posts.replyAction': 'Répondre ({replies} ici)',
   'posts.rewispAction': 'Republier, ou citer',

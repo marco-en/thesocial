@@ -242,6 +242,7 @@ export const messages = {
   'composer.describeImage': 'この画像を説明する',
   'composer.altPlaceholder': '何が写っていますか？画像が見えない人はこの文章を聞きます。',
   'composer.altLabel': '画像の説明',
+  'composer.mentionList': '名前を挙げられる人',
 
   'posts.replyAction': '返信（ここに{replies}）',
   'posts.rewispAction': 'リポスト、または引用',

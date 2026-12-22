@@ -11,6 +11,8 @@ import { createIdentity } from '../src/core/identity.js';
 import { createMessage, verifyMessage, isValidBody, isMentionList, LIMITS } from '../src/core/feed.js';
 import { Store } from '../src/core/store.js';
 import { MemoryBackend } from '../src/core/memory-backend.js';
+import { shortId } from '../src/core/views.js';
+import { mentionCandidates, mentionCollator, mentionQuery, resolveMentions } from '../src/ui/lib/mentions.js';
 
 const alice = await createIdentity();
 const bob = await createIdentity();
@@ -128,4 +130,192 @@ test('createMessage refuses a mention this build would not accept from anybody',
   await assert.rejects(() => createMessage(carol, null, 'post', { text: TEXT, mentions: [{ at: 7, len: 14, id: alice.id }] }), TypeError);
   const { msg } = await createMessage(carol, null, 'post', { text: TEXT, mentions: [AT_ALICE] });
   assert.deepEqual(msg.body.mentions, [AT_ALICE]);
+});
+
+// ------------------------------------------- writing one: the `@` completion
+//
+// Stage 3 (§3.4). Three rules with no interface around them: what is being
+// typed under the caret, who it could mean, and what the post ends up carrying.
+// The last of them is held to the frozen validator above, which is the whole
+// safety of writing a field an older client has to accept.
+
+const collator = mentionCollator('en');
+const [ME, CHAIN, STRANGER, FOLLOW, FOLLOWER, OTHER, NAMELESS, HIDDEN] = (
+  await Promise.all(Array.from({ length: 8 }, () => createIdentity()))
+).map((who) => who.id);
+const NAMES = new Map([
+  [ME, 'Me'],
+  [CHAIN, 'Thread'],
+  [STRANGER, 'Xan'],
+  [FOLLOW, 'Marco Ennilo'],
+  [FOLLOWER, 'Fran'],
+  [OTHER, 'Chris'],
+  [HIDDEN, 'Muted'],
+  // NAMELESS published no profile: there is no name to read, which is the
+  // normal case for someone whose log has not arrived.
+]);
+
+/** The four things the ranking asks a views of, and nothing else. */
+const fixture = () => ({
+  nameOf: (id) => NAMES.get(id) ?? null,
+  isHidden: (id) => id === HIDDEN,
+  followingOf: () => [FOLLOW, HIDDEN],
+  followersOf: () => [FOLLOWER],
+  knownAuthors: () => [CHAIN, STRANGER, OTHER, NAMELESS],
+});
+
+test('mentionQuery: the last @ before the caret, and what follows it', () => {
+  assert.deepEqual(mentionQuery('@', 1), { at: 0, query: '' }, 'an empty query is legal: the likeliest people');
+  assert.deepEqual(mentionQuery('hi @al', 6), { at: 3, query: 'al' });
+  assert.deepEqual(mentionQuery('hi @Marco En', 12), { at: 3, query: 'Marco En' }, 'a name with a space in it');
+  assert.deepEqual(mentionQuery('(@al', 4), { at: 1, query: 'al' }, 'after an opening bracket');
+  assert.deepEqual(mentionQuery('（@al', 4), { at: 1, query: 'al' }, 'in any script');
+  // The caret is what is being typed at, not the end of the text.
+  assert.deepEqual(mentionQuery('hi @al and more', 6), { at: 3, query: 'al' });
+  assert.equal(mentionQuery('hi @al and more words', 21), null, 'the sentence moved on three spaces ago');
+});
+
+test('mentionQuery: nothing to complete', () => {
+  assert.equal(mentionQuery('no at sign here', 15), null);
+  assert.equal(mentionQuery('mail me at marco@example.com', 28), null, 'a letter before the @ is an address');
+  assert.equal(mentionQuery('1@x', 3), null, 'a digit too');
+  assert.equal(mentionQuery('x.@y', 4), null, 'and a dot');
+  assert.equal(mentionQuery('@ali\nce', 7), null, 'it stops at a newline');
+  assert.equal(mentionQuery(`@${'a'.repeat(33)}`, 34), null, 'and at 32 characters');
+  assert.ok(mentionQuery(`@${'a'.repeat(32)}`, 33), 'which is itself still a query');
+  assert.equal(mentionQuery('@one two three four', 19), null, 'a third space is a sentence, not a name');
+  assert.deepEqual(mentionQuery('@one two three', 14), { at: 0, query: 'one two three' }, 'two of them are a name of three words');
+});
+
+test('mentionCandidates: the thread first, then follows, followers, the rest', () => {
+  const views = fixture();
+  const order = mentionCandidates({ views, me: ME, chain: [CHAIN, STRANGER], collator });
+  assert.deepEqual(order, [CHAIN, STRANGER, FOLLOW, FOLLOWER, OTHER, NAMELESS], 'the chain keeps the order it was given');
+  // Each person once, in the best place they earn: someone in the thread you
+  // also follow is in the thread. Inside a tier it is the app's own order for
+  // people — those with a name first, by name, then by id.
+  assert.deepEqual(mentionCandidates({ views, me: ME, chain: [FOLLOW], collator }), [
+    FOLLOW,
+    FOLLOWER,
+    OTHER,
+    CHAIN,
+    STRANGER,
+    NAMELESS,
+  ]);
+  assert.ok(!mentionCandidates({ views, me: ME, collator }).includes(ME), 'never yourself');
+  assert.ok(!mentionCandidates({ views, me: ME, collator }).includes(HIDDEN), 'and nobody muted or blocked');
+});
+
+test('mentionCandidates: matched on name, on a word inside it, and on the id', () => {
+  const views = fixture();
+  const of = (query) => mentionCandidates({ views, me: ME, collator, query });
+  assert.deepEqual(of('mar'), [FOLLOW], 'a prefix of the name, case ignored');
+  assert.deepEqual(of('MAR'), [FOLLOW]);
+  assert.deepEqual(of('en'), [FOLLOW], 'a word inside it, so "en" finds "Marco Ennilo"');
+  assert.deepEqual(of('énn'), [FOLLOW], 'accents ignored: that is what the collator is for');
+  assert.deepEqual(of('Marco E'), [FOLLOW], 'and the space in between');
+  assert.deepEqual(of(OTHER.slice(0, 8)), [OTHER], 'the short id, which is how you tell two people of one name apart');
+  assert.deepEqual(of('nobody by that name'), [], 'nothing matches, so the popup closes itself');
+  // Someone with no profile is reachable by id and by nothing else: there is
+  // no name to read, which is the normal case before a log arrives (§3.3).
+  assert.deepEqual(of(NAMELESS.slice(0, 4)), [NAMELESS]);
+});
+
+test('mentionCandidates: ten at a time', async () => {
+  const many = [];
+  for (let i = 0; i < 14; i++) many.push((await createIdentity()).id);
+  const views = {
+    nameOf: () => 'Someone',
+    isHidden: () => false,
+    followingOf: () => many,
+    followersOf: () => [],
+    knownAuthors: () => [],
+  };
+  assert.equal(mentionCandidates({ views, me: ME, collator }).length, 10);
+});
+
+test('resolveMentions: offsets come from the text as it finally stands', () => {
+  const picked = [{ id: alice.id, name: 'Alice' }, { id: bob.id, name: 'Bob' }];
+  const text = 'ask @Alice or @Bob';
+  assert.deepEqual(resolveMentions(text, picked), [
+    { at: 4, len: 6, id: alice.id },
+    { at: 14, len: 4, id: bob.id },
+  ]);
+  assert.deepEqual(resolveMentions(text, []), []);
+  // Ascending whatever order they were picked in, because that is the order a
+  // reader meets them in — and the order the validator wants.
+  assert.deepEqual(resolveMentions(text, [...picked].reverse()).map((m) => m.at), [4, 14]);
+});
+
+test('resolveMentions: a name edited away is not in the post', () => {
+  const picked = [{ id: alice.id, name: 'Alice' }, { id: bob.id, name: 'Bob' }];
+  assert.deepEqual(resolveMentions('ask @Bob', picked), [{ at: 4, len: 4, id: bob.id }], 'Alice was deleted');
+  assert.deepEqual(resolveMentions('ask them both', picked), [], 'and so was Bob');
+  assert.deepEqual(resolveMentions('ask Alice', picked), [], 'the @ went with it');
+});
+
+test('resolveMentions: two people of one name claim occurrences left to right', () => {
+  const picked = [{ id: alice.id, name: 'Chris' }, { id: bob.id, name: 'Chris' }];
+  assert.deepEqual(resolveMentions('@Chris and @Chris', picked), [
+    { at: 0, len: 6, id: alice.id },
+    { at: 11, len: 6, id: bob.id },
+  ]);
+  // One occurrence for two picks: the second finds nothing left to claim.
+  assert.deepEqual(resolveMentions('@Chris', picked), [{ at: 0, len: 6, id: alice.id }]);
+  // And one person named twice is named once: the frozen rule wants the ids
+  // distinct, so the second `@Alice` stays the characters it is.
+  assert.deepEqual(resolveMentions('@Alice and @Alice', [{ id: alice.id, name: 'Alice' }]), [{ at: 0, len: 6, id: alice.id }]);
+});
+
+test('resolveMentions: a name is searched for, never matched as a pattern', () => {
+  const picked = [{ id: alice.id, name: 'a.b(c)*' }];
+  assert.deepEqual(resolveMentions('hi @a.b(c)* there', picked), [{ at: 3, len: 8, id: alice.id }]);
+  assert.deepEqual(resolveMentions('hi @axbycoz there', picked), [], 'a regex would have matched this; indexOf does not');
+});
+
+test('resolveMentions: a nameless person is named by their short id', () => {
+  // What the card shows for someone whose profile has not arrived is their
+  // short id, so that is what the composer writes and what this finds (§3.3).
+  const picked = [{ id: alice.id, name: shortId(alice.id) }];
+  const text = `ask @${shortId(alice.id)} about it`;
+  assert.deepEqual(resolveMentions(text, picked), [{ at: 4, len: 9, id: alice.id }]);
+});
+
+test('resolveMentions: more than the ceiling keeps the earliest in the text', async () => {
+  const people = [alice, bob, carol];
+  for (let i = people.length; i < LIMITS.mentions + 2; i++) people.push(await createIdentity());
+  const picked = people.map((who, i) => ({ id: who.id, name: `P${i}` }));
+  const text = picked.map(({ name }) => `@${name}`).join(' ');
+  const named = resolveMentions(text, picked);
+  assert.equal(named.length, LIMITS.mentions);
+  assert.deepEqual(named.map((m) => m.id), people.slice(0, LIMITS.mentions).map((who) => who.id));
+});
+
+test('what resolveMentions writes, release 1 accepts: the tie between the two', async () => {
+  // Every output above is a body this build — and so every build since release
+  // 1 — admits. This is the property stage 3 rests on (§2), so it is checked
+  // over the awkward cases rather than over one happy path.
+  const picked = [
+    { id: alice.id, name: 'Alice' },
+    { id: bob.id, name: 'Alice' }, // the same name, a second person
+    { id: carol.id, name: '👋 Chris' }, // a name counted in two UTF-16 units
+  ];
+  const texts = [
+    'ask @Alice or @Alice, and @👋 Chris too',
+    '@Alice@Alice @👋 Chris',
+    'nobody at all',
+    '@Alice',
+    `${'x'.repeat(200)} @👋 Chris @Alice @Alice`,
+  ];
+  for (const text of texts) {
+    const mentions = resolveMentions(text, picked);
+    if (!mentions.length) continue;
+    assert.ok(post({ text, mentions }), `accepted: ${text}`);
+    assert.ok(isMentionList(mentions, text));
+    // The spans really are the names, counted the way a reader counts them.
+    for (const { at, len, id } of mentions) {
+      const name = picked.find((p) => p.id === id).name;
+      assert.equal(text.slice(at, at + len), `@${name}`);
+    }
+  }
 });

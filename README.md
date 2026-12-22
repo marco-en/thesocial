@@ -171,15 +171,16 @@ mentions and new followers that are about something of yours, read straight out 
 your device already holds, with nothing published and nothing asked of anybody
 ([docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md)). A post may **name people**: a mention is a
 signed span of the text plus the person's own id, so the name is a link to them, read from
-the profile that id publishes rather than from what the post calls them. Posts that carry
-one are accepted and shown; writing one is the next release, a day behind this one, because
-a new field in a signed body has to be accepted everywhere before anything writes it. It
+the profile that id publishes rather than from what the post calls them. Typing `@` in the
+composer offers the people your device knows of and writes the one you pick, and the post
+tells them. That goes out a day behind the release that merely accepts the field, because a
+new field in a signed body has to be accepted everywhere before anything writes it. It
 also **installs**: your browser will offer to put it on your home screen, where it opens
 like any other app, starts with no network at all, and carries the unseen count on its icon
 ([docs/INSTALL.md](docs/INSTALL.md)).
 
-What is next: the `@` completion that writes those mentions, and the same in a conversation;
-waking an installed phone whose app is closed, which turns out to need no server of ours; and
+What is next: naming someone in a conversation, where the span rides in a payload instead of
+a post; waking an installed phone whose app is closed, which turns out to need no server of ours; and
 taking chat off the public log (conversation rooms and strands), which has design decisions
 to settle first. The full picture, milestone by milestone, is in
 [DESIGN.md §13](docs/DESIGN.md#13-roadmap); what is still undecided, and why, is in

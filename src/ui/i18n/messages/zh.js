@@ -236,6 +236,7 @@ export const messages = {
   'composer.describeImage': '描述这张图片',
   'composer.altPlaceholder': '它展示了什么？看不到图片的人会听到这段文字。',
   'composer.altLabel': '图片描述',
+  'composer.mentionList': '可以提到的人',
 
   'posts.replyAction': '回复（此处有 {replies}）',
   'posts.rewispAction': '转发，或引用',
