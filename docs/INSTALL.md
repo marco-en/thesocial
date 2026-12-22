@@ -25,7 +25,7 @@ Three files do the whole of it:
 Plus the lines that wire them in: the `<link rel="manifest">` and the Apple-only tags in
 [`index.html`](../index.html), the registration in
 [`src/register-sw.js`](../src/register-sw.js), the `serviceWorker()` plugin in
-[`vite.config.js`](../vite.config.js), and two CSP directives (§4).
+[`vite.config.js`](../vite.config.js), and two CSP directives (§5).
 
 ---
 
@@ -110,14 +110,15 @@ makes an app shell load an `index.html` pointing at assets that no longer exist.
 uses `cache.addAll`, which is all-or-nothing: a single failed file leaves the previous
 worker in place rather than installing half an app.
 
-**No `skipWaiting`, no `clients.claim`.** A page keeps the build it started on until it is
-closed. A new worker installs in the background, waits, and takes over the next time every
-window of the app has been closed — for an installed app, the next launch. Claiming would
-swap the cache under a running page, and that is not hypothetical here: the language
-catalogues and the image viewer are lazily loaded `import()` chunks fetched *during* a
-session, so a page that started on build A would ask for a chunk of build A and be handed
-build B's cache, which does not have it. The worker does answer a `skip-waiting` message,
-so a "reload to update" button can be added later without touching it.
+**The worker never claims a page; the page takes the worker.** Claiming would swap the
+cache under a running page, and that is not hypothetical here: the language catalogues and
+the image viewer are lazily loaded `import()` chunks fetched *during* a session, so a page
+that started on build A would ask for a chunk of build A and be handed build B's cache,
+which does not have it. So a new worker installs in the background and waits — and
+[`src/register-sw.js`](../src/register-sw.js) is what takes it out of waiting, with the
+`skip-waiting` message, at the one moment that is safe: when the page is about to reload
+itself into the new build. The claim and the reload are the same gesture, so nothing ever
+runs on a cache that is not its own. See §4.
 
 **A 404 stays a 404.** The worker answers navigations from the cache only for documents it
 actually precached — the app itself, and `about.html`. It does not fall back to
@@ -142,7 +143,49 @@ and the network, and it is written to get out of the way.
 and `registerServiceWorker()` returns early on `import.meta.env.PROD`. Offline start is the
 one thing the dev server cannot show you; `npm run build && npm run preview` can.
 
-## 4. The two CSP directives
+## 4. How a new build reaches a running app
+
+Left to the browser alone it often doesn't, and that is worth stating plainly because the
+symptom is a lie: **a reload is not enough.** A waiting worker is activated when the
+registration has no controlled client left, and reloading is never that moment — the
+replacement page is created before the old one is torn down, so the registration always has
+a client. Meanwhile the old worker answers the navigation from the old build's cache. The
+page the person reloaded into is the one they were already on, the console says nothing,
+and for a tab that is kept open or an app that is never fully quit, "the next time it is
+closed" can be weeks.
+
+So the page drives the swap, on one rule:
+
+> A new build is taken the moment it is ready, **unless the person has already touched this
+> page.**
+
+Untouched, a reload costs nothing: nothing has been typed, nothing is open, and the app
+comes back on the same hash route. Touched — the first `pointerdown`, `keydown` or
+`touchstart` — a reload costs a draft, because `Composer` keeps its text, its picked
+mentions and its attached images in memory for the page's lifetime
+([`usePersistentState.js`](../src/ui/state/usePersistentState.js)). There the new build
+goes on waiting, and the *next* load takes it; by then it is already installed, so that
+load swaps within milliseconds.
+
+What that looks like after a deploy is one press of reload: the page comes back on the old
+build, the update check finds the new worker, it installs, the page takes it and reloads
+itself. Two loads, one gesture.
+
+The rest is plumbing, all of it in [`src/register-sw.js`](../src/register-sw.js):
+
+- **`controllerchange` → `location.reload()`**, once, and only if the page *had* a
+  controller to begin with — a first install has no old build to replace and must not
+  reload anybody.
+- **Update checks**: once per load (a navigation triggers one anyway, so this matters only
+  when the load that registered the worker is the one that can't be checked), every 30
+  minutes, and whenever a backgrounded tab comes back to the front and the last check is
+  more than 5 minutes old. An installed app is resumed far more often than it is reloaded.
+- **A loop guard**: at most two swaps per tab per minute, in `sessionStorage`. A reload loop
+  would be total — the app would never finish starting — so it is capped rather than
+  trusted. Where `sessionStorage` is refused, updates win over the net: the guard is a
+  safety net, not the mechanism.
+
+## 5. The two CSP directives
 
 The policy is `default-src 'none'` and is written twice — a `<meta>` tag for anyone serving
 `dist/` from a host that sends no headers, and a header in
@@ -165,34 +208,42 @@ all three are the kind of failure that is invisible:
 `public/_headers` warns that tightening one alone breaks the live site while every local
 check still passes.
 
-## 5. Caching headers
+## 6. Caching headers
 
 `/sw.js` is `max-age=0, must-revalidate`. Browsers already bypass the HTTP cache when
 checking for a new worker, but that is their courtesy, and a stale worker is a user stuck
 on an old app with no way to notice. The manifest and the icons get a week: unlike
 `assets/`, their names are fixed, so they can never be `immutable`.
 
-## 6. What is tested
+## 7. What is tested
 
 - **`test/pwa.test.js`** (Node) — the manifest has what a browser needs to offer an
   install, nothing in it ties the app to one path, every icon it promises exists at the
   size it claims, the page links what iOS reads instead of it, and the two copies of the
   CSP agree and allow both the manifest and the workers.
+- **`test/e2e/update.js`** (headless Chrome, run by `npm run test:browser`) — **deploys**.
+  It serves a copy of `dist/` as "build a" on a server of its own, lets the worker install
+  and take control, edits that copy into "build b" behind the running app, and presses
+  reload: the app must come back on build b, with build b the only cache left and the
+  welcome form still rendering. Then it presses a key — a draft may now exist — publishes
+  "build c", and requires the page *not* to reload under it while the new worker installs
+  and waits, and the next load to take it. Against the code this section replaced, four of
+  those steps fail and the app never leaves build a, which is the bug as it was reported.
 - **`test/e2e/offline-start.js`** (headless Chrome, run last by `npm run test:browser`) —
   **stops the server**, opens the app again, and requires the welcome form to render: so
   `index.html`, the bundle and a language catalogue all came out of the cache. It then
   checks that exactly one build is cached, that it holds the manifest and the maskable
   icon, and that it holds neither `trackers.json` nor `_headers` nor the worker itself.
 
-The cache it reads was filled during the ordinary app scenario that ran before it, which
-is also how that test confirms registration happens on a plain visit.
+The cache `offline-start.js` reads was filled during the ordinary app scenario that ran
+before it, which is also how that test confirms registration happens on a plain visit.
 
-## 7. Not done
+## 8. Not done
 
-- **No update prompt.** A new build is picked up the next time the app is fully closed.
-  For a tab left open for weeks, that is a long time on an old version. The worker already
-  answers `skip-waiting`; what is missing is the UI that notices a waiting worker and
-  offers the reload.
+- **No update prompt, and none wanted.** A page somebody is typing into keeps the build it
+  started on until its next load (§4). The alternative is a banner that asks them to
+  reload, which is a thing to read and a thing to decide about something they did not ask
+  to care about; the next load is soon enough and costs them nothing.
 - **No install prompt of our own.** Chrome's `beforeinstallprompt` is not intercepted, so
   the browser's own affordance is the only one, and iOS — which has no such event — gets
   no hint that Share → *Add to Home Screen* is worth doing.

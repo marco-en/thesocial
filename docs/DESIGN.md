@@ -1782,9 +1782,10 @@ Milestones:
 13. **PWA/offline is done** ([INSTALL.md](INSTALL.md)): a manifest and generated icons, so
     the app installs to a home screen and opens without browser chrome; a service worker
     that precaches one whole build, so it starts with no network at all — which for an app
-    with no backend means an installed copy outlives the host it came from. Not built
-    alongside: an update prompt (a new build is taken up the next time the app is fully
-    closed) and an install prompt of our own.
+    with no backend means an installed copy outlives the host it came from — and a new
+    build still lands on a single reload, because the page takes a waiting worker itself
+    rather than waiting to be fully closed. Not built alongside: an install prompt of our
+    own.
 14. **Video** (§4.5, §4.6, §7.4): release 1 done, release 2 not. A video is a manifest blob plus
     segments that each fit the existing 1 MB blob ceiling, so the wire protocol is unchanged
     and the work is in policy: a keep rule that holds the opening rather than the whole, a

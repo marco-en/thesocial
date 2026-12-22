@@ -76,24 +76,30 @@ Two steps in the workflow deal with it:
 
 Past the edge, an installed copy is served
 by its own service worker ([INSTALL.md](INSTALL.md)), and that worker holds one
-whole build at a time. The new one downloads in the background on the next
-visit, then **waits**: it takes over the next time every window of the app has
-been closed. A tab left open for a week stays on the build it started with, by
-design — swapping the cache under a running page would hand it lazily loaded
-chunks from a build it is not running.
+whole build at a time. The new one downloads in the background, then **waits** —
+swapping the cache under a running page would hand it lazily loaded chunks from
+a build it is not running.
 
-So a fix is live for new visitors immediately, for installed users on their next
-launch, and for someone with the app permanently open, not until they close it.
-A refresh is not a close: during a reload the old document is still a controlled
-client, so the waiting worker stays waiting and the refresh returns the build it
-was already on. Closing every window of the app is the only thing that releases
-it today. There is no "reload to update" prompt yet, and nothing in the app
-notices a waiting worker at all; INSTALL.md §7 says what it would take.
+Waiting is not where it is left. The browser would release a waiting worker only
+once every window of the app has been closed, and a reload is not a close: the
+old document is still a controlled client throughout, so left to the browser a
+refresh returns the build it was already on, silently, for as long as the tab
+stays open. So the page takes the waiting worker itself and reloads into it, at
+the one moment that costs nothing — before anybody has touched that page
+(INSTALL.md §4).
 
-**When testing a deploy, this is the part to rule out**: a private window has no
-worker and no cache, so it shows what the edge is actually serving. If the
-private window has the change and your own window does not, the deploy arrived
-and the worker is the wait.
+So a fix is live for new visitors immediately, and for everyone else on their
+next reload or launch: **one press of reload**, which spends a second on the old
+build while the new worker installs and then comes back on the new one. The
+exception is deliberate and small: a page already being typed into is not
+reloaded under its draft, and takes the new build on its next load instead.
+
+**When testing a deploy, the worker is still the part to rule out**: a private
+window has no worker and no cache, so it shows what the edge is actually
+serving. If the private window has the change and a reloaded ordinary window
+still does not after a few seconds, the deploy arrived and something in
+`src/register-sw.js` is not doing its job — `test/e2e/update.js` is the test
+that should have caught it.
 
 Nothing about this changes a rollback: `npm run build && npx wrangler deploy` on
 an older commit publishes an older build, which installs the same way.

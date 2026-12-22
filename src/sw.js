@@ -12,14 +12,18 @@
 //   which is the failure that makes an app shell load an index.html pointing at
 //   assets that are no longer there.
 //
-//   No skipWaiting, no clients.claim. A page keeps the build it started on for
-//   as long as it is open. A new worker installs in the background, waits, and
-//   takes over the next time every tab and window of the app has been closed —
-//   which for an installed app is the next launch. Claiming would swap the
-//   cache under a running page, and Vite's lazily loaded chunks (the image
-//   viewer, the language catalogues) are fetched *during* the session: a page
-//   that started on build A would ask for a chunk of build A and be handed
-//   build B's cache, which does not have it.
+//   Never skipWaiting or claim on its own. Claiming would swap the cache under
+//   a running page, and Vite's lazily loaded chunks (the image viewer, the
+//   language catalogues) are fetched *during* the session: a page that started
+//   on build A would ask for a chunk of build A and be handed build B's cache,
+//   which does not have it. So a new worker installs in the background and
+//   waits — and the only thing that ever takes it out of waiting early is the
+//   page asking, with `skip-waiting`, at a moment when it is about to reload
+//   itself into the new build (src/register-sw.js). The claim and the reload
+//   are then the same gesture, and nothing ever runs on a cache that is not
+//   its own. Left alone, it waits for the browser: the next time every tab and
+//   window of the app has been closed, which for an installed app is the next
+//   launch.
 //
 //   Same-origin GET only, inside our own scope. Everything else — the tracker
 //   WebSockets, WebRTC, a cross-origin request we have not thought of — is left
@@ -160,9 +164,11 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(caches.match(target.origin + target.pathname).then((hit) => hit ?? fetch(request)));
 });
 
-// A waiting worker activates on its own once the app is fully closed. This lets
-// the page offer "reload to update" instead of waiting, if it ever grows that
-// button; the worker answers to nobody else, so an unused handler costs nothing.
+// A waiting worker activates on its own once the app is fully closed — which,
+// since a reload never leaves the registration without a client, is far too
+// rare to be the only way a new build lands. This is how the page takes one
+// early (src/register-sw.js): it asks only when it is about to reload itself,
+// so activating here never pulls the cache out from under a running page.
 self.addEventListener('message', (event) => {
   if (event.data === 'skip-waiting') self.skipWaiting();
 });

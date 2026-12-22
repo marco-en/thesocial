@@ -180,6 +180,16 @@ export async function launchChrome({ args = [] } = {}) {
         }
         throw new Error(`timed out waiting for ${message} (last: ${JSON.stringify(last)})`);
       },
+      /**
+       * Reload, as pressing the browser's own button does — through the
+       * browser rather than through `location.reload()`, which would have to
+       * be evaluated in a page that is about to stop answering.
+       */
+      async reload() {
+        const done = new Promise((resolve) => cdp.onEvent((msg) => msg.method === 'Page.loadEventFired' && resolve()));
+        await cdp.send('Page.reload');
+        await Promise.race([done, sleep(15_000)]);
+      },
       async screenshot(file) {
         const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
         await writeFile(file, Buffer.from(data, 'base64'));
