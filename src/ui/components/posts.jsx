@@ -31,7 +31,7 @@ import { useNow } from '../state/useEmitter.js';
 import { useName } from '../state/seeds.js';
 import { useDemotion } from '../state/blocks.jsx';
 import { useI18n, useT } from '../i18n/index.jsx';
-import { splitLinks } from '../lib/format.js';
+import { splitText } from '../lib/format.js';
 import { DemotedPost, PostMenu } from './blocks.jsx';
 import { ShareButton } from './Share.jsx';
 import { EmptyState } from './common.jsx';
@@ -101,7 +101,7 @@ export function PostCard({ entry, rewispedBy = [], highlight = false, seeded = f
             {reply && <ReplyLine to={reply.parent} />}
             {body.text && (
               <Typography className="post-text" sx={{ mt: 0.25, mb: 0.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                <PostText text={body.text} />
+                <PostText text={body.text} mentions={body.mentions} />
               </Typography>
             )}
             {body.images && <PostImages images={body.images} sensitive={body.sensitive === true} />}
@@ -198,16 +198,58 @@ function PostActions({ entry, author }) {
   );
 }
 
-/** Post text with its http(s) URLs made clickable; they open in a new tab. */
-function PostText({ text }) {
-  return splitLinks(text).map((part, i) =>
+/**
+ * Post text with its http(s) URLs made clickable (they open in a new tab) and
+ * the people it names as links to their pages (docs/NOTIFICATIONS.md §3.3).
+ */
+function PostText({ text, mentions = null }) {
+  return splitText(text, mentions).map((part, i) =>
     part.href ? (
       <Link key={i} href={part.href} target="_blank" rel="noopener noreferrer nofollow ugc">
         {part.text}
       </Link>
+    ) : part.mention ? (
+      <Mention key={i} id={part.mention} text={part.text} />
     ) : (
       part.text
     ),
+  );
+}
+
+/**
+ * One name inside a post: the same `AuthorLink` + `ShortId` pair every other
+ * name in the app is shown as (§3.3).
+ *
+ * **The label comes from the profile, never from the text.** A post saying
+ * `@Marco Ennilo` while the id belongs to somebody else is a thing anyone can
+ * sign, and nowhere else in this app does an author's own claim about a name
+ * stand. Where no profile has arrived there is nothing to read it from, so the
+ * author's characters are shown instead — in the muted italic `Unnamed` already
+ * uses, which is this app's way of saying "unverified" — and the short id is
+ * beside it either way.
+ *
+ * Someone hidden by a block or a mute (§7.3) still renders, because the thread
+ * has to read, but as the name and the short id with no link and no fetch.
+ */
+function Mention({ id, text }) {
+  const views = useViews();
+  const name = views.nameOf(id);
+  const label = name ?? (
+    <Box component="span" className="unverified" sx={{ fontStyle: 'italic', color: 'text.secondary' }}>
+      {text}
+    </Box>
+  );
+  return (
+    <Box component="span" className="mention" data-id={id} sx={{ whiteSpace: 'nowrap' }}>
+      {views.isHidden(id) ? (
+        <Box component="span" className="author" sx={{ fontWeight: 650 }}>
+          {label}
+        </Box>
+      ) : (
+        <AuthorLink id={id} name={label} />
+      )}{' '}
+      <ShortId id={id} />
+    </Box>
   );
 }
 

@@ -1440,6 +1440,47 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       assert.equal(inEveryone, false, 'and in no listing');
     });
 
+    // Mentions (docs/NOTIFICATIONS.md §3), release 1: a `mentions` field is
+    // accepted, indexed and rendered, and nothing writes one yet. Carried by a
+    // link for the same reason video was — it is the one way to put a post with
+    // a field no composer writes into a real browser.
+    await step('a mention is shown as the named person, not as what the post calls them', async () => {
+      const stranger = await createIdentity();
+      const strangerStore = new Store(new MemoryBackend());
+      await strangerStore.open();
+      const profile = await strangerStore.publish(stranger, 'profile', { name: 'Xan', enc: stranger.encryptionPublicKey });
+      // The text says "@Someone Else" and the span names Alice's log. Anyone
+      // can sign that, which is exactly why the label is read from the profile
+      // the id publishes and never from the author's own text (§3.3).
+      const text = 'ask @Someone Else about it';
+      const naming = await strangerStore.publish(stranger, 'post', {
+        text,
+        mentions: [{ at: text.indexOf('@'), len: '@Someone Else'.length, id: aliceId }],
+      });
+      const seed = await encodeSeed(naming, profile);
+      assert.ok(seed, 'the post fits a link');
+
+      // Bob's browser: it holds Alice's profile, so there is a name to read.
+      await bob.page.bringToFront();
+      await bob.go(`#/p/${naming.msg.author}/${naming.id}?s=${seed}`);
+      await bob.page.waitFor(`document.querySelector('.post.seeded .post-text .mention')`, { message: 'the mention in the post' });
+      assert.equal(await bob.text('.post.seeded .mention .author'), 'Alice', 'the profile’s name, not the post’s text');
+      assert.equal(await bob.text('.post.seeded .mention .id'), aliceId.slice(0, 8), 'and the short id beside it');
+      // The characters the author signed are still all there around it.
+      assert.equal(await bob.text('.post.seeded .post-text'), 'ask Alice ' + aliceId.slice(0, 8) + ' about it');
+      // It is a link to the person, and nothing is fetched to make it one.
+      await bob.page.waitFor(
+        `document.querySelector('.post.seeded .mention .author').getAttribute('href') === ${js(`#/u/${aliceId}`)}`,
+        { message: 'a link to the person named' },
+      );
+      await bob.page.evaluate(`document.querySelector('.post.seeded .mention .author').click()`);
+      await bob.page.waitFor(
+        `location.hash === ${js(`#/u/${aliceId}`)} && document.querySelector('.card.person .person-title')?.textContent.startsWith('Alice')`,
+        { message: 'the mention opens her page' },
+      );
+      await bob.go('#/home');
+    });
+
     // Video (DESIGN.md §4.5), the first of its two releases: a `video` body is
     // accepted and shown, and nothing plays it yet. Carried by a link again,
     // because that is the one way to put a video in a browser before anything

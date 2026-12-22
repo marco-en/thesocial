@@ -338,6 +338,51 @@ test('every kind of notice is picked out of the logs, and only the ones about me
   ]);
 });
 
+test('naming me in a post is a notice, and naming someone else is not', async () => {
+  const { alice, bob, carol, store, pub } = await setup();
+  const now = Date.now();
+  // The text says one thing and the span names a key: the name is read from
+  // the id's own profile, so what the text claims decides nothing (§3.3).
+  const naming = (who, text, at, len) => ({ text, mentions: [{ at, len, id: who.id }] });
+  await pub(bob, 'post', naming(alice, 'morning @Alice — the list is in trackers.json', 8, 6), { ts: now - 3000 });
+  await pub(bob, 'post', naming(carol, 'and @Carol too', 4, 6), { ts: now - 2000 });
+  // Two of my logs named in one post is one notice, not one each: a mention
+  // of a device log is a mention of the person (§4.1).
+  const { identity: phone, link } = await createDevice(alice);
+  await pub(alice, 'device', link, { ts: now - 1500 });
+  await pub(
+    bob,
+    'post',
+    { text: '@Alice and @Alice', mentions: [{ at: 0, len: 6, id: alice.id }, { at: 11, len: 6, id: phone.author }] },
+    { ts: now - 1000 },
+  );
+
+  assert.deepEqual(noticed(buildViews(store, alice.id)), [
+    ['mention', bob.id, null],
+    ['mention', bob.id, null],
+  ]);
+  // A mention concerns no message of mine, so there is nothing to look up: the
+  // post that names me is the event itself.
+  const events = buildViews(store, alice.id).noticeEvents();
+  assert.deepEqual(events.map((e) => [e.about, e.target]), [
+    [null, null],
+    [null, null],
+  ]);
+  assert.deepEqual(
+    events.map((e) => e.entry.msg.body.text),
+    ['@Alice and @Alice', 'morning @Alice — the list is in trackers.json'],
+  );
+});
+
+test('naming yourself, or being named by someone hidden, is no notice', async () => {
+  const { alice, bob, store, pub } = await setup();
+  const mentions = [{ at: 0, len: 6, id: alice.id }];
+  await pub(alice, 'post', { text: '@Alice talking about herself', mentions });
+  await pub(bob, 'post', { text: '@Alice are you there', mentions });
+  assert.deepEqual(noticed(buildViews(store, alice.id, { hidden: (person) => person === bob.id })), []);
+  assert.deepEqual(noticed(buildViews(store, alice.id)), [['mention', bob.id, null]], 'and one without the mute');
+});
+
 test('your own actions are never a notice, whichever device of yours did them', async () => {
   const { alice, store, pub } = await setup();
   const { identity: phone, link } = await createDevice(alice);

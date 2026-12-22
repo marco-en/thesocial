@@ -88,6 +88,37 @@ test('replies are not collapsed across people, but group under the post they ans
   );
 });
 
+test('mentions are one row holding each post that named me', async () => {
+  const { alice, bob, carol, store, pub } = await setup();
+  const now = Date.now();
+  const naming = (text, at = 0, len = 6) => ({ text, mentions: [{ at, len, id: alice.id }] });
+  await pub(alice, 'follow', { target: bob.id, following: true }, { ts: now - 9000 });
+  await pub(alice, 'follow', { target: carol.id, following: true }, { ts: now - 8000 });
+  await pub(bob, 'post', naming('@Alice have you seen this'), { ts: now - 7000 });
+  await pub(carol, 'post', naming('@Alice me too'), { ts: now - 6000 });
+
+  const { notices } = noticesOf(store, alice);
+  assert.deepEqual(notices.map(row), [['mention', 2, null, 2, 'follows']]);
+  assert.ok(!notices[0].collapsed, 'each post that names me is something to read');
+  assert.equal(notices[0].about, null, 'a mention concerns no message of mine');
+  assert.equal(notices[0].target, null, 'and so has nothing to look up');
+  assert.deepEqual(
+    notices[0].entries.map((e) => e.msg.body.text),
+    ['@Alice me too', '@Alice have you seen this'],
+    'the posts themselves, newest first',
+  );
+
+  // A stranger naming me is the same row in the other section, never in the
+  // one the badge counts: a mention is the classic way to put text in front of
+  // somebody who did not ask for it (§4.5).
+  const dave = await createIdentity();
+  await pub(dave, 'post', naming('@Alice buy my coins'), { ts: now - 1000 });
+  const split = noticesOf(store, alice, { seenAt: now - 9500 });
+  assert.deepEqual(split.everyone.map((n) => n.who), [[dave.id]]);
+  assert.equal(split.unseenFollows, 1);
+  assert.equal(badgeCount(split), 1, 'the stranger is not in the number on the bell');
+});
+
 test('a follow has no post attached, and all of them are one row', async () => {
   const { alice, bob, carol, store, pub } = await setup();
   const now = Date.now();

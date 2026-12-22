@@ -35,8 +35,11 @@ export const SEEN_AT_KEY = 'noticesSeenAt';
 
 /**
  * Which kinds collapse into "and 4 others" and which are listed one by one. A
- * reply is something to read, so several replies to one post of mine group
- * under that post without any of them being hidden behind a count (§4.3).
+ * reply and a mention are each something to read, so several replies to one
+ * post of mine group under that post, and the posts that name me group
+ * together, without any of them being hidden behind a count (§4.3). A mention
+ * concerns no message of mine, so — like a follow — its rows have nothing to
+ * group by and become one row holding every post that named me.
  */
 const COLLAPSED = new Set(['like', 'rewisp', 'follow']);
 

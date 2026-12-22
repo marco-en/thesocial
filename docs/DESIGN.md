@@ -112,7 +112,7 @@ plain ES modules with no dependencies, loaded directly by Node and by the browse
 | [src/ui/App.jsx](../src/ui/App.jsx) | Providers and hash routes: `#/home`, `#/everyone`, `#/people`, `#/messages`, `#/messages/<id>` (one conversation, with a person or a group), `#/notifications`, `#/network`, `#/me`, `#/u/<id>`, `#/p/<author>/<id>` (a post and its thread) |
 | [src/ui/layout/](../src/ui/layout/) | App bar (with the notifications bell and its count), side navigation (wide screens), bottom navigation (phones); `NAV_ITEMS` lists the sections, `bottom: false` keeping one of them out of the phone's bar |
 | [src/ui/state/](../src/ui/state/) | Hooks over the services: `useServices`, `useViews` (derived data), `useNetworkState`, `usePublish`, `useToast`, `useWantAuthor` (ask for a log a placeholder is waiting for), `useEntry`/`useName`/`useSeedFromLink` (a post that came in a link), `useChats`/`useConversation` (conversations) and `useAttachmentUrl` (fetch and decrypt a DM's picture), `useNotices` (the rows, the bell's count and the read mark), `useEmitterVersion` (any core emitter → re-render), `usePersistentState` |
-| [src/ui/lib/](../src/ui/lib/) | Client-side image resizing (worker included), sizes and formats, sharing a link to a post, formatting helpers |
+| [src/ui/lib/](../src/ui/lib/) | Client-side image resizing (worker included), sizes and formats, sharing a link to a post, formatting helpers (`splitText`: the URLs and the mentions in a post's text, [NOTIFICATIONS.md](NOTIFICATIONS.md) §3.3) |
 | [src/ui/components/](../src/ui/components/) | Shared pieces: post card and its reply/rewisp/like/share buttons, feed and post lists, quote cards and placeholders, composer (posts, replies and quotes, in a card or a dialog), sharing a link to a post, profile form, devices and linking, backup and restore, avatars, follow and message buttons, message bubbles and the conversation box, groups (making one, who is in it, adding, renaming, leaving), mute and block, notification rows, status dots, copy/code boxes |
 | [src/ui/pages/](../src/ui/pages/) | One component per section; the network section is split into cards |
 
@@ -365,7 +365,7 @@ Modelled on Secure Scuttlebutt.
 | Type      | Body |
 |-----------|------|
 | `profile` | `{ name, bio?, enc }` — `enc` is the X25519 public key |
-| `post`    | `{ text?, images?, video?, sensitive?, reply?, quote? }`: text, 1–4 images (§4.1) or one video (§4.5, accepted, shown, stored by its own rules and played, written nowhere yet), or text with either; `reply` makes it a reply, `quote` a quote rewisp (§4.3) |
+| `post`    | `{ text?, images?, video?, sensitive?, reply?, quote?, mentions? }`: text, 1–4 images (§4.1) or one video (§4.5, accepted, shown, stored by its own rules and played, written nowhere yet), or text with either; `reply` makes it a reply, `quote` a quote rewisp (§4.3); `mentions` names up to 8 people as spans of the text (accepted, indexed and rendered, written nowhere yet — [NOTIFICATIONS.md](NOTIFICATIONS.md) §3.1) |
 | `follow`  | `{ target, following: bool }` |
 | `like`    | `{ target, value: bool }` |
 | `rewisp`  | `{ target, value: bool }` — passing someone's post on unchanged (§4.3); the interface calls this a **repost** |
@@ -425,6 +425,10 @@ post: {
 ```
 
 - `hash` is the base64url SHA-256 of the blob; `type` is `image/webp` or `image/jpeg`; sides are 1–8192 px.
+- `mentions`, when present, is `[{ at, len, id }]`: 1–8 spans of `text` in UTF-16 code
+  units, each naming an author id, ascending and non-overlapping, each starting at an `@`.
+  It is never parsed out of the text, and a client that does not know the field shows the
+  author's `@Name` as the plain text it already is ([NOTIFICATIONS.md](NOTIFICATIONS.md) §3).
 - `sensitive` may only be `true`, so a post has one signed form. Clients blur its images and fetch nothing until someone taps Show.
 - Width and height let the feed reserve the image's space before any byte arrives.
 - A maximal post (4 images with zoom versions, 1000-char thumbnails, 420-char alt text, 4000 chars of text) fits in 16 KB.
@@ -1659,6 +1663,10 @@ English is bundled; the other six are **lazy `import()` chunks** (~9 KB gzipped 
 | Harassment, with no authority to appeal to | No ban exists and none can. Blocks are signed, public and countable, so the blocks of people you follow demote an author for you without anybody adjudicating (§7.3) |
 | Brigading the block count | Only the blocks of people you follow count, never a global total, and they demote behind a line rather than refuse (§7.3, §12) |
 | A badge a stranger can light up | A notice from outside the people you follow is in its own section, counted on its own and never on the bell: identities are free, so the set that reaches you is the set you chose ([NOTIFICATIONS.md](NOTIFICATIONS.md) §4.5) |
+| A mention that lies about whose name it is | The label is read from the mentioned id's own profile, never from the author's text, and the short id is beside it as everywhere else; where no profile has arrived the author's text is shown as unverified ([NOTIFICATIONS.md](NOTIFICATIONS.md) §3.3) |
+| A mention used to put text in front of someone | A mention from outside the people you follow is a row under *Everyone*: no badge, no toast, and from stage 5 no push (NOTIFICATIONS.md §4.5) |
+| A mention pointing at a log nobody holds, to make a client chase it | A mention is an author id, not a ref: it is a link and a notice, and fetches nothing on its own — it joins no room and queues no lookup (NOTIFICATIONS.md §3.1) |
+| A new body field forking the logs of clients that predate it | Two releases with a wait between them, and the acceptance rule frozen at the first, so no later writer can publish what an earlier reader refuses — `mentions`, like stage B's `chat` and the `video` field before it (§4, NOTIFICATIONS.md §2) |
 | A notification flood after restoring a backup | A restore sets the seen mark to now, as does a first launch; what is new is measured on this device's own `receivedAt` and never on a sender's `ts` (NOTIFICATIONS.md §4.4) |
 | A sender backdating a like to push it to the top of your notifications | Order is `sortTime`, already capped at when we received it; whether a notice is unseen is `receivedAt` alone, which is local and unsigned (§4, NOTIFICATIONS.md §4.4) |
 | A crawler, or a page load, arriving as a person | A visit writes nothing: a device's prekey bundle waits for the person's first message, so there is no log to replicate. Any such log — a crawler's that an older build let through, or one made on purpose — is left out of every listing, which asks for a profile, a post, or a follow of your own, and never for a log or for somebody else's follow (§3) |
@@ -1802,25 +1810,32 @@ Milestones:
     Whether any of it ships is the open decision below, and it is now a decision about
     whether people may *post* video — they can already watch it.
 15. **Mentions and notifications** ([NOTIFICATIONS.md](NOTIFICATIONS.md)): designed and
-    settled; **stage 1 is done** and the other four are not. What is built is the half that
-    needed nothing from anybody: a **notifications screen** at `#/notifications`, derived
-    from the logs already held — likes, reposts, replies and new followers, grouped one row
-    per thing of yours, split into *People you follow* and *Everyone* because a badge a
-    stranger can light up is a badge nobody trusts — with a bell in the top bar, a read mark
-    measured on this device's own `receivedAt` and never on a sender's claim, a toast while
-    the app is open, and `navigator.setAppBadge` on an installed copy. No protocol change,
-    no permission prompt, nothing published and nothing stored but one number
-    (`noticesSeenAt`). Still to come: `@` in a post as a signed span plus an author id, so a
-    name is a link and a notice — the mention row of the notifications screen is the one
-    kind of the five that is not built, because a `mentions` field is still refused by the
-    body validator; and waking an
-    installed phone through Web Push **without a server we operate** — the push service is
-    the vendor's, already on the device, and a peer's browser can post to it directly, which
-    is the one thing milestone 13 assumed was impossible. Two things decide the order of it:
-    a post body is validated with `hasExactKeys`, so a new `mentions` field forks the log of
-    every client that predates it and mentions need the same two-release deploy as stage B
-    and video; and a push is a key that rings somebody's phone, so it goes to the people you
-    follow and nobody else, only the person who did the thing may send one, and it is off by
+    settled; **stages 1 and 2 are done** and the other three are not. What is built is
+    the half that needed nothing from anybody: a **notifications screen** at
+    `#/notifications`, derived from the logs already held — likes, reposts, replies,
+    mentions and new followers, grouped one row per thing of yours, split into *People
+    you follow* and *Everyone* because a badge a stranger can light up is a badge nobody
+    trusts — with a bell in the top bar, a read mark measured on this device's own
+    `receivedAt` and never on a sender's claim, a toast while the app is open, and
+    `navigator.setAppBadge` on an installed copy. No protocol change, no permission
+    prompt, nothing published and nothing stored but one number (`noticesSeenAt`). Stage
+    2 is the accepting half of mentions: a post **may** carry `mentions`, a list of
+    spans of its own text each naming an author id, the body validator admits it under a
+    rule frozen at this release, the card renders each span as a link to that person —
+    labelled from the profile the id publishes, never from the author's text, with the
+    short id beside it as everywhere else — and the fifth notice kind exists. No
+    composer writes one, so nothing on the network has changed yet, which is exactly
+    what this release is for: the day of the two-release rule runs from when it is
+    deployed. Still to come: the `@` completion that writes a mention, release 2, a day
+    later; the same completion in conversations, where the field rides in a payload and
+    forks nothing; and waking an installed phone through Web Push **without a server we
+    operate** — the push service is the vendor's, already on the device, and a peer's
+    browser can post to it directly, which is the one thing milestone 13 assumed was
+    impossible. Two things decide the order of it: a post body is validated with
+    `hasExactKeys`, so a new `mentions` field forks the log of every client that
+    predates it and mentions need the same two-release deploy as stage B and video; and
+    a push is a key that rings somebody's phone, so it goes to the people you follow and
+    nobody else, only the person who did the thing may send one, and it is off by
     default.
 
 ## 14. Open decisions

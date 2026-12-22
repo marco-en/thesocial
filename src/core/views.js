@@ -12,9 +12,10 @@
 // replied, so a reply count is "replies here", never a total.
 //
 // And the events a notification is made of (docs/NOTIFICATIONS.md §4.1): the
-// likes, reposts, replies and follows that are about something of mine. They
-// are read from the same loop as everything else and shaped into rows
-// elsewhere (src/core/notices.js) — nothing about them is published or stored.
+// likes, reposts, replies, mentions and follows that are about something of
+// mine. They are read from the same loop as everything else and shaped into
+// rows elsewhere (src/core/notices.js) — nothing about them is published or
+// stored.
 
 import { linkDevices } from './devices.js';
 import { quoteOf, replyOf, rewispOf } from './refs.js';
@@ -147,6 +148,13 @@ export function buildViews(store, me, { hidden = () => false } = {}) {
             if (person !== me && personOf(reply.parent.author) === me) {
               candidates.push({ kind: 'reply', entry, person, id: reply.parent.id, ref: reply.parent });
             }
+          }
+          // Naming me in a post (§3.1, §4.1). A mention is an author id, not a
+          // ref: it concerns no message of mine, so like a follow it carries
+          // nothing to look up — the post that names me is the notice. A post
+          // naming several of my device logs is one notice, not one each.
+          if (person !== me && body.mentions?.some((m) => personOf(m.id) === me)) {
+            candidates.push({ kind: 'mention', entry, person, id: null, ref: null });
           }
         } else if (type === 'profile' && log === person) {
           profiles.set(person, { name: body.name.trim(), bio: body.bio ?? '', enc: body.enc, seq });
@@ -283,12 +291,13 @@ export function buildViews(store, me, { hidden = () => false } = {}) {
    * The candidates that really are about me, newest first
    * (NOTIFICATIONS.md §4.1): { kind, entry, person, about, target, time }.
    *
-   *   kind    'like' | 'rewisp' | 'reply' | 'follow'
-   *   entry   the event itself — the like, the repost, the reply
+   *   kind    'like' | 'rewisp' | 'reply' | 'mention' | 'follow'
+   *   entry   the event itself — the like, the repost, the reply, the post
+   *           that named me
    *   person  who did it, never me and never anyone hidden
    *   about   my message it concerns, as an entry, or null
    *   target  the ref of that message, for looking it up when it is not held;
-   *           null for a follow, which concerns no message at all
+   *           null for a follow or a mention, which concern no message of mine
    *   time    `sortTime` of the event, which is what the rows are ordered by;
    *           whether it is *new* is `entry.receivedAt`, and nothing else (§4.4)
    *
@@ -302,7 +311,10 @@ export function buildViews(store, me, { hidden = () => false } = {}) {
     for (const candidate of candidates) {
       const { kind, entry, person, id, ref } = candidate;
       if (isHidden(person)) continue;
-      if (kind === 'follow') {
+      // A follow and a mention each concern nothing of mine: the event is the
+      // whole of what happened, and there is no message to resolve or to wait
+      // for. The post that names me is `entry`, as a reply's is.
+      if (kind === 'follow' || kind === 'mention') {
         out.push({ kind, entry, person, about: null, target: null, time: sortTime(entry) });
         continue;
       }

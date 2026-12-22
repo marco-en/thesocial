@@ -95,6 +95,7 @@ export const messages = {
   'notices.like': '{who} liked your post',
   'notices.rewisp': '{who} reposted your post',
   'notices.reply': '{who} replied to you',
+  'notices.mention': '{who} mentioned you',
   'notices.follow': '{who} followed you',
   'notices.whoTwo': '{first} and {second}',
   'notices.whoMany': { one: '{first} and {count} other', other: '{first} and {count} others' },
@@ -102,7 +103,7 @@ export const messages = {
   'notices.sectionEveryone': 'Everyone',
   'notices.everyoneIntro':
     'Anyone can make an identity, so likes, replies and follows from people you don’t follow are kept here, where they count towards nothing.',
-  'notices.empty': 'Nothing yet. Likes, reposts, replies and new followers from the people you follow show up here.',
+  'notices.empty': 'Nothing yet. Likes, reposts, replies, mentions and new followers from the people you follow show up here.',
   'notices.emptyEveryone': 'Nothing from anyone else.',
 
   // ----------------------------------------------------------------- people

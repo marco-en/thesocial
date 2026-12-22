@@ -73,6 +73,7 @@ export const messages = {
   'notices.like': '{who} ha messo Mi piace al tuo messaggio',
   'notices.rewisp': '{who} ha ripubblicato il tuo messaggio',
   'notices.reply': '{who} ti ha risposto',
+  'notices.mention': '{who} ti ha menzionato',
   'notices.follow': '{who} ha iniziato a seguirti',
   'notices.whoTwo': '{first} e {second}',
   'notices.whoMany': { one: '{first} e {count} altro', other: '{first} e altri {count}' },
@@ -81,7 +82,7 @@ export const messages = {
   'notices.everyoneIntro':
     'Chiunque può crearsi un’identità: Mi piace, risposte e follow di chi non segui restano qui, dove non contano da nessuna parte.',
   'notices.empty':
-    'Ancora niente. Mi piace, ripubblicazioni, risposte e nuovi follower delle persone che segui compaiono qui.',
+    'Ancora niente. Mi piace, ripubblicazioni, risposte, menzioni e nuovi follower delle persone che segui compaiono qui.',
   'notices.emptyEveryone': 'Niente dagli altri.',
 
   'people.followById': 'Segui tramite ID',

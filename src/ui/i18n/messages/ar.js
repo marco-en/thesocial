@@ -83,6 +83,7 @@ export const messages = {
   'notices.like': 'أعجب {who} بمنشورك',
   'notices.rewisp': 'أعاد {who} نشر منشورك',
   'notices.reply': 'رد {who} عليك',
+  'notices.mention': 'أشار إليك {who}',
   'notices.follow': 'تابعك {who}',
   'notices.whoTwo': '{first} و{second}',
   'notices.whoMany': {
@@ -97,7 +98,7 @@ export const messages = {
   'notices.sectionEveryone': 'الجميع',
   'notices.everyoneIntro':
     'يستطيع أي شخص إنشاء هوية، لذا تبقى هنا الإعجابات والردود والمتابعات ممن لا تتابعهم، حيث لا تُحتسب في أي عدّاد.',
-  'notices.empty': 'لا شيء بعد. تظهر هنا إعجابات وإعادات نشر وردود ومتابعون جدد من الأشخاص الذين تتابعهم.',
+  'notices.empty': 'لا شيء بعد. تظهر هنا إعجابات وإعادات نشر وردود وإشارات ومتابعون جدد من الأشخاص الذين تتابعهم.',
   'notices.emptyEveryone': 'لا شيء من الآخرين.',
 
   'people.followById': 'المتابعة بالمعرِّف',

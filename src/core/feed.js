@@ -29,6 +29,10 @@ export const LIMITS = Object.freeze({
   videoMs: 60_000,
   videoBytes: 25 * 1024 * 1024, // init segment and every media segment together
   manifestBytes: 1024 * 1024, // the blob ceiling of §7.2, as zoomBytes is
+  // Naming someone in a post (docs/NOTIFICATIONS.md §3.1): a span of the text
+  // and the author id it names, about 70 bytes each. A post naming more than
+  // eight people is not a post — the reasoning that gave `images: 4`.
+  mentions: 8,
   // Key entries in one `chat` body: one per recipient device, plus one per
   // other device of the sender's own (docs/MESSAGING.md §5, §17).
   chatKeys: 32,
@@ -207,6 +211,47 @@ const isVideo = (v) =>
   v.thumb.length <= LIMITS.thumbLength &&
   (v.alt === undefined || isText(v.alt, LIMITS.altLength));
 
+/**
+ * Who a post names (docs/NOTIFICATIONS.md §3.1): spans of its own text, each
+ * carrying the author id it names. Not parsed out of the text — display names
+ * are neither unique nor stable and contain spaces, so `@Marco Ennilo` resolves
+ * to no key by any amount of parsing. `at` and `len` are UTF-16 code units, the
+ * units `String.prototype.slice` counts in, and they index text inside the same
+ * signed message, so they mean the same thing in every client forever.
+ *
+ * FROZEN RULE. This is the release that only accepts (§2): a later composer
+ * writing a mention this refuses would end the author's log for every client
+ * still running this build, and that fork does not heal. So it checks only what
+ * a message can prove about itself — the span is inside the text and starts at
+ * an `@`, the ids are ids and distinct, the spans do not overlap — and nothing
+ * about taste. Whether a span looks like a name, sits at a word boundary or
+ * holds a newline is the renderer's judgement (§3.3), which is free to change in
+ * any release because rendering is not acceptance. Nor is it checked that the
+ * named person exists: an id is a key, there is no registry, and a mention of
+ * someone whose log has not arrived is the normal case.
+ */
+export const isMentionList = (list, text) =>
+  Array.isArray(list) &&
+  list.length >= 1 &&
+  list.length <= LIMITS.mentions &&
+  typeof text === 'string' &&
+  list.every(
+    (m, i) =>
+      hasExactKeys(m, ['at', 'len', 'id']) &&
+      isAuthorId(m.id) &&
+      Number.isInteger(m.at) &&
+      Number.isInteger(m.len) &&
+      m.at >= 0 &&
+      m.len >= 2 && // an `@` and at least one character
+      m.at + m.len <= text.length &&
+      text[m.at] === '@' &&
+      // Strictly ascending and non-overlapping: two spans over the same
+      // characters have no rendering, and the order is what makes the list
+      // readable without sorting it.
+      (i === 0 || m.at >= list[i - 1].at + list[i - 1].len),
+  ) &&
+  new Set(list.map((m) => m.id)).size === list.length;
+
 // text, images and video are each optional, but a post has at least one of them.
 // sensitive is only ever `true` (absent otherwise), so a post has one signed form.
 // `reply` makes the post a reply and `quote` a quote rewisp (DESIGN.md §4.3);
@@ -217,9 +262,11 @@ const isVideo = (v) =>
 // four videos in a card is a layout problem, a bandwidth problem and an
 // autoplay pattern this project exists not to have.
 const isPostBody = (b) =>
-  hasExactKeys(b, [], ['text', 'images', 'video', 'sensitive', 'reply', 'quote']) &&
+  hasExactKeys(b, [], ['text', 'images', 'video', 'sensitive', 'reply', 'quote', 'mentions']) &&
   (b.text !== undefined || b.images !== undefined || b.video !== undefined) &&
   (b.text === undefined || isText(b.text, LIMITS.postLength)) &&
+  // A mention is a span of the text, so there is nothing to name without one.
+  (b.mentions === undefined || (b.text !== undefined && isMentionList(b.mentions, b.text))) &&
   (b.images === undefined || isImageList(b.images)) &&
   (b.video === undefined || (isVideo(b.video) && b.images === undefined)) &&
   (b.sensitive === undefined || (b.sensitive === true && (b.images !== undefined || b.video !== undefined))) &&

@@ -1,7 +1,7 @@
 # Mentions and notifications — design
 
-Status: settled · **stage 1 built** (in-app notifications, §9.1); stages 2–5 not · Last
-updated: 2026-12-21
+Status: settled · **stages 1–2 built** (in-app notifications §9.1; mentions release 1
+§9.2); stages 3–5 not · Last updated: 2026-12-22
 
 Two things the social network is missing: a way to **name someone in a post** so that the
 name is a link to them and they get told, and a **place where the things that happened to
@@ -16,12 +16,15 @@ a server to push from, which is the one thing there is not". §5 is the argument
 is not true: a push service is not a server we would have to operate, and a peer's browser
 can post to one directly.
 
-What is built is §4: `noticeEvents()` in [views.js](../src/core/views.js),
+What is built is §4 — `noticeEvents()` in [views.js](../src/core/views.js),
 [notices.js](../src/core/notices.js), the screen at `#/notifications`, the bell, the read
-mark, the icon badge and the settings card — four of the five kinds, the mention row being
-the one that waits for a message that can carry a mention at all. Lines marked *as built*
-below are where the code refines or differs from what was planned; everything else in §4
-reads as it was written. §3 and §5 are designs still.
+mark, the icon badge and the settings card, now with **all five kinds** — and the
+accepting half of §3: a `mentions` field a post may carry (§3.1), the frozen validator
+that admits it (§3.2) and the renderer that turns it into a link to a person (§3.3).
+**Nothing writes one yet**: the `@` completion is stage 3, and the day between the releases
+starts when release 1 is deployed, not when it was written (§2). Lines marked *as built*
+below are where the code refines or differs from what was planned; everything else in
+§3.1–§3.3 and §4 reads as it was written. §3.4–§3.5 and §5 are designs still.
 
 Every decision this document once left open has been taken; they are recorded with their
 answers in §11. The words it uses for its own pieces are the plainest ones available, and
@@ -35,9 +38,10 @@ gap between the release that accepts a new field and the release that writes one
 
 | Piece | Where | New on the wire? |
 |-------|-------|------------------|
-| A mention in a post | `mentions` in a `post` body | **Yes** — a new body field, and so a two-release deploy (§2) |
-| A mention rendered as a link to `#/u/<id>` | `src/ui/components/posts.jsx` | No |
+| A mention in a post **(accepted)** | `mentions` in a `post` body | **Yes** — a new body field, and so a two-release deploy (§2) |
+| A mention rendered as a link to `#/u/<id>` **(built)** | `src/ui/components/posts.jsx` | No |
 | `@` completion while typing | `src/ui/components/Composer.jsx` | No |
+| A mention as a row on the notifications screen **(built)** | `views.noticeEvents()`, `notices.js` | No — derived, like every other notice |
 | The notifications screen and its badge **(built)** | `#/notifications`, a new page | **No** — derived from logs already held (§4.2) |
 | A count on the installed app's icon **(built)** | `navigator.setAppBadge` | No |
 | A notification on a phone with the app closed | Web Push, peer to push service (§5) | A new private payload kind, which does **not** fork a log (§5.3) |
@@ -95,6 +99,12 @@ from a home screen takes up a new build only the next time the app is fully clos
 (INSTALL.md), which nobody can see or hurry. The order costs a day now and cannot be
 retrofitted later.
 
+*As built*, release 1 is stage 2 entire (§9.2): one commit for the validator, so that the
+thing which has to be deployed and waited on is a single, readable change, and three more
+for the renderer and the notice, none of which touches the wire. **The day starts at the
+deploy, not at the commit** — nothing in the code can know when a copy was taken up, which
+is the whole reason the rule is a wait and not a check.
+
 There is a second, subtler consequence. **The acceptance rule written in release 1 can
 never be tightened.** If a later composer writes a mention that release 1's validator
 refuses, release 1 clients fork on it. So §3.2 keeps the validator to what a message can
@@ -140,6 +150,10 @@ Cost: about 70 bytes per mention of the 16 KB a message may hold. `LIMITS.mentio
 on the reasoning that gave `images: 4` — a post naming more than eight people is not a
 post, and the ceiling is the cheapest thing in this document to get right.
 
+*As built*, exactly this, and `createMessage` refuses a body the validator would refuse, so
+stage 3's composer is tied to release 1's rule by the same function every reader checks it
+with — a writer cannot publish a log-forking post by accident.
+
 ### 3.2 What the validator checks, and what it deliberately does not
 
 Frozen at release 1 (§2). It checks only what the message can prove about itself:
@@ -168,6 +182,15 @@ And it does **not** check:
   text is fixed at signing time and the name is whatever the profile says today. §3.3 is
   where that gap is handled, and it is handled by not trusting the text.
 
+*As built* as `isMentionList(mentions, text)`, exported from [feed.js](../src/core/feed.js)
+so the test can hold it to every bound rather than reach it through a post body. One thing
+it cannot check turned up in writing those tests and is worth the line: **a message id and
+an author id have the same encoding** — 43 base64url characters, a public key and a hash
+being the same length — so a `mentions` entry naming a message instead of a person is
+indistinguishable here and is simply a link to a log nobody holds. That is the ordinary
+case of a mention of someone whose log has not arrived (§3.3's fallback), and it fetches
+nothing, so there is nothing to refuse.
+
 ### 3.3 Rendering a mention
 
 In `PostText` ([posts.jsx](../src/ui/components/posts.jsx)), alongside `splitLinks`. The
@@ -193,6 +216,20 @@ The niceties the validator refuses to own live here, and may change freely:
 A mention of someone hidden (blocked or muted, §7.3) still renders — the thread has to read
 — but as the name and short id with no link and no fetch, matching how a hidden person's
 name already resolves in a thread while their posts do not appear.
+
+*As built*, the splitter is one function, `splitText(text, mentions)` in
+[format.js](../src/ui/lib/format.js), and `splitLinks` is now that function with no
+mentions: URLs and mention spans are placed in one pass over the text, which is what makes
+"the URL wins an overlap" a comparison rather than a second parse. A mention part is
+`{ text, mention: <id> }` — the author's own characters beside the id a name is read from,
+never from each other. The renderer is `Mention` in
+[posts.jsx](../src/ui/components/posts.jsx): `.mention` with `data-id`, the `AuthorLink` +
+`ShortId` pair kept on one line, and the
+author's text shown in the muted italic class `.unverified` where no profile has arrived.
+Spans a peer signed but this renderer will not show — out of order, overlapping, clamped
+away to nothing — fall back to being the characters they always were, and rejoining every
+part gives back the signed text exactly, which is the property the test checks for all of
+them at once.
 
 ### 3.4 Typing one: the `@` completion
 
@@ -269,11 +306,10 @@ of yours, and who did it.
 `personOf` on the way out, as everywhere else. A mention of a *device* log's id is a
 mention of the person.
 
-*As built*, four of these five exist: a `mentions` field is refused by today's validator,
-so the mention row waits for stage 2 (unit 2.4) and would be unreachable code before it.
-The rest is `views.noticeEvents()`, which answers with `{ kind, entry, person, about,
-target, time }` per event — `entry` the like, repost, reply or follow itself, `about` my
-message it concerns as an entry, and `target` the ref to look that message up by.
+*As built*, all five exist. `views.noticeEvents()` answers with `{ kind, entry, person,
+about, target, time }` per event — `entry` the like, repost, reply, mention or follow
+itself, `about` my message it concerns as an entry, and `target` the ref to look that
+message up by.
 
 *As built*, the "a like whose target this device does not hold is not a notice" rule turns
 out to divide the kinds in two, and the reason is worth stating: **a like's `target` is a
@@ -284,10 +320,16 @@ post has not arrived (§4.3's placeholder), and a like simply does not. Where th
 *is* held, what it says wins over what the event claims: a reply naming my log as its
 parent's, whose parent turns out to be someone else's post, is no notice.
 
+*As built*, a **mention divides the kinds the other way**: a like, a repost and a reply each
+concern a message of mine, and a mention concerns none — it is a post of *theirs* that
+names me. So it resolves as a follow does, with `about` and `target` both null, and the
+post that named me is the event's own `entry`, exactly as a reply's is. A post naming
+several of my device logs is one notice and not one each.
+
 Follows are in the table although the request named four kinds. They are free — follows are
 already read into views — and a social network that tells you about a like but not about a
-follower is a strange one. They are also the only notice with nothing of yours attached,
-which is why they are listed last in the grouping.
+follower is a strange one. Together with a mention they are the notices with nothing of
+yours attached, which is why they are listed last in the grouping.
 
 **A like, repost or follow that was taken back is not a notice.** `views` already resolves
 each of them last-value-wins per person, so an unlike leaves nothing behind to tell you
@@ -358,9 +400,20 @@ not repeated above them. Follows have no message of mine to group by, so they ar
 with everybody in it, and the people themselves are the row, each with a way to follow back. The section is part of the key, which is §4.5's point made one step
 earlier: a stranger's like of the same post never joins the row that counts.
 
+*As built*, a mention row groups like a follow row and renders like a reply row, which is
+what having no message of mine to group by comes to: every post naming me in a section is
+one row, `collapsed` false, each of its `entries` shown as its own card. "Alice and 1 other
+mentioned you" above two posts reads as it should, and a stranger naming me is the same row
+in the other section, never in the one the badge counts.
+
 A notice whose post has not arrived (a reply to a post of mine this device no longer holds,
 a mention in a post that has not replicated) renders with the existing `MissingPost`
 placeholder. It is the same situation and should look the same.
+
+*As built*, the mention half of that sentence cannot happen yet and is waiting for stage 5:
+a mention is read *from* the post that carries it, so there is no mention notice without
+it. What arrives before the post is a **push** (§5.5), which is the whole reason the
+placeholder is named here.
 
 ### 4.4 Read state: when you last looked
 
@@ -659,8 +712,10 @@ line in the hidden filter and not a setting.
 
 *As built*, the card holds the first two rows and nothing else. The three below are not
 postponed for the same reason: two of them are about a push that cannot be sent yet, and
-the last one would be a switch for "mentions" that no message can carry until stage 2 — it
-belongs to the release that makes all five kinds real, not to this one.
+the last one was a switch for "mentions" that no message could carry. Stage 2 makes the
+fifth kind real, so that reason is spent — what is left is that a mention nobody can write
+is a kind nobody can silence yet, and the switch belongs with the composer that writes one
+(stage 3), where turning it off first means something.
 
 ## 7. Threat model, the rows this adds
 
@@ -688,7 +743,8 @@ into the units it is actually built in.
    mark, `setAppBadge`. No protocol change, no wait, no permission prompt. This is most of
    the value and should go first and alone. **Done** (§9.1).
 2. **Mentions, release 1** — accept `mentions`, render it, index it. Nothing writes one. The
-   notice kind exists and is dead code until stage 3, which is fine.
+   notice kind exists and is dead code until stage 3, which is fine. **Done** (§9.2), and
+   the day of §2 runs from when it is deployed.
 3. **Mentions, release 2** — the `@` completion and mentions in published posts. A day after
    release 1 (§2).
 4. **Mentions in conversations** — the payload field and the same completion in the chat
@@ -706,8 +762,8 @@ looks right".
 | Stage | What it delivers | Units | Needs first | On the wire | Status |
 |-------|------------------|-------|-------------|-------------|--------|
 | **1** | Notifications, in-app: the screen, the bell, the two sections, the read mark, the icon badge | 1.1–1.6 | nothing | nothing changes | **built** |
-| **2** | Mentions, release 1: accepted, indexed, rendered. Nothing writes one | 2.1–2.4 | nothing | **a new body field** (§2) | not built |
-| **3** | Mentions, release 2: the `@` completion and `mentions` in published posts | 3.1–3.4 | release 1 deployed, plus a day | writes that field | not built |
+| **2** | Mentions, release 1: accepted, indexed, rendered. Nothing writes one | 2.1–2.4 | nothing | **a new body field** (§2) | **built** |
+| **3** | Mentions, release 2: the `@` completion and `mentions` in published posts | 3.1–3.4 | release 1 **deployed**, plus a day | writes that field | not built |
 | **4** | Mentions in conversations | 4.1–4.2 | stage 3 | a payload field; no log forks (§3.5) | not built |
 | **5** | Push: waking a phone whose app is closed | 5.1–5.6 | the probe of §5.2 answering | a private payload kind (§5.3) | not built |
 
@@ -760,15 +816,16 @@ and the note is left for the page it was written for.
 
 ### 9.2 Stage 2 — mentions, release 1 (accept)
 
-*Not built. Nothing blocks it. Deploy it a day before stage 3 and not in the same release
-(§2).*
+***Built**, all four units. Blocked by nothing; blocks stage 3, which may not be deployed
+until a day after this one is (§2). Nothing writes a `mentions` field yet, so nothing on
+the network changes — which is the whole job of this release.*
 
-| Unit | What lands | Test gate |
-|------|-----------|-----------|
-| **2.1** | `LIMITS.mentions`, `isMentionList`, and `'mentions'` among `isPostBody`'s optional keys ([feed.js](../src/core/feed.js)) — its own commit, because this is the one that has to be deployed and waited on | `test/mentions.test.js`, exhaustively, since it is frozen: spans at the bounds, overlapping, descending, duplicate ids, `len` of 1, `mentions` with no `text`, nine entries, a span not starting at `@`; `test/feed.test.js` unchanged; and replication — a post with `mentions`, then another post, both arriving at a second node with no gap |
-| **2.2** | The splitter in [ui/lib/format.js](../src/ui/lib/format.js): plain runs, URLs and mention spans, with the §3.3 niceties | `test/format.test.js`: clamped at a newline, left plain when preceded by a letter, digit or `.`, the URL winning an overlap, spans at either end of the text, surrogate pairs counted as the UTF-16 units `slice` counts |
-| **2.3** | `PostText` renders them: `AuthorLink` + `ShortId`, the label from `views.nameOf`, the muted-italic fallback, no link for a hidden person | scenario: a seeded post with a mention renders a link to `#/u/<id>` showing the *profile's* name and not the author's text; `test/i18n.test.js` |
-| **2.4** | The mention notice: one kind added to 1.1 and 1.2. Dead code until stage 3 | `test/views.test.js` and `test/notices.test.js` over a hand-published mention post |
+| Unit | What lands | Test gate | Status |
+|------|-----------|-----------|--------|
+| **2.1** | `LIMITS.mentions`, `isMentionList`, and `'mentions'` among `isPostBody`'s optional keys ([feed.js](../src/core/feed.js)) — its own commit, because this is the one that has to be deployed and waited on | `test/mentions.test.js`, exhaustively, since it is frozen: spans at the bounds, overlapping, descending, duplicate ids, `len` of 1, `mentions` with no `text`, nine entries, a span not starting at `@`; `test/feed.test.js` unchanged; and replication — a post with `mentions`, then another post, both arriving at a second node with no gap | **built** — `isMentionList` is exported, so the test holds the frozen rule directly; `createMessage` refuses what it refuses (§3.1) |
+| **2.2** | The splitter in [ui/lib/format.js](../src/ui/lib/format.js): plain runs, URLs and mention spans, with the §3.3 niceties | `test/format.test.js`: clamped at a newline, left plain when preceded by a letter, digit or `.`, the URL winning an overlap, spans at either end of the text, surrogate pairs counted as the UTF-16 units `slice` counts | **built** — `splitText(text, mentions)`, with `splitLinks` as its no-mentions case, so both kinds of span are placed in one pass (§3.3) |
+| **2.3** | `PostText` renders them: `AuthorLink` + `ShortId`, the label from `views.nameOf`, the muted-italic fallback, no link for a hidden person | scenario: a seeded post with a mention renders a link to `#/u/<id>` showing the *profile's* name and not the author's text; `test/i18n.test.js` | **built** — the scenario's post says "@Someone Else" over Alice's id in a browser holding her profile, and the card reads "Alice" |
+| **2.4** | The mention notice: one kind added to 1.1 and 1.2. Dead code until stage 3 | `test/views.test.js` and `test/notices.test.js` over a hand-published mention post | **built** — it resolves as a follow does and renders as a reply does (§4.1, §4.3); the copy is `notices.mention` in all seven catalogues |
 
 ### 9.3 Stage 3 — mentions, release 2 (write)
 
@@ -823,6 +880,9 @@ In the house style, which is "the browser tests find elements by plain class nam
   bounds of the text, overlapping, descending, duplicated ids, `len` of 1, a `mentions`
   with no `text`, and the one that matters most — **a post with a `mentions` field is
   accepted by this build and its absence changes nothing about every existing fixture**.
+  *As built*, it ends with the replication case rather than the shape: a post that names
+  people and the post after it both land at a second node, which is the fork of §2 not
+  happening, said in the only terms that matter.
 - `test/notices.test.js` — each kind of §4.1; own actions excluded; hidden people excluded;
   a like, repost or follow taken back; the two sections; grouping and its caps; unseen
   against `receivedAt` and not `ts`; the late-arriving message; the restore case. *As
@@ -836,7 +896,11 @@ In the house style, which is "the browser tests find elements by plain class nam
   what this device's own person did.
 - The browser tests get the bell's badge (`.notices-badge`) and the completion popup
   (`.mention-complete`), and the e2e scenario gains one mention passed between two peers,
-  with the link resolving to the right profile on the receiving side.
+  with the link resolving to the right profile on the receiving side. *As built* for stage
+  2, the mention is carried by a **seeded link** instead (DESIGN.md §4.4), for the reason
+  video's first release used one: no composer writes the field yet, and a link is the one
+  way to put a post with such a field into a real browser. The peer-to-peer half of this
+  line arrives with stage 3, where the composer can write one.
 - Push itself cannot be tested in this harness. The probe of §5.2 is a script under
   `scripts/`, run by hand against real browsers, and its results belong in this document.
 

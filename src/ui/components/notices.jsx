@@ -2,10 +2,10 @@
 // happened, who did it, and the thing of yours it happened to.
 //
 // The rows are grouped in src/core/notices.js; this only renders them. A like
-// or a repost shows the post of yours it is about, a reply shows the replies
-// themselves — each is something to read, which is why they are not collapsed
-// behind a count — and a follow shows the people, because it is the one notice
-// with nothing of yours attached.
+// or a repost shows the post of yours it is about, a reply or a mention shows
+// the posts themselves — each is something to read, which is why they are not
+// collapsed behind a count — and a follow shows the people, because it is the
+// one notice with nothing of yours attached.
 
 import { Link as RouterLink } from 'react-router';
 import Box from '@mui/material/Box';
@@ -13,6 +13,7 @@ import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
+import AlternateEmailIcon from '@mui/icons-material/AlternateEmailOutlined';
 import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutlineOutlined';
 import FavoriteIcon from '@mui/icons-material/Favorite';
 import PersonAddAltIcon from '@mui/icons-material/PersonAddAlt1Outlined';
@@ -32,10 +33,11 @@ const ICONS = {
   like: <FavoriteIcon fontSize="small" />,
   rewisp: <RepeatIcon fontSize="small" />,
   reply: <ChatBubbleOutlineIcon fontSize="small" />,
+  mention: <AlternateEmailIcon fontSize="small" />,
   follow: <PersonAddAltIcon fontSize="small" />,
 };
 
-const COLOURS = { like: 'like.main', rewisp: 'rewisp.main', reply: 'text.secondary', follow: 'text.secondary' };
+const COLOURS = { like: 'like.main', rewisp: 'rewisp.main', reply: 'text.secondary', mention: 'primary.main', follow: 'text.secondary' };
 
 /**
  * The people of a row as one phrase: "Alice", "Alice and Bo", "Alice and 4
@@ -87,7 +89,7 @@ export function NoticeRow({ notice, unseen = false }) {
         </Stack>
         {kind === 'follow' ? (
           <FollowedBy who={who} />
-        ) : kind === 'reply' ? (
+        ) : kind === 'reply' || kind === 'mention' ? (
           <Stack spacing={1} sx={{ mt: 1 }}>
             {entries.map((entry) => (
               <PostCard key={entry.id} entry={entry} />
