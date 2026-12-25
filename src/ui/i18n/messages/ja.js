@@ -53,6 +53,7 @@ export const messages = {
   'common.code': 'コード',
   'common.chooseFile': 'ファイルを選ぶ',
   'common.noFileChosen': 'ファイルが選ばれていません',
+  'common.dismiss': '閉じる',
   'common.unnamed': '名前なし',
   'common.notAvailableYet': 'まだ利用できません',
 
@@ -500,6 +501,16 @@ export const messages = {
   'backup.restoreAction': '復元',
   'backup.replaceAndRestore': '置き換えて復元',
   'backup.restored': 'バックアップから身元を復元しました。',
+
+  // ------------------------------------------- storage (docs/INSTALL.md §8)
+  'storage.exposed':
+    'Safari は 7 日間アクセスがないと、このアプリのデータ（あなたの身元、投稿、会話）を削除します。ページの側では防げません。バックアップファイルだけが唯一残る控えです。',
+  'storage.covered':
+    'Safari は 7 日間アクセスがないと、このアプリのデータを削除します。バックアップは最新なので復元できますが、アプリをインストールすればこのカウントダウンの対象から完全に外れます。',
+  'storage.installHomeScreen':
+    'The Social をホーム画面に追加してください（共有 → ホーム画面に追加）。インストールされた版はこの対象外です。開いた時点ではデータベースが空なので、先にバックアップを取り、そちらで復元してください。さもないとアカウントは Safari 側に残ります。',
+  'storage.installElsewhere':
+    'アップルがこの適用除外を認めているのは iPhone や iPad のホーム画面にあるアプリなので、パソコンではバックアップが頼りです。この端末以外の場所に保管してください。',
 
   'devices.title': '端末',
   'devices.removedWarning':

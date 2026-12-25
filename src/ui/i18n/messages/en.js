@@ -68,6 +68,7 @@ export const messages = {
   'common.code': 'Code',
   'common.chooseFile': 'Choose file',
   'common.noFileChosen': 'No file chosen',
+  'common.dismiss': 'Dismiss',
   'common.unnamed': 'Unnamed',
   'common.notAvailableYet': 'Not available yet',
 
@@ -563,6 +564,16 @@ export const messages = {
   'backup.restoreAction': 'Restore',
   'backup.replaceAndRestore': 'Replace and restore',
   'backup.restored': 'Identity restored from the backup.',
+
+  // ------------------------------------------- storage (docs/INSTALL.md §8)
+  'storage.exposed':
+    'Safari deletes this app’s data — your identity, your posts, your conversations — after seven days without a visit, and nothing in the page can prevent it. A backup file is the only copy that would survive.',
+  'storage.covered':
+    'Safari deletes this app’s data after seven days without a visit. Your backup is current, so it could be restored — but installing the app takes it off that clock altogether.',
+  'storage.installHomeScreen':
+    'Add The Social to your Home Screen (Share → Add to Home Screen): an installed copy is exempt. It opens with an empty database, so make the backup first and restore it there, or your account stays behind in Safari.',
+  'storage.installElsewhere':
+    'Apple grants that exemption to apps on the Home Screen of an iPhone or iPad, so on a computer the backup is what protects you. Keep it somewhere other than this machine.',
 
   // ---------------------------------------------------------------- devices
   'devices.title': 'Devices',

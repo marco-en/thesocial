@@ -53,6 +53,7 @@ export const messages = {
   'common.code': 'Código',
   'common.chooseFile': 'Elegir archivo',
   'common.noFileChosen': 'Ningún archivo elegido',
+  'common.dismiss': 'Ocultar',
   'common.unnamed': 'Sin nombre',
   'common.notAvailableYet': 'Aún no disponible',
 
@@ -532,6 +533,16 @@ export const messages = {
   'backup.restoreAction': 'Restaurar',
   'backup.replaceAndRestore': 'Sustituir y restaurar',
   'backup.restored': 'Identidad restaurada desde la copia de seguridad.',
+
+  // ------------------------------------------- storage (docs/INSTALL.md §8)
+  'storage.exposed':
+    'Safari borra los datos de esta aplicación —tu identidad, tus publicaciones, tus conversaciones— después de siete días sin una visita, y nada en la página puede impedirlo. Un archivo de copia de seguridad es la única copia que sobreviviría.',
+  'storage.covered':
+    'Safari borra los datos de esta aplicación después de siete días sin una visita. Tu copia de seguridad está al día, así que podría restaurarse, pero instalar la aplicación la saca por completo de esa cuenta atrás.',
+  'storage.installHomeScreen':
+    'Añade The Social a tu pantalla de inicio (Compartir → Añadir a inicio): una copia instalada queda exenta. Se abre con una base de datos vacía, así que haz primero la copia de seguridad y restáurala allí, o tu cuenta se quedará dentro de Safari.',
+  'storage.installElsewhere':
+    'Apple concede esa exención a las apps en la pantalla de inicio de un iPhone o un iPad, así que en un ordenador lo que te protege es la copia de seguridad. Guárdala en un sitio que no sea esta máquina.',
 
   'devices.title': 'Dispositivos',
   'devices.removedWarning':

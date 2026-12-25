@@ -53,6 +53,7 @@ export const messages = {
   'common.code': 'Codice',
   'common.chooseFile': 'Scegli un file',
   'common.noFileChosen': 'Nessun file scelto',
+  'common.dismiss': 'Nascondi',
   'common.unnamed': 'Senza nome',
   'common.notAvailableYet': 'Non ancora disponibile',
 
@@ -533,6 +534,16 @@ export const messages = {
   'backup.restoreAction': 'Ripristina',
   'backup.replaceAndRestore': 'Sostituisci e ripristina',
   'backup.restored': 'Identità ripristinata dal backup.',
+
+  // ------------------------------------------- storage (docs/INSTALL.md §8)
+  'storage.exposed':
+    'Safari cancella i dati di questa applicazione — la tua identità, i tuoi post, le tue conversazioni — dopo sette giorni senza una visita, e nulla nella pagina può impedirlo. Un file di backup è l’unica copia che sopravvivrebbe.',
+  'storage.covered':
+    'Safari cancella i dati di questa applicazione dopo sette giorni senza una visita. Il tuo backup è aggiornato, quindi potresti ripristinarlo — ma installare l’applicazione la toglie del tutto da quel conto alla rovescia.',
+  'storage.installHomeScreen':
+    'Aggiungi The Social alla schermata Home (Condividi → Aggiungi a Home): una copia installata è esente. Si apre con un database vuoto, quindi fai prima il backup e ripristinalo lì, altrimenti il tuo account resta dentro Safari.',
+  'storage.installElsewhere':
+    'Apple concede quell’esenzione alle app sulla schermata Home di un iPhone o di un iPad, quindi su un computer è il backup a proteggerti. Tienilo in un posto diverso da questa macchina.',
 
   'devices.title': 'Dispositivi',
   'devices.removedWarning':

@@ -53,6 +53,7 @@ export const messages = {
   'common.code': 'Code',
   'common.chooseFile': 'Choisir un fichier',
   'common.noFileChosen': 'Aucun fichier choisi',
+  'common.dismiss': 'Masquer',
   'common.unnamed': 'Sans nom',
   'common.notAvailableYet': 'Pas encore disponible',
 
@@ -541,6 +542,16 @@ export const messages = {
   'backup.restoreAction': 'Restaurer',
   'backup.replaceAndRestore': 'Remplacer et restaurer',
   'backup.restored': 'Identité restaurée depuis la sauvegarde.',
+
+  // ------------------------------------------- storage (docs/INSTALL.md §8)
+  'storage.exposed':
+    'Safari supprime les données de cette application — votre identité, vos publications, vos conversations — après sept jours sans visite, et rien dans la page ne peut l’en empêcher. Un fichier de sauvegarde est la seule copie qui y survivrait.',
+  'storage.covered':
+    'Safari supprime les données de cette application après sept jours sans visite. Votre sauvegarde est à jour, elle pourrait donc être restaurée — mais installer l’application la soustrait entièrement à ce compte à rebours.',
+  'storage.installHomeScreen':
+    'Ajoutez The Social à votre écran d’accueil (Partager → Sur l’écran d’accueil) : une copie installée est exemptée. Elle s’ouvre sur une base de données vide : faites donc la sauvegarde d’abord et restaurez-la là-bas, sinon votre compte reste dans Safari.',
+  'storage.installElsewhere':
+    'Apple réserve cette exemption aux applications placées sur l’écran d’accueil d’un iPhone ou d’un iPad ; sur un ordinateur, c’est la sauvegarde qui vous protège. Conservez-la ailleurs que sur cette machine.',
 
   'devices.title': 'Appareils',
   'devices.removedWarning':

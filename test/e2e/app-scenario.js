@@ -927,6 +927,52 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       }
     });
 
+    // The Safari note (docs/INSTALL.md §8), on a page of its own because it
+    // needs a user agent the rest of the scenario must not have: the rule reads
+    // navigator.userAgent, so one is defined over it before the app loads.
+    // Headless Chrome is on no such timer, which is why nothing else here ever
+    // shows this note.
+    await step('a WebKit tab with something to lose is told its data expires, and can wave it away', async () => {
+      const iphone =
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1';
+      const page = await chrome.openPage(`${base}/?profile=safaricheck&lang=en&trackers=${encodeURIComponent(trackerUrl)}`, {
+        before: `Object.defineProperty(navigator, 'userAgent', { get: () => ${js(iphone)} });`,
+      });
+      try {
+        const u = ui(page);
+        // Nothing is said before there is anything to lose, so the profile is
+        // what puts this browser in the warning's way.
+        await createProfile(u, 'Sam', 'On a phone');
+        await u.go('#/me');
+        await page.waitFor(`document.querySelector('.storage-risk[data-level=exposed]')`, {
+          message: 'the storage note on a WebKit tab',
+        });
+        const said = await u.text('.storage-risk');
+        assert.ok(said.includes('seven days'), `the note should say what the deadline is: ${said}`);
+        assert.ok(said.includes('Home Screen'), `an iPhone should be told where the exemption is: ${said}`);
+        // The order that works, and the reason it is that order (§8.1).
+        assert.ok(said.includes('empty database'), `the install advice should warn the copy starts empty: ${said}`);
+
+        // The button in the note is the backup dialog, so the fix is one tap
+        // from the warning rather than somewhere further down the card.
+        await u.click('.storage-risk-backup');
+        await page.waitFor(`document.querySelector('.backup-dialog')`, { message: 'the backup dialog from the note' });
+        await u.click('.backup-cancel');
+        await page.waitFor(`!document.querySelector('.backup-dialog')`, { message: 'the dialog closes again' });
+
+        await u.click('.storage-risk-dismiss');
+        await page.waitFor(`!document.querySelector('.storage-risk')`, { message: 'the note goes when dismissed' });
+        assert.equal(await page.evaluate(`localStorage.getItem('wisp/storage-risk-dismissed')`), 'exposed');
+
+        // And stays gone, because being told twice is being nagged.
+        await page.evaluate('location.reload()');
+        await page.waitFor(`document.querySelector('.backup')`, { message: 'the backup card after a reload' });
+        assert.equal(await page.evaluate(`document.querySelector('.storage-risk') === null`), true);
+      } finally {
+        await page.close();
+      }
+    });
+
     await step('posts and profile survive a reload', async () => {
       await alice.page.evaluate('location.reload()');
       await alice.page.waitFor(`document.querySelector('.me-name')?.textContent === 'Alice'`, { message: 'name after reload' });

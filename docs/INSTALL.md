@@ -1,10 +1,12 @@
 # Installing: the home screen and offline
 
-Status: draft · Last updated: 2026-12-21
+Status: draft · Last updated: 2026-12-22
 
 The app can be installed. On Android the browser offers it; on an iPhone it is Share →
 *Add to Home Screen*. What you get is an icon that opens The Social with no browser
-chrome around it, and that starts **with no network at all**.
+chrome around it, that starts **with no network at all**, and that — on Safari, where the
+browser otherwise deletes a site's storage after a week of no taps — keeps what it holds
+(§8).
 
 This is [DESIGN.md §13](DESIGN.md#13-roadmap)'s last milestone, the "PWA/offline" half of
 it. One piece of [NOTIFICATIONS.md](NOTIFICATIONS.md) is here and belongs to an installed
@@ -235,10 +237,133 @@ on an old app with no way to notice. The manifest and the icons get a week: unli
   checks that exactly one build is cached, that it holds the manifest and the maskable
   icon, and that it holds neither `trackers.json` nor `_headers` nor the worker itself.
 
+- **`test/storage-risk.test.js`** (Node) — the rule of §8.3 against real user agents:
+  Safari and every iOS browser are on the timer, desktop Chrome, Edge and Firefox are not
+  though they all say `Safari/`, an iPad in desktop mode is caught by its touch screen, and
+  a reader is told nothing while there is nothing to lose.
+- **The Safari note itself**, in `app-scenario.js`, on a page opened with an iPhone's user
+  agent defined over `navigator` — headless Chrome is on no timer, so it is the only way to
+  see the note at all. It checks the note appears for a browser that has just written a
+  profile, that it names the deadline and the Home Screen and says the installed copy starts
+  empty, that its button opens the backup dialog, and that dismissing it sticks across a
+  reload.
+
 The cache `offline-start.js` reads was filled during the ordinary app scenario that ran
 before it, which is also how that test confirms registration happens on a plain visit.
 
-## 8. Not done
+## 8. Safari's 7-day cap, and the install as a storage fix
+
+On iOS, and in Safari on the desktop, installing is not only about offline and the badge.
+It is what stops the browser deleting everything the app has.
+
+WebKit's Intelligent Tracking Prevention caps script-writeable storage: it "deletes all
+cookies created in JavaScript and all other script-writeable storage after 7 days" of "no
+user interaction with the website"
+([Tracking Prevention in WebKit](https://webkit.org/tracking-prevention/)). The list it
+gives is IndexedDB, LocalStorage, Media keys, SessionStorage, and Service Worker
+registrations and cache — which is every place this app keeps anything: the stores of
+DESIGN.md §9, the language key of DESIGN.md §10, and the build cache of §3 above.
+Interaction means "a user click, tap, or keyboard entry", and "scrolling is not considered
+user interaction", so somebody who spends a week reading their feed and tapping nothing is
+on the same clock as somebody who never opened it. No other engine does this: Chrome and
+Firefox evict under disk pressure, not on a timer.
+
+For an ordinary site that costs a cache, and the server logs them in again. Here there is
+no server (§1) and no copy anywhere else, so the sweep takes the root key in `meta`, the
+log, the conversation plaintext in `chatMessages` — which
+[MESSAGING.md](MESSAGING.md) §9 explains is the *only* copy a ratcheted message has — and
+the sessions in `chatSessions`. It does not cost a cache. It costs the account, and nothing
+can give it back but a backup file (DESIGN.md §3.1).
+
+**The exemption is the Home Screen.** From the same page: "The first-party domain of home
+screen web applications is exempt from ITP's 7-day cap on all script-writeable storage",
+and "ITP always skips that domain in its website data removal algorithm." An installed copy
+is off the timer. That is what makes §9's entry about iOS never being told the install is
+worth doing a storage question rather than only a discoverability one.
+
+### 8.1 Installing is not a migration
+
+The mechanism behind that exemption is the thing to be careful about. WebKit keeps "the
+website data of home screen web applications … isolated from Safari" — a separate counter
+needs a separate store — and that store starts **empty**. Since iOS 17.2 the cookies Safari
+holds are copied across on install; IndexedDB and localStorage are not.
+
+So the icon opens an app whose database has never existed,
+[`bootstrap()`](../src/bootstrap.js) calls `loadOrCreateIdentity` against it, and the branch
+that runs is *create*: a second identity, a first run, an empty feed. The real one is still
+in Safari's jar — unreachable from the icon, and on the 7-day clock there, because the tab
+is now the thing nobody will open again. "Install it so your data is safe", followed at the
+wrong moment, is how the account is lost rather than kept.
+
+The order that works is **back up in the tab, install, then restore into the installed
+copy**. The file carries the keys and the logs together, which is exactly the case
+DESIGN.md §3.1 built it for.
+
+**Not device linking** (DESIGN.md §3.2), though it looks like the neater answer. A linked
+device writes its own log with its own signing key and does not hold the root key, so
+linking the installed copy would leave the root key behind in the jar that expires — and
+`createBackup` refuses on a device that is not the main one, so that copy could never
+produce a recovery file of its own. The identity would die with the tab, slowly and
+invisibly.
+
+### 8.2 What the exemption does not cover
+
+- **Ordinary quota eviction still applies.** The Home Screen buys an exemption from ITP's
+  sweep and nothing more; a device short of disk can still evict a persisted origin. That
+  is what the ceilings of DESIGN.md §9 are for, and none of this changes them.
+- **The desktop is unconfirmed.** WebKit's wording is about *home screen web applications*.
+  Safari's "Add to Dock" is not named on that page, and there are reports of
+  `navigator.storage.persist()` resolving false for a dock-added site, so a Mac is better
+  treated as a browser tab than as an installed app until Apple says otherwise.
+- **`persist()` is asked for and its answer thrown away**
+  ([`bootstrap.js`](../src/bootstrap.js)). WebKit grants persistence on heuristics that
+  include being a Home Screen app, but reports of it resolving false where it plainly ought
+  not make `false` worth nothing, so nothing reads `persisted()` and no screen shows it.
+  What the app says instead is derived from facts that cannot lie: the engine, whether this
+  copy is installed, and whether there is anything to lose (§8.3).
+
+### 8.3 What the app does about it
+
+[`src/ui/lib/storage-risk.js`](../src/ui/lib/storage-risk.js) answers one question —
+`storageRisk()` — in one word, and the Backup card of `#/me`
+([`Backup.jsx`](../src/ui/components/Backup.jsx)) is the only thing that asks:
+
+| | What it means | What is shown |
+|---|---|---|
+| `none` | another engine, an installed copy, or a browser holding nothing of its own yet | nothing at all |
+| `covered` | on the timer, but the last backup still holds everything written | a quiet note: it could be restored, and installing ends the risk instead of surviving it |
+| `exposed` | on the timer, with something to lose and no backup that holds it | a warning, the Home Screen instructions, and a **Download backup** button |
+
+Three things decide it, none of them a guess:
+
+- **The engine.** Safari, plus *every* browser on iOS and iPadOS, because all of them are
+  WebKit however they are branded — Chrome there is `CriOS` over the same engine and the
+  same storage policy. `Safari/` alone would be useless (Chrome, Edge and Opera all carry
+  it), so the desktop test is "says Safari, says nothing else". An iPad asking for a desktop
+  site is indistinguishable from a Mac except for a touch screen, which no Mac has, so
+  `Macintosh` plus touch points is read as an iPad: being wrong that way shows a note to
+  somebody safe, where being wrong the other way tells an iPad nothing.
+- **Whether this copy is installed**, from `display-mode: standalone` or
+  `navigator.standalone` — the same question [`push.jsx`](../src/ui/state/push.jsx) asks.
+- **Whether there is anything to lose**, from the card's own count of what this person
+  wrote. A reader who signed up ten minutes ago and posted nothing is never shown any of
+  this; warning them would be warning them about an empty database.
+
+Two deliberate choices in how it reads. It sits **in the Backup card**, not over the feed:
+the warning and the thing that answers it are one tap apart, and it is not an error anybody
+has to read their way out of. And dismissing it is remembered **per level**, so waving away
+"your backup is current" does not buy silence later, when a new post has made that backup
+stale and the honest word is the louder one. The dismissal lives in `localStorage` — the
+very storage this is all about — which is the right way round: a browser that carries out
+the deletion forgets the dismissal too, and what comes back is a first run with nothing left
+to warn anybody about.
+
+What it still does not cover: a **linked device** (§3.2 of DESIGN.md) on the same timer is
+shown nothing, because the card it would appear in is replaced by "backups are made on your
+main device" — true, and no help to a device whose own log and conversations expire with it.
+Its only protection is being installed, and nothing tells it so.
+
+## 9. Not done
 
 - **No update prompt, and none wanted.** A page somebody is typing into keeps the build it
   started on until its next load (§4). The alternative is a banner that asks them to
@@ -260,5 +385,11 @@ before it, which is also how that test confirms registration happens on a plain 
   offered only once the app is on the Home Screen, which is the one place where installing
   buys a capability rather than a convenience. Still owed: the probe of §5.2, which checks
   by hand that the three real push services answer a cross-origin POST at all.
-- **No `navigator.storage.estimate()`**, as DESIGN.md §9 already notes: the cache adds
-  roughly a megabyte to a quota the app does not measure.
+- **The build cache is in nobody's budget.** `navigator.storage.estimate()` is read now,
+  but for the blob ceilings only (DESIGN.md §9): the cache is about a megabyte the app
+  spends out of the same per-origin quota without counting it. Small enough to ignore, and
+  worth saying that the ignoring is deliberate.
+- **The Safari note reaches only the main device** (§8.3). A linked device is on the same
+  timer and is shown nothing, because it cannot make a backup and the card that would carry
+  the note says so instead. What it needs is the install advice without the backup advice —
+  a third wording, and the one piece of §8 still owed.

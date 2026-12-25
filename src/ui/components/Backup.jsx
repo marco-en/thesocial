@@ -1,7 +1,7 @@
 // Backup and restore of your identity (DESIGN.md §3.1): the Backup section of
 // your profile, and the restore dialog, also offered by the welcome form.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -15,6 +15,14 @@ import { BACKUP_EXTENSION, BackupError, MAX_BACKUP_BYTES, MIN_PASSWORD_LENGTH } 
 import { shortId } from '../../core/views.js';
 import { reloadTo, takeNote } from '../lib/handover.js';
 import { authoredCount, messageCount } from '../../core/devices.js';
+import {
+  DISMISSED_KEY,
+  canInstallToHomeScreen,
+  dismissalFor,
+  environmentOf,
+  isDismissed,
+  storageRisk,
+} from '../lib/storage-risk.js';
 import { useMe, useServices } from '../state/services.jsx';
 import { useViews } from '../state/views.jsx';
 import { useToast } from '../state/toast.jsx';
@@ -55,6 +63,78 @@ function backupFileName(id, ts) {
   return `wisp-backup-${shortId(id)}-${day}${BACKUP_EXTENSION}`;
 }
 
+/**
+ * The level dismissed before, or null. Silent where storage is unavailable —
+ * and note that the dismissal lives in the storage the warning is about, so a
+ * browser that carries out the deletion forgets the dismissal too. That is the
+ * right way round: what comes back after a sweep is a first run with nothing
+ * left to warn anybody about.
+ */
+function readDismissal(storage = globalThis.localStorage) {
+  try {
+    return storage?.getItem(DISMISSED_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDismissal(level, storage = globalThis.localStorage) {
+  try {
+    storage?.setItem(DISMISSED_KEY, dismissalFor(level));
+  } catch {
+    // Private browsing, a full quota, a blocked origin: it stays dismissed for
+    // this page and comes back on the next one, which is a small price.
+  }
+}
+
+/**
+ * The note for a reader whose browser deletes the app's data on a timer
+ * (docs/INSTALL.md §8), shown in the Backup card because that is where one of
+ * the two things that help already is, and carrying the other as a sentence
+ * because iOS fires no install event and Share → *Add to Home Screen* is
+ * unguessable.
+ *
+ * It is not a banner over the feed and not an error. It appears only for the
+ * reader it is true of (lib/storage-risk.js), says what to do in the order
+ * that works, and can be waved away.
+ */
+function StorageRiskNote({ hasOwnData, backupCurrent, onBackup }) {
+  const { t } = useI18n();
+  const environment = useMemo(() => environmentOf(), []);
+  const [dismissed, setDismissed] = useState(readDismissal);
+  const level = storageRisk({ ...environment, hasOwnData, backupCurrent });
+  if (level === 'none' || isDismissed(level, dismissed)) return null;
+
+  const dismiss = () => {
+    setDismissed(level);
+    writeDismissal(level);
+  };
+
+  return (
+    <Alert
+      severity={level === 'exposed' ? 'warning' : 'info'}
+      className="storage-risk"
+      data-level={level}
+      closeText={t('common.dismiss')}
+      onClose={dismiss}
+      slotProps={{ closeButton: { className: 'storage-risk-dismiss' } }}
+      sx={{ mb: 2 }}
+    >
+      <Typography variant="body2" sx={{ mb: 1 }}>
+        {t(level === 'exposed' ? 'storage.exposed' : 'storage.covered')}
+      </Typography>
+      <Typography variant="body2">
+        {t(canInstallToHomeScreen(environment.userAgent, environment.maxTouchPoints) ? 'storage.installHomeScreen' : 'storage.installElsewhere')}
+      </Typography>
+      {level === 'exposed' && (
+        <Button size="small" variant="contained" className="storage-risk-backup" onClick={onBackup} sx={{ mt: 1.5 }}>
+          {t('backup.download')}
+        </Button>
+      )}
+    </Alert>
+  );
+}
+
 /** The Backup card of #/me: state of the last backup, download, restore. */
 export function BackupSection() {
   const { t, fmt } = useI18n();
@@ -85,13 +165,17 @@ export function BackupSection() {
   // before those keys existed has only a total, so that is what it is read as.
   const backedUp = last?.authored;
   const seq = backedUp === undefined ? messageCount(store, me) : authoredCount(store, me);
+  // The same two facts the status is made of are what decides whether a reader
+  // on Safari's timer is merely on it or standing to lose everything.
+  const backupCurrent = Boolean(last) && seq <= (backedUp ?? last.seq);
   let status = t('backup.none');
-  if (last && seq > (backedUp ?? last.seq)) status = t('backup.outOfDate', { date: fmt.date(last.at) });
+  if (last && !backupCurrent) status = t('backup.outOfDate', { date: fmt.date(last.at) });
   else if (last) status = t('backup.upToDate', { date: fmt.date(last.at) });
 
   return (
     <Section title={t('backup.title')} className="backup">
       <Typography sx={{ mb: 1 }}>{t('backup.intro')}</Typography>
+      <StorageRiskNote hasOwnData={seq > 0} backupCurrent={backupCurrent} onBackup={() => setDialog('backup')} />
       <Typography color="text.secondary" variant="body2" className="backup-status" sx={{ mb: 2 }}>
         {status}
       </Typography>
@@ -173,7 +257,7 @@ function BackupDialog({ onClose }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={busy}>
+        <Button onClick={onClose} disabled={busy} className="backup-cancel">
           {t('common.cancel')}
         </Button>
         <Button type="submit" variant="contained" className="backup-submit" disabled={busy}>

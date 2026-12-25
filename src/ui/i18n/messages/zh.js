@@ -53,6 +53,7 @@ export const messages = {
   'common.code': '代码',
   'common.chooseFile': '选择文件',
   'common.noFileChosen': '未选择文件',
+  'common.dismiss': '隐藏',
   'common.unnamed': '未命名',
   'common.notAvailableYet': '尚不可用',
 
@@ -479,6 +480,16 @@ export const messages = {
   'backup.restoreAction': '恢复',
   'backup.replaceAndRestore': '替换并恢复',
   'backup.restored': '已从备份恢复身份。',
+
+  // ------------------------------------------- storage (docs/INSTALL.md §8)
+  'storage.exposed':
+    'Safari 会在七天无人访问后删除本应用的数据——你的身份、你的帖子、你的对话——页面本身无法阻止。备份文件是唯一能留下来的副本。',
+  'storage.covered':
+    'Safari 会在七天无人访问后删除本应用的数据。你的备份是最新的，可以用它恢复——但把应用装到主屏幕，就能让它彻底不受这个倒计时影响。',
+  'storage.installHomeScreen':
+    '把 The Social 添加到主屏幕（分享 → 添加到主屏幕）：已安装的副本不受此限制。它打开时数据库是空的，所以请先做备份再在那里恢复，否则你的账号会留在 Safari 里。',
+  'storage.installElsewhere':
+    '苹果只对 iPhone 或 iPad 主屏幕上的应用给予这项豁免，所以在电脑上保护你的是备份。把它存放在这台机器以外的地方。',
 
   'devices.title': '设备',
   'devices.removedWarning':
