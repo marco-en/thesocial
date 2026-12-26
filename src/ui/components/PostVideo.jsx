@@ -51,8 +51,11 @@ export function PostVideo({ video, log = null, sensitive = false }) {
   // manifest has already been refused (§4.5).
   const pressable = !hidden && (phase === 'idle' || phase === 'loading');
 
+  // `data-size` is the box the signed numbers reserved, as `.post-images`
+  // carries `data-count`: it is what lets a test say that what the player
+  // decoded is what the post declared (test/e2e/app-scenario.js).
   return (
-    <Box ref={ref} className="post-video" data-phase={phase} sx={{ mt: 1, mb: 1 }}>
+    <Box ref={ref} className="post-video" data-phase={phase} data-size={`${video.width}x${video.height}`} sx={{ mt: 1, mb: 1 }}>
       <Box
         sx={{
           position: 'relative',

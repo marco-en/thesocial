@@ -627,6 +627,143 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       await alice.page.waitFor(`!document.querySelector('.composer .draft-images')`, { message: 'draft empty' });
     });
 
+    // Release 2 of video (DESIGN.md §4.6): posting one.
+    //
+    // Everything above proved that a video *somebody else* wrote could be read
+    // (§4.5, Carol's clip). This is the half that needed an encoder: a file
+    // re-encoded here, cut at the muxer's own fragment boundaries, described by
+    // a manifest written over their hashes, and accepted by the same validator
+    // a stranger's video goes through. A composer bug is not a slow video — a
+    // reader's refusal is final (§4.5) — so the test worth having is the loop.
+    //
+    // The source is recorded in the page from a canvas, which needs no
+    // permission, because **headless Chrome has no camera to grant**: every
+    // `getUserMedia` here stalls rather than refusing, whatever
+    // `--use-fake-device-for-media-stream` promises. So the recorder's own path
+    // (§4.6 tier 1) is checked as far as it goes without one, and what the two
+    // paths share — everything from the pieces onwards — is checked through the
+    // import.
+    const sourceClip = `(async () => {
+      const c = document.createElement('canvas');
+      c.width = 640; c.height = 480;
+      const x = c.getContext('2d');
+      const mime = ['video/webm;codecs=vp8', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
+      const rec = new MediaRecorder(c.captureStream(15), { mimeType: mime, videoBitsPerSecond: 600000 });
+      const parts = [];
+      rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
+      const stopped = new Promise((r) => (rec.onstop = r));
+      rec.start(400);
+      for (let i = 0; i < 60; i++) {
+        x.fillStyle = 'hsl(' + (i * 6) + ' 70% 45%)';
+        x.fillRect(0, 0, 640, 480);
+        x.fillStyle = '#fff';
+        x.font = 'bold 96px sans-serif';
+        x.fillText(String(i), 40 + (i * 7) % 400, 280);
+        await new Promise((r) => setTimeout(r, 1000 / 15));
+      }
+      rec.stop();
+      await stopped;
+      return new File(parts, 'from-alice.webm', { type: 'video/webm' });
+    })()`;
+
+    await step('the recorder is offered, and opens, where there is a camera to open', async () => {
+      await alice.page.bringToFront();
+      await alice.go('#/home');
+      await alice.page.waitFor(`document.querySelector('.composer .record')`, { message: 'the record button' });
+      await alice.click('.composer .record');
+      await alice.page.waitFor(`document.querySelector('.video-recorder .recorder-preview')`, { message: 'the recorder' });
+      // And no further: see above. The camera never answers here, so the dialog
+      // is left waiting for it, which is what it should do while somebody is
+      // still deciding whether to allow one.
+      await alice.click('.video-recorder .recorder-close');
+      await alice.page.waitFor(`!document.querySelector('.video-recorder')`, { message: 'the recorder closes' });
+    });
+
+    await step('alice adds a video file, which is re-encoded here, described, and posted', async () => {
+      await alice.page.bringToFront();
+      await alice.go('#/home');
+      await alice.page.waitFor(`document.querySelector('.composer .image-input')`, { message: 'composer' });
+      await alice.page.evaluate(
+        `(async () => {
+          const file = await ${sourceClip};
+          const dt = new DataTransfer();
+          dt.items.add(file);
+          const input = document.querySelector('.composer .image-input');
+          input.files = dt.files;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          return true;
+        })()`,
+      );
+      // The encoder is a chunk of its own, fetched now rather than at install
+      // (vite.config.js, src/sw.js), so this is also the first time it is asked
+      // for at all.
+      await alice.page.waitFor(`document.querySelector('.composer .draft-video')`, { message: 'the clip in the draft', timeout: 30_000 });
+      // Ready, or whatever the app said instead: a failure here clears the
+      // draft and toasts a reason, and the reason is the whole of what a
+      // person — or whoever is reading this run — needs.
+      const outcome = await alice.page.waitFor(
+        `document.querySelector('.composer .draft-video[data-status="ready"]') ? 'ready' : (document.querySelector('.toast')?.textContent || null)`,
+        { message: 'encoded, cut up and described', timeout: 120_000 },
+      );
+      if (outcome !== 'ready') throw new Error(`the composer refused the clip: ${outcome}`);
+
+      const draft = await alice.page.evaluate(`document.querySelector('.composer .draft-video .video-size')?.textContent ?? ''`);
+      assert.ok(/\d+ KB|\d+(\.\d+)? MB/.test(draft), `what it will cost, before anything is published: ${draft}`);
+      assert.ok(/0:0[1-9]/.test(draft), `and how long it is: ${draft}`);
+      await alice.page.waitFor(`/this one adds \\d/.test(document.querySelector('.composer .image-total')?.textContent)`, {
+        message: 'the running total counts the clip',
+      });
+
+      await alice.click('.composer .draft-video .alt-button');
+      await alice.page.waitFor(`document.querySelector('.alt-dialog textarea[name=alt]')`, { message: 'alt dialog' });
+      await alice.fill('.alt-dialog textarea[name=alt]', 'A counter on a changing background');
+      await alice.click('.alt-dialog button[type=submit]');
+      await alice.page.waitFor(`document.querySelector('.composer .draft-video .alt-button')?.textContent === 'ALT ✓'`, { message: 'alt saved' });
+      await shot(alice.page, '12b-clip-ready');
+
+      await alice.fill('.composer textarea', 'A clip from Alice');
+      await alice.click('.composer button[type=submit]');
+      await alice.page.waitFor(alice.postExpr('A clip from Alice', `?.querySelector('.post-video')`), { message: "alice's own clip", timeout: 30_000 });
+      await alice.page.waitFor(`!document.querySelector('.composer .draft-video')`, { message: 'draft cleared' });
+    });
+
+    await step('bob, who follows alice, plays the clip she posted', async () => {
+      await bob.page.bringToFront();
+      await bob.go('#/home');
+      const card = (selector = '') => bob.postExpr('A clip from Alice', `?.querySelector('.post-video${selector}')`);
+      await bob.page.waitFor(card(), { message: "alice's clip at bob", timeout: 30_000 });
+      await bob.page.evaluate(bob.postExpr('A clip from Alice', `.scrollIntoView({ block: 'center' })`));
+
+      // The poster is an ordinary image and arrives as one; of the clip itself
+      // not a segment is asked for until somebody presses play (§4.5).
+      await bob.page.waitFor(card(' img[src^="blob:"]'), { message: 'the poster, fetched as an image', timeout: 30_000 });
+      const signed = await bob.text('.post-video');
+      assert.ok(signed.includes('ALT'), `the description alice wrote: ${signed}`);
+
+      await bob.page.evaluate(bob.postExpr('A clip from Alice', `.querySelector('.video-play').click()`));
+      await bob.page.waitFor(card('[data-phase="ready"]'), { message: 'the whole clip fetched and joined', timeout: 60_000 });
+      const decoded = await bob.page.waitFor(
+        `(() => {
+          const v = ${bob.postExpr('A clip from Alice', `.querySelector('.video-player')`)};
+          if (v && v.error) throw new Error('the player refused it: ' + v.error.message);
+          return v && v.readyState >= 1 && v.videoWidth > 0 ? JSON.stringify({ w: v.videoWidth, h: v.videoHeight }) : null;
+        })()`,
+        { message: 'the clip alice encoded, decoding at bob', timeout: 30_000 },
+      );
+      const { w, h } = JSON.parse(decoded);
+      // The card reserved a box for exactly what decodes: the poster step
+      // measures the frames and the post declares what it measured (§4.6).
+      const declared = await bob.page.evaluate(bob.postExpr('A clip from Alice', `.querySelector('.post-video').dataset.size`));
+      if (declared !== `${w}x${h}`) throw new Error(`the post declared ${declared}, the player decoded ${w}x${h}`);
+
+      await bob.page.evaluate(`${bob.postExpr('A clip from Alice', `.querySelector('.video-player')`)}.play()`);
+      await bob.page.waitFor(`${bob.postExpr('A clip from Alice', `.querySelector('.video-player')`)}.currentTime > 0`, {
+        message: 'the clip running',
+        timeout: 15_000,
+      });
+      await shot(bob.page, '12c-clip-at-bob');
+    });
+
     // Threads (DESIGN.md §4.3). These steps check what arrives from elsewhere,
     // so Carol writes from her scripted page; the ones further down write from
     // the real buttons instead.

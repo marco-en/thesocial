@@ -10,7 +10,9 @@
 // written to be pasted into DESIGN.md §4.6, in place of the support figures its
 // opening note says to re-check before building.
 
-import { segment, join } from './mp4.js';
+// Promoted out of this spike and into the app (DESIGN.md §4.6.1): the box
+// walker survived, so the spike uses the one copy rather than keeping its own.
+import { segment, join } from '../../../src/ui/lib/mp4.js';
 
 // Pinned, and from a CDN on purpose: a spike must not add a dependency to
 // package.json before the decision to adopt one has been taken (§14). Swap this

@@ -93,6 +93,18 @@ function contentSecurityPolicy() {
   };
 }
 
+/**
+ * The chunk the video encoder lives in (DESIGN.md §4.6), named rather than
+ * left to Rollup so that the service worker can recognise it.
+ *
+ * It is the one part of a build that is fetched when it is first needed
+ * instead of at install: about 200 kB gzipped against an app of some 300,
+ * which every installed copy would otherwise pay for whether or not anybody on
+ * that device ever imports a video file. Recording one needs none of it
+ * (src/ui/lib/video-record.js), and on a phone recording is the common case.
+ */
+const DEFERRED_PREFIX = 'assets/video-encoder-';
+
 /** Files in dist/ that the service worker must not precache as part of a build. */
 const NOT_PRECACHED = new Set([
   '_headers', // Cloudflare configuration; never served
@@ -136,6 +148,10 @@ function serviceWorker() {
     async closeBundle() {
       const dist = path.join(ROOT, 'dist');
       const files = (await filesIn(dist)).filter((file) => !NOT_PRECACHED.has(file));
+      // Two lists out of one build: what an install fetches, and what it
+      // learns the name of now and fetches if it is ever asked for.
+      const precache = files.filter((file) => !file.startsWith(DEFERRED_PREFIX));
+      const deferred = files.filter((file) => file.startsWith(DEFERRED_PREFIX));
       const source = await readFile(path.join(ROOT, 'src', 'sw.js'), 'utf8');
       // src/sw-notify.js, inlined rather than imported: a worker built from a
       // template is one file (src/sw.js), and the per-build cache name and the
@@ -151,16 +167,17 @@ function serviceWorker() {
       // does not make every client re-download the app.
       const build = createHash('sha256').update(files.join('\n')).update(source).update(notify).digest('hex').slice(0, 12);
 
-      for (const token of ["'__BUILD__'", '__PRECACHE__', '__NOTIFY__']) {
+      for (const token of ["'__BUILD__'", '__PRECACHE__', '__DEFERRED__', '__NOTIFY__']) {
         if (!source.includes(token)) this.error(`src/sw.js no longer contains ${token}`);
       }
       if (/\bexport\b/.test(notify)) this.error('src/sw-notify.js has an export the inliner did not strip');
       const filled = source
         .replace("'__BUILD__'", JSON.stringify(build))
-        .replace('__PRECACHE__', JSON.stringify(files, null, 2))
+        .replace('__PRECACHE__', JSON.stringify(precache, null, 2))
+        .replace('__DEFERRED__', JSON.stringify(deferred, null, 2))
         .replace('__NOTIFY__', notify);
       await writeFile(path.join(dist, 'sw.js'), filled);
-      this.info(`sw.js: ${files.length} files, build ${build}`);
+      this.info(`sw.js: ${precache.length} files precached, ${deferred.length} deferred, build ${build}`);
     },
   };
 }
@@ -173,7 +190,18 @@ export default defineConfig({
   // with until it is restarted, which is what a long dev session wants anyway.
   define: { __COMMIT__: JSON.stringify(commit()) },
   // React + Material UI make one ~200 kB (gzip) bundle; split routes with lazy() once sections grow.
-  build: { chunkSizeWarningLimit: 1000 },
+  build: {
+    chunkSizeWarningLimit: 1000,
+    rollupOptions: {
+      output: {
+        // The encoder in a chunk of its own, under a name the service worker
+        // can match (DEFERRED_PREFIX). It is already behind a dynamic import
+        // (src/ui/lib/video-import.js); this only fixes what it is called, so
+        // that a build can say which of its files is the one not to precache.
+        manualChunks: (id) => (id.includes('node_modules/mediabunny') ? 'video-encoder' : undefined),
+      },
+    },
+  },
   server: { port: 8080, strictPort: true },
   preview: { port: 8080, strictPort: true },
 });

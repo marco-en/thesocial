@@ -1,6 +1,6 @@
 # The Social — Design
 
-Status: draft · Last updated: 2026-12-22
+Status: draft · Last updated: 2026-12-26
 
 A serverless social network that runs entirely in the browser. Peers connect over
 WebRTC, store data in IndexedDB, and sign (and where needed, encrypt) everything
@@ -116,7 +116,7 @@ plain ES modules with no dependencies, loaded directly by Node and by the browse
 | [src/ui/App.jsx](../src/ui/App.jsx) | Providers and hash routes: `#/home`, `#/everyone`, `#/people`, `#/messages`, `#/messages/<id>` (one conversation, with a person or a group), `#/notifications`, `#/network`, `#/me`, `#/u/<id>`, `#/p/<author>/<id>` (a post and its thread) |
 | [src/ui/layout/](../src/ui/layout/) | App bar (with the notifications bell and its count), side navigation (wide screens), bottom navigation (phones); `NAV_ITEMS` lists the sections, `bottom: false` keeping one of them out of the phone's bar |
 | [src/ui/state/](../src/ui/state/) | Hooks over the services: `useServices`, `useViews` (derived data), `useNetworkState`, `usePublish`, `useToast`, `useWantAuthor` (ask for a log a placeholder is waiting for), `useEntry`/`useName`/`useSeedFromLink` (a post that came in a link), `useChats`/`useConversation` (conversations) and `useAttachmentUrl` (fetch and decrypt a DM's picture), `useNotices` (the rows, the bell's count and the read mark), `useEmitterVersion` (any core emitter → re-render), `usePersistentState` |
-| [src/ui/lib/](../src/ui/lib/) | Client-side image resizing (worker included), sizes and formats, sharing a link to a post, formatting helpers (`splitText`: the URLs and the mentions in a post's or a message's text, [NOTIFICATIONS.md](NOTIFICATIONS.md) §3.3) |
+| [src/ui/lib/](../src/ui/lib/) | Client-side image resizing (worker included), sizes and formats, sharing a link to a post, formatting helpers (`splitText`: the URLs and the mentions in a post's or a message's text, [NOTIFICATIONS.md](NOTIFICATIONS.md) §3.3) — and writing a video (§4.6): `video-record.js` the camera, `video-import.js` the encoder (the one dependency, behind a dynamic import), `mp4.js` the fragment boundaries, `video-sizes.js` the rules, `video-poster.js` the still and the decode check, `videos.js` the manifest and the signed body |
 | [src/ui/components/](../src/ui/components/) | Shared pieces: post card and its reply/rewisp/like/share buttons, feed and post lists, quote cards and placeholders, composer (posts, replies and quotes, in a card or a dialog), sharing a link to a post, profile form, devices and linking, backup and restore, avatars, follow and message buttons, text with its links and the people it names (`RichText`, shared by post cards and message bubbles), message bubbles and the conversation box, groups (making one, who is in it, adding, renaming, leaving), mute and block, notification rows, status dots, copy/code boxes |
 | [src/ui/pages/](../src/ui/pages/) | One component per section; the network section is split into cards |
 
@@ -896,25 +896,23 @@ no test watches the swap happen.
 
 ### 4.5 Video in posts
 
-*Release 1 of two, done. A client **accepts, stores, replicates, keeps, fetches and plays**
-a video; it cannot write one. `isPostBody` takes a `video` body, `VideoIndex`
-(`src/core/videos.js`) reads a manifest against the post that names it and makes its
-segments askable, the poster goes through the image path as an ordinary image, §7.4's
-storage policy is in place — video has its own class in the eviction order and what is kept
-of somebody else's is its opening — and the card plays: press play and the manifest, then
-every blob it names, is fetched, joined into one file and handed to `<video>`
-(`PostVideo.jsx`, `useVideo` in `src/ui/state/media.js`). What a followed author's video
-costs before anybody presses anything is a setting of its own (§7.4).*
+*Both releases done. A client **accepts, stores, replicates, keeps, fetches, plays — and
+writes** a video. `isPostBody` takes a `video` body, `VideoIndex` (`src/core/videos.js`)
+reads a manifest against the post that names it and makes its segments askable, the poster
+goes through the image path as an ordinary image, §7.4's storage policy is in place — video
+has its own class in the eviction order and what is kept of somebody else's is its opening
+— and the card plays: press play and the manifest, then every blob it names, is fetched,
+joined into one file and handed to `<video>` (`PostVideo.jsx`, `useVideo` in
+`src/ui/state/media.js`). What a followed author's video costs before anybody presses
+anything is a setting of its own (§7.4). The composer is §4.6.*
 
 *That order was the point. The field had to be accepted everywhere before anything wrote
 it, because §4's validation is exact and a rejected message turns every later message of
-that log into a permanent silent gap. **Release 2 is the composer** (§4.6), and it is the
-part that waits on a measurement rather than on a decision: the spike in
-`test/spike/video/` has still not been run on real devices, and §14 records what it
-settles, starting with whether video belongs here at all. Of §7.4's scheduling — a
-`playing` priority with a readahead window, rarest-first, the `bhave` frame — none is
-built: a video's blobs are asked for as one batch when a screen asks to play, and the
-exchange's own ordering decides the rest.*
+that log into a permanent silent gap. Of §7.4's scheduling — a `playing` priority with a
+readahead window, rarest-first, the `bhave` frame — none is built: a video's blobs are
+asked for as one batch when a screen asks to play, and the exchange's own ordering decides
+the rest. Nor is MSE: a clip is held whole before it plays (§4.5's "shortcut worth taking
+first"), which is what makes the write path above the only thing release 2 needed.*
 
 Video follows images (§4.1) wherever it can: the bytes never enter the log, the post
 carries references, and the bytes travel as content-addressed blobs that any peer can serve
@@ -948,7 +946,7 @@ post: {
 - **`poster` is an ordinary image variant** — same fields, same 350 KB display budget, same blob store, same transfer path, same eviction rules. The feed shows a poster where it would show an image, so a video nobody plays costs exactly one image.
 - **`thumb` is the inline placeholder of §4.1**, so a card has something to show before any byte arrives, and `width`/`height` reserve its box.
 - **`total` and `ms` sit in the signed post**, not only in the manifest. That is the point: a reader's client can refuse a video over the limits without fetching anything, and the card can say *"12 MB · 0:47"* before spending a byte. A feed that quietly spends someone's data allowance is the thing being avoided here, and only a signed number can be trusted to prevent it.
-- Limits, in `LIMITS` since release 1: `videoMs` 60 000, `videoBytes` 25 MB, `manifestBytes` 1 MB (the blob ceiling itself, as `zoomBytes` is), sides as for images. The first two are the subject of the open decision in §14, and they can still move freely — until release 2 writes the first video, after which **neither can move in either direction**. A lower cap rejects posts that already exist; a higher one lets a post be written that every client on the old cap rejects. Both make the gap of §4, so both are a two-release change from then on.
+- Limits, in `LIMITS` since release 1: `videoMs` 60 000, `videoBytes` 25 MB, `manifestBytes` 1 MB (the blob ceiling itself, as `zoomBytes` is), sides as for images. **The first two are now frozen**, because release 2 writes videos against them. A lower cap rejects posts that already exist; a higher one lets a post be written that every client on the old cap rejects. Both make the gap of §4, so moving either is a two-release change: a release that accepts the new bound, a wait, and only then a release that writes to it.
 - The manifest and the poster are different blobs with different declared sizes, so a post that gives them the same hash is refused. `thumb` is 16–1000 base64url characters, `alt` is optional and at most 420, and the field set is otherwise complete: every other key is required, since a video missing its poster or its duration is a card that cannot be drawn.
 
 **The manifest** is a blob like any other — fetched like any other, hash-checked like any
@@ -1052,9 +1050,9 @@ poster included — until Show.
 
 ### 4.6 Posting video (composer)
 
-*Designed, not built, and the only part of this document that depends on a dependency. The
-support figures below were checked in December 2026 and will move; re-check them before
-building.*
+*Built, both paths. It is the only part of this document that depends on a dependency, and
+the support figures below were checked in December 2026 and will move. What building it
+found, against what this section predicted, is at the end (§4.6.1).*
 
 Video is re-encoded on the device, for the two reasons images are (§4.2): re-muxing rebuilds
 the container, so GPS position, device serial and capture time do not survive it, and
@@ -1118,6 +1116,13 @@ So, in order:
 3. **`MediaRecorder` over a canvas `captureStream()`** — no library, works nearly everywhere Firefox for Android included, but real time (a 60 s clip costs 60 s of waiting) with `videoBitsPerSecond` as the only control.
 4. **Refused, with a reason** — which §4.2's composer already does for images it cannot handle, so the pattern and its translated strings exist.
 
+Tiers 1 and 2 are `src/ui/lib/video-import.js` and are the same code: whether the audio is
+copied or re-encoded is one option, and which happens is decided per file rather than per
+browser (§4.6.1). Tier 3 as a *conversion* is not built — a file this device cannot encode
+is refused with a reason rather than replayed in real time — but **recording** is, which is
+the same API doing the work that matters, and it covers the device that has no encoder as
+long as the clip is one being filmed rather than one already on disk.
+
 **Recording in the app needs none of this.** `MediaRecorder` on a constrained
 `getUserMedia` stream (`{ video: { width: 1280, height: 720, frameRate: 30 } }`,
 `videoBitsPerSecond` about 1.2 Mbps) is already compressed, already reduced, already
@@ -1140,6 +1145,65 @@ somebody watching a bar that will not move.
 on a mid-range Android and an iPhone; the tree-shaken bundle delta against the ~1 MB
 precached build; whether audio passthrough works on Safari before 26; and peak memory on a
 long source, because a phone killing the tab mid-encode is the failure that matters most.
+
+### 4.6.1 What building it found
+
+Three of those four are still open, because they need devices this was not built on, and
+`test/spike/video/` is still the harness for them. One is answered, and two things nobody
+listed turned out to matter more.
+
+- **The bundle delta is 770 kB raw, 197 kB gzipped**, against an app of about 300 kB
+  gzipped — tree-shaking does not reduce it, and narrowing the input formats to the video
+  containers changes it by nothing at all. That is too much to put on every install for a
+  thing only somebody importing a file ever needs, and too useful to fetch twice. So the
+  encoder is **one named chunk that the service worker knows about and does not precache**
+  (`assets/video-encoder-*`, vite.config.js): it is fetched the first time a file is
+  imported and kept in that build's own cache from then on, so a device that only records
+  pays nothing and a device that has imported once can import again with no network. It is
+  the one exception to "one cache per build, nothing opportunistic" in `src/sw.js`, and it
+  keeps that property rather than bending it — the list is fixed when the build is written.
+- **The library builds its workers out of `blob:` URLs**, and `worker-src 'self'` refuses
+  them. It surfaces as `Color/alpha merge worker error` in the middle of a conversion that
+  was going fine, on the built site only, because the dev server sends no policy. Mediabunny
+  ships a standalone worker bundle for exactly this, found through
+  `globalThis[Symbol.for('mediabunny:workerUrl')]`, so the fix was to serve that file from
+  our own origin rather than to let `blob:` workers into the policy for everything. This is
+  the second time a CSP directive has been what stood between video and working, after
+  `media-src blob:` in §4.5 — and the second time only the end-to-end scenario found it.
+- **The poster is taken from the clip's own output, not from the source file**, which was
+  not the plan and is better than it. It makes one step out of two paths; it gives the
+  poster the dimensions the card will reserve; and loading those bytes in a `<video>` is the
+  only check there is that *the file a reader will join* decodes at all. A reader's refusal
+  of a video is final (§4.5), so a browser whose recorder or muxer wrote something unplayable
+  is caught on the device that wrote it instead of by everybody who follows it. The size the
+  frames decode at is then what the post and the manifest both declare, which removes the
+  one disagreement no reader could have caught: a post and a manifest that agree with each
+  other and not with the pixels.
+- **Fragment sizes came out as predicted**, which is the claim §4.5 rests on: a conversion
+  at 1.2 Mbps with the keyframe interval equal to the fragment duration produces fragments
+  of a few hundred kilobytes, well inside `MAX_BLOB_BYTES`, and `mp4.js` finds their
+  boundaries in the muxer's output without re-splitting anything. The check that none
+  exceeds the blob ceiling is in `buildManifest` all the same, because a bitrate is a
+  request and a ceiling is a rule.
+- **Recording needed one thing the design did not mention.** `MediaRecorder` is asked for
+  data every 500 ms rather than every 2 s, and the chunks are grouped into segments
+  afterwards (`groupChunks`). Grouping is what lets a segment be closed on bytes as well as
+  on time, and it is what lets a two-second clip still have an initialisation piece *and* a
+  media segment, which a manifest requires. A timeslice bounds duration; only grouping
+  bounds size.
+
+What is written, then: `video-record.js` (the camera, tier 1), `video-import.js` (the
+encoder, tiers 1–2), `mp4.js` (promoted out of the spike), `video-sizes.js` (the rules, pure
+and tested in Node), `video-poster.js` (the still, and the decode check), and `videos.js`
+(the manifest, the blobs and the signed body). `test/video-compose.test.js` checks what the
+builder writes against the real `parseManifest` and `isValidBody` rather than against a copy
+of them, and the end-to-end scenario takes a clip through the real composer in one tab —
+re-encoded, cut up, described, published — and plays it in the other. Its source is recorded
+from a canvas rather than from a camera, because **headless Chrome has no camera to grant**:
+`getUserMedia` stalls there instead of answering either way, whatever
+`--use-fake-device-for-media-stream` promises, so the recorder itself is checked only as far
+as opening it. Everything downstream of the pieces is shared, and that is what the run
+covers.
 
 ## 5. Discovery and signaling
 
@@ -1787,7 +1851,7 @@ Milestones:
     build still lands on a single reload, because the page takes a waiting worker itself
     rather than waiting to be fully closed. Not built alongside: an install prompt of our
     own.
-14. **Video** (§4.5, §4.6, §7.4): release 1 done, release 2 not. A video is a manifest blob plus
+14. **Video** (§4.5, §4.6, §7.4): **both releases done**. A video is a manifest blob plus
     segments that each fit the existing 1 MB blob ceiling, so the wire protocol is unchanged
     and the work is in policy: a keep rule that holds the opening rather than the whole, a
     class of its own in the eviction order, a prefetch setting of its own — all built — and
@@ -1814,11 +1878,18 @@ Milestones:
     order that holds whatever bytes happen to be here, and a player that concatenates
     fragments are all indifferent to which library writes them — and the end-to-end scenario
     proves the last of those against a real recorded clip rather than against the
-    assumption. What the numbers do decide is **release 2**, the composer (§4.6): recording
-    in the app before importing a file, and the library that does it. MSE playback, a
-    `playing` priority with its readahead window, and the `bhave` frame can all follow.
-    Whether any of it ships is the open decision below, and it is now a decision about
-    whether people may *post* video — they can already watch it.
+    assumption. **Release 2 is now complete too**: the composer (§4.6), both of its paths —
+    recording with `MediaRecorder`, which needs no dependency, and importing a file through
+    WebCodecs and mediabunny, which is the one dependency in the data path and is not
+    precached (§4.6.1). `LIMITS.videoMs` and `LIMITS.videoBytes` are frozen from here, since
+    posts are now written against them (§4.5). What is still not built, and all of it
+    optional: MSE playback, a `playing` priority with its readahead window, rarest-first
+    outside it, an endgame, and the `bhave` bitmap. Three of §4.6's four measurements are
+    also still open, because they need a mid-range Android and an iPhone rather than a
+    development machine — encode time, thermals, peak memory, and whether audio passes
+    through on Safari before 26. The code takes either answer: audio is copied where the
+    container accepts it, re-encoded where there is an encoder, and the clip is silent and
+    says so where there is neither.
 15. **Mentions and notifications** ([NOTIFICATIONS.md](NOTIFICATIONS.md)): designed,
     settled and **done, all five stages**. What is built is
     the half that needed nothing from anybody: a **notifications screen** at
@@ -1894,22 +1965,30 @@ Milestones:
   buys the count and costs the target a list of who blocked them, permanently. Shipping both,
   with Mute first in the menu and the count weighed over hop 1 only, is the position taken
   here rather than a settled answer; so is the default threshold of 2.
-- **Whether there is video at all** (§4.5): the design works, and it works for *short clips* —
+- **Whether there is video at all** (§4.5): **decided — there is.** Both halves are built,
+  and the reasoning that framed this as a question still holds: it works for *short clips* —
   a minute, 25 MB — not for video in any larger sense. Beyond that the storage ceiling, the
   author's upload, and the promise that followers carry you all fail together, and no amount
   of segmenting repairs them; hosting real video needs somebody volunteering storage and
-  bandwidth, which is a server with a different name. So the decision is not "video or no
-  video" but whether a 60-second ceiling is a feature or a disappointment, and whether the
-  first dependency in the data path (§4.6) is worth paying for it. Shipping nothing is a
-  defensible answer and should stay on the table — though it is now narrower than it was,
-  since release 1 is done and costs no dependency: a client already plays what it is given.
-  What is left to decide is whether people may *post* video from here, which is the half
-  that needs the encoder.
-- **Which codecs** (§4.6): H.264 and AAC play everywhere and are patent-encumbered, which for
-  a network nobody owns is a real objection and not a theoretical one. VP9 or AV1 with Opus
-  are royalty-free and smaller, with weaker coverage on Apple's media-source path. There is
-  no option that is both free and universal, so this is a choice about which cost to accept,
-  and it should be made on purpose rather than by whichever encoder answered first.
+  bandwidth, which is a server with a different name. So what was decided is that a
+  60-second ceiling is a feature, and that one dependency is worth paying for it — paid for
+  as narrowly as it could be: it is in `src/ui/lib` and not in `core` or `net`, it is behind
+  a dynamic import, it is not precached, and recording a clip never loads it at all (§4.6.1).
+  The limits are frozen now (§4.5), which is the part of this decision that cannot be taken
+  back cheaply.
+- **Which codecs** (§4.6): still open, and now open with the defaults visible rather than in
+  the abstract. H.264 and AAC play everywhere and are patent-encumbered, which for a network
+  nobody owns is a real objection and not a theoretical one. VP9 or AV1 with Opus are
+  royalty-free and smaller, with weaker coverage on Apple's media-source path. There is no
+  option that is both free and universal, so this is a choice about which cost to accept.
+  What the two paths do today, and what either could be told to do instead in a line:
+  **recording** prefers VP9 then VP8 with Opus in WebM and falls back to H.264 in MP4 where
+  that is all the browser offers, which is Safari — the royalty-free pair wherever the device
+  has one, taken as the position until somebody decides otherwise. **Importing** sets no
+  codec at all and lets the conversion pick what this device can encode into a fragmented
+  MP4, which in practice is H.264 (`avc1.64001e` on the machine this was written on). That
+  asymmetry is not a decision; it is two defaults, and the choice should still be made on
+  purpose.
 - **Whether a video may also be a torrent** (§4.5): the trackers already borrowed for
   signaling (§5) are the torrent network used for introduction, which costs nothing and
   carries no bytes. Letting an author *additionally* publish a video as a torrent — a magnet

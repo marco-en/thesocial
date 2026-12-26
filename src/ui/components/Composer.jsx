@@ -12,6 +12,14 @@
 // be posted; the original file never leaves it. The text and the attached
 // images are kept per draft while you visit other sections, or close the
 // dialog.
+//
+// A video is the same bargain and a longer one (§4.5, §4.6). It arrives the
+// same three ways, or from the camera, and it is re-encoded here too — which
+// for video takes minutes rather than a moment, so it has a progress bar and a
+// cancel button, and its draft survives leaving the section. A post carries
+// **either** pictures **or** one video, never both: four videos in a card is a
+// layout problem, a bandwidth problem, and an autoplay pattern this project
+// exists not to adopt.
 
 import { useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
@@ -24,6 +32,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
+import LinearProgress from '@mui/material/LinearProgress';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
@@ -32,22 +41,29 @@ import AddPhotoAlternateOutlinedIcon from '@mui/icons-material/AddPhotoAlternate
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import CloseIcon from '@mui/icons-material/Close';
+import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
+import VideocamOutlinedIcon from '@mui/icons-material/VideocamOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import { LIMITS, MAX_MESSAGE_BYTES } from '../../core/feed.js';
 import { canonicalize, randomId, utf8 } from '../../core/encoding.js';
 import { imagesOf } from '../../core/images.js';
+import { videoOf } from '../../core/videos.js';
 import { useMe, useServices } from '../state/services.jsx';
 import { useViews } from '../state/views.jsx';
 import { usePublish } from '../state/actions.js';
 import { useToast } from '../state/toast.jsx';
 import { usePersistentState } from '../state/usePersistentState.js';
 import { draftImages, useDraftImages } from '../state/draftImages.js';
+import { draftVideo, useDraftVideo } from '../state/draftVideo.js';
 import { useI18n, useT } from '../i18n/index.jsx';
-import { imageMessage } from '../i18n/errors.js';
+import { errorMessage, imageMessage } from '../i18n/errors.js';
 import { imageEntry, preparedBytes, prepareImage } from '../lib/images.js';
+import { prepareVideo, preparedVideoBytes, videoEntry } from '../lib/videos.js';
+import { canUseCamera, recordingSupport } from '../lib/video-record.js';
 import { resolveMentions } from '../lib/mentions.js';
 import { MentionComplete, useMentionComplete } from './MentionComplete.jsx';
 import { QuoteCard, refOf } from './thread.jsx';
+import { VideoRecorder } from './VideoRecorder.jsx';
 
 const COUNTER_FROM = 500; // show characters left once fewer than this remain
 const EMPTY_PICKED = [];
@@ -61,14 +77,24 @@ const KINDS = {
   quote: { label: 'composer.quote', placeholder: 'composer.quotePlaceholder', submit: 'composer.rewisp' },
 };
 
-/** Bytes of every image version in your own posts, replies included: this is about the device, not the feed. */
-function useOwnImageBytes() {
+/**
+ * Bytes of your own media in your own posts, replies included: this is about
+ * the device, not the feed.
+ *
+ * Every version of every image, and for a video the manifest, the poster and
+ * every segment — the whole of what it costs. Your own videos are the class
+ * nothing evicts, so they are also what can push the store past its ceiling
+ * (DESIGN.md §9), which makes this the one number that says so before it does.
+ */
+function useOwnMediaBytes() {
   const me = useMe();
   const views = useViews();
   return useMemo(() => {
     let total = 0;
     for (const entry of [...views.postsBy(me), ...views.repliesBy(me)]) {
       for (const image of imagesOf(entry.msg)) total += image.bytes + (image.zoom?.bytes ?? 0);
+      const video = videoOf(entry.msg);
+      if (video) total += video.total + video.bytes + video.poster.bytes;
     }
     return total;
   }, [views, me]);
@@ -91,18 +117,22 @@ export function Composer({ replyTo = null, quote = null, onDone, embedded = fals
   const kind = replyTo ? 'reply' : quote ? 'quote' : 'post';
   const draftKey = replyTo || quote ? `${kind}:${(replyTo ?? quote).id}` : 'post';
   const draft = draftImages(draftKey);
+  const videos = draftVideo(draftKey);
   const [text, setText] = usePersistentState(`draft:${draftKey}`, '');
   const [sensitive, setSensitive] = usePersistentState(`draft:sensitive:${draftKey}`, false);
   // Who was named while writing, beside the text and the images (§3.4). Where
   // each name sits in the text is nobody's business until submit.
   const [picked, setPicked] = usePersistentState(`draft:mentions:${draftKey}`, EMPTY_PICKED);
   const items = useDraftImages(draftKey);
+  const video = useDraftVideo(draftKey);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [altFor, setAltFor] = useState(null); // id of the image whose description is being edited
+  const [altVideo, setAltVideo] = useState(false);
+  const [recording, setRecording] = useState(false);
   const fileInput = useRef(null);
   const textInput = useRef(null);
-  const ownBytes = useOwnImageBytes();
+  const ownBytes = useOwnMediaBytes();
   // The people already in what is being answered, the one being answered first:
   // most mentions are written in a reply and name somebody in it (§3.4).
   const chain = useMemo(() => {
@@ -114,14 +144,77 @@ export function Composer({ replyTo = null, quote = null, onDone, embedded = fals
   const mention = useMentionComplete({ text, setText, inputRef: textInput, picked, setPicked, chain });
 
   const left = LIMITS.postLength - text.length;
-  const processing = items.some((item) => item.status === 'processing');
-  const draftBytes = items.reduce((n, item) => n + (item.prepared ? preparedBytes(item.prepared) : 0), 0);
-  const canPost = !busy && !processing && (text.trim().length > 0 || items.length > 0);
+  const processing = items.some((item) => item.status === 'processing') || (video !== null && video.status !== 'ready');
+  const draftBytes =
+    items.reduce((n, item) => n + (item.prepared ? preparedBytes(item.prepared) : 0), 0) +
+    (video?.prepared ? preparedVideoBytes(video.prepared) : 0);
+  const hasMedia = items.length > 0 || video !== null;
+  const canPost = !busy && !processing && (text.trim().length > 0 || hasMedia);
+  // Asked once: a browser does not grow a camera or a recorder mid-session.
+  const canRecord = useMemo(() => canUseCamera() && recordingSupport().ok, []);
+
+  /**
+   * Prepare a clip, from the camera or from a file, and keep it in the draft
+   * while it happens (§4.6). The encode is the long part and reports progress;
+   * hashing, cutting and the poster are the short one and do not.
+   */
+  const addVideo = async (produced, { id, controller }) => {
+    try {
+      if (!videos.update(id, { status: 'preparing', progress: null })) return; // removed while encoding
+      const prepared = await prepareVideo(produced);
+      if (controller.signal.aborted) return;
+      const posterUrl = URL.createObjectURL(new Blob([prepared.poster.bytes], { type: prepared.poster.type }));
+      videos.update(id, { status: 'ready', prepared, posterUrl, notes: prepared.notes });
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        videos.clear();
+        toast(t('composer.videoFailed', { reason: errorMessage(t, err) }), 'error');
+      }
+    }
+  };
+
+  /** A file the person picked: encoded here, on this device, before it can be posted. */
+  const importFile = (file) => {
+    const id = randomId(8);
+    const controller = new AbortController();
+    videos.set({ id, name: file.name || t('composer.unnamedVideo'), status: 'encoding', progress: 0, prepared: null, posterUrl: null, alt: '', notes: [], controller });
+    // Loaded here and only here: a device that only ever records never
+    // downloads the encoder (§4.6).
+    import('../lib/video-import.js')
+      .then(({ importVideo }) =>
+        importVideo(file, {
+          signal: controller.signal,
+          onProgress: (fraction) => videos.update(id, { progress: fraction }),
+        }),
+      )
+      .then(
+        (produced) => addVideo(produced, { id, controller }),
+        (err) => {
+          if (controller.signal.aborted || err?.code === 'video.cancelled') return;
+          videos.clear();
+          toast(t('composer.videoFailed', { reason: errorMessage(t, err) }), 'error');
+        },
+      );
+  };
 
   const addFiles = (fileList) => {
     const files = [...fileList];
+    const clip = files.find((file) => file.type.startsWith('video/'));
     const images = files.filter((file) => file.type.startsWith('image/'));
-    if (images.length < files.length) toast(t('composer.onlyImages'), 'warning');
+    // A post carries either pictures or one video (§4.5), so the two are not
+    // offered together rather than being refused afterwards.
+    if (clip && (images.length || draft.get().length)) {
+      toast(t('composer.eitherOr'), 'warning');
+    } else if (clip) {
+      if (videos.get()) toast(t('composer.oneVideo'), 'warning');
+      else importFile(clip);
+      return;
+    }
+    if (images.length && videos.get()) {
+      toast(t('composer.eitherOr'), 'warning');
+      return;
+    }
+    if (images.length < files.length && !clip) toast(t('composer.onlyImages'), 'warning');
     const room = LIMITS.images - draft.get().length;
     if (images.length > room) toast(t('composer.upToImages', { count: LIMITS.images }), 'warning');
     for (const file of images.slice(0, Math.max(0, room))) {
@@ -167,8 +260,12 @@ export function Composer({ replyTo = null, quote = null, onDone, embedded = fals
       const named = resolveMentions(trimmed, picked);
       if (named.length) body.mentions = named;
     }
+    const clip = videos.get();
     if (attached.length) {
       body.images = attached.map((item) => imageEntry(item.prepared, item.alt));
+      if (sensitive) body.sensitive = true;
+    } else if (clip?.status === 'ready') {
+      body.video = videoEntry(clip.prepared, clip.alt);
       if (sensitive) body.sensitive = true;
     }
     // Each reference costs about 240 bytes of the 16 KB a message may take
@@ -186,15 +283,20 @@ export function Composer({ replyTo = null, quote = null, onDone, embedded = fals
         await blobs.put(prepared.display.hash, prepared.display.bytes);
         if (prepared.zoom) await blobs.put(prepared.zoom.hash, prepared.zoom.bytes);
       }
+      // The manifest first of all, then the segments and the poster: a peer
+      // that has the post can find nothing else about the video without it
+      // (§4.5), and `prepared.blobs` is already in that order.
+      if (body.video) for (const blob of clip.prepared.blobs) await blobs.put(blob.hash, blob.bytes);
       if (await publish('post', body)) {
         setText('');
         setSensitive(false);
         setPicked(EMPTY_PICKED);
         draft.clear();
+        videos.clear();
         onDone?.();
       }
     } catch (err) {
-      toast(t('composer.couldNotSaveImages', { reason: err.message }), 'error');
+      toast(t(body.video ? 'composer.couldNotSaveVideo' : 'composer.couldNotSaveImages', { reason: err.message }), 'error');
     } finally {
       setBusy(false);
     }
@@ -284,19 +386,40 @@ export function Composer({ replyTo = null, quote = null, onDone, embedded = fals
           {t('composer.gifNote')}
         </Typography>
       )}
+      {video && <DraftVideo draft={videos} item={video} onAlt={() => setAltVideo(true)} />}
 
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', borderTop: 1, borderColor: 'divider', pt: 1, mt: 1 }}>
-        <Tooltip title={t('composer.addImagesHint')}>
+        <Tooltip title={t('composer.addMediaHint')}>
           <span>
-            <IconButton aria-label={t('composer.addImages')} className="attach" onClick={() => fileInput.current.click()} disabled={items.length >= LIMITS.images} sx={{ ml: -1 }}>
+            <IconButton
+              aria-label={t('composer.addMedia')}
+              className="attach"
+              onClick={() => fileInput.current.click()}
+              disabled={items.length >= LIMITS.images || video !== null}
+              sx={{ ml: -1 }}
+            >
               <AddPhotoAlternateOutlinedIcon />
             </IconButton>
           </span>
         </Tooltip>
+        {canRecord && (
+          <Tooltip title={t('composer.recordHintShort')}>
+            <span>
+              <IconButton
+                aria-label={t('composer.record')}
+                className="record"
+                onClick={() => setRecording(true)}
+                disabled={video !== null || items.length > 0}
+              >
+                <VideocamOutlinedIcon />
+              </IconButton>
+            </span>
+          </Tooltip>
+        )}
         <input
           ref={fileInput}
           type="file"
-          accept="image/*"
+          accept="image/*,video/*"
           multiple
           hidden
           className="image-input"
@@ -305,7 +428,7 @@ export function Composer({ replyTo = null, quote = null, onDone, embedded = fals
             event.target.value = '';
           }}
         />
-        {items.length > 0 && (
+        {hasMedia && (
           <Button
             size="small"
             className="sensitive-toggle"
@@ -321,7 +444,7 @@ export function Composer({ replyTo = null, quote = null, onDone, embedded = fals
         )}
         <Typography variant="caption" color="text.secondary" className="image-total" sx={{ mr: 'auto', display: { xs: 'none', sm: 'block' } }}>
           {ownBytes + draftBytes > 0
-            ? t('composer.yourImages', { size: fmt.size(ownBytes) }) +
+            ? t('composer.yourMedia', { size: fmt.size(ownBytes) }) +
               (draftBytes ? ` · ${t('composer.addsThis', { size: fmt.size(draftBytes) })}` : '')
             : t('composer.sendHint')}
         </Typography>
@@ -333,6 +456,31 @@ export function Composer({ replyTo = null, quote = null, onDone, embedded = fals
         </Button>
       </Stack>
       {altItem && <AltDialog draft={draft} item={altItem} onClose={() => setAltFor(null)} />}
+      {altVideo && video?.status === 'ready' && (
+        <AltDialog draft={videos} item={{ id: video.id, previewUrl: video.posterUrl, alt: video.alt }} onClose={() => setAltVideo(false)} video />
+      )}
+      {recording && (
+        <VideoRecorder
+          onClose={() => setRecording(false)}
+          onCaptured={(produced) => {
+            setRecording(false);
+            const id = randomId(8);
+            const controller = new AbortController();
+            videos.set({
+              id,
+              name: t('composer.recordedClip'),
+              status: 'preparing',
+              progress: null,
+              prepared: null,
+              posterUrl: null,
+              alt: '',
+              notes: produced.notes ?? [],
+              controller,
+            });
+            addVideo(produced, { id, controller });
+          }}
+        />
+      )}
     </Box>
   );
 
@@ -389,7 +537,85 @@ function DraftImage({ draft, item, index, count, onAlt }) {
   );
 }
 
-function AltDialog({ draft, item, onClose }) {
+/**
+ * The clip attached to this draft, while it is being made and once it is
+ * (§4.6). A post carries one, so this is one card rather than a grid: the
+ * poster where an image's preview would be, the length and the size from the
+ * numbers the post will sign, and — because this is the first thing in the app
+ * that takes minutes — a bar and a cancel button that works at any point.
+ */
+function DraftVideo({ draft, item, onAlt }) {
+  const { t, fmt } = useI18n();
+  const ready = item.status === 'ready';
+  const overlay = { bgcolor: 'rgba(0, 0, 0, 0.6)', color: '#fff', '&:hover': { bgcolor: 'rgba(0, 0, 0, 0.8)' } };
+  return (
+    <Box
+      className="draft-video"
+      data-status={item.status}
+      sx={{ position: 'relative', mt: 1, borderRadius: 1, overflow: 'hidden', border: 1, borderColor: 'divider', bgcolor: 'action.hover' }}
+    >
+      {item.posterUrl ? (
+        <Box sx={{ position: 'relative' }}>
+          <Box component="img" src={item.posterUrl} alt={item.alt || ''} sx={{ display: 'block', width: '100%', maxHeight: 280, objectFit: 'contain', bgcolor: 'common.black' }} />
+          <Box sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', pointerEvents: 'none' }}>
+            <PlayArrowRoundedIcon sx={{ fontSize: 56, color: '#fff', filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.6))' }} />
+          </Box>
+        </Box>
+      ) : (
+        <Stack spacing={1} sx={{ p: 2 }}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <CircularProgress size={20} />
+            <Typography variant="body2" color="text.secondary" className="video-status">
+              {t(item.status === 'encoding' ? 'composer.videoEncoding' : 'composer.videoPreparing', { name: item.name })}
+            </Typography>
+          </Stack>
+          {/* Determinate while the encoder reports, indeterminate where the
+              step cannot say — never a bar that sits still and means nothing. */}
+          {item.progress === null ? (
+            <LinearProgress className="video-progress" />
+          ) : (
+            <LinearProgress variant="determinate" value={Math.round(item.progress * 100)} className="video-progress" />
+          )}
+        </Stack>
+      )}
+
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', p: 1 }}>
+        {ready && (
+          <Typography variant="caption" color="text.secondary" className="video-size">
+            {t('video.sizeAndLength', { size: fmt.size(item.prepared.total), length: fmt.duration(item.prepared.ms) })}
+          </Typography>
+        )}
+        {item.notes?.includes('trimmed') && (
+          <Typography variant="caption" color="warning.main" className="video-trimmed">
+            {t('composer.videoTrimmed', { seconds: LIMITS.videoMs / 1000 })}
+          </Typography>
+        )}
+        {item.notes?.includes('silent') && (
+          <Typography variant="caption" color="warning.main" className="video-silent">
+            {t('composer.videoSilent')}
+          </Typography>
+        )}
+        {ready && (
+          <Button size="small" className="alt-button" onClick={onAlt} sx={{ ml: 'auto', minWidth: 0, px: 0.75, fontSize: '0.7rem', fontWeight: 700 }}>
+            {t(item.alt ? 'composer.altSet' : 'composer.altAdd')}
+          </Button>
+        )}
+      </Stack>
+
+      <IconButton
+        size="small"
+        aria-label={t(ready ? 'composer.removeVideo' : 'composer.cancelVideo')}
+        className="remove"
+        onClick={() => draft.clear()}
+        sx={{ position: 'absolute', top: 4, right: 4, p: 0.25, ...overlay }}
+      >
+        <CloseIcon fontSize="small" />
+      </IconButton>
+    </Box>
+  );
+}
+
+function AltDialog({ draft, item, onClose, video = false }) {
   const { t, fmt } = useI18n();
   const [alt, setAlt] = useState(item.alt);
   const save = (event) => {
@@ -401,7 +627,7 @@ function AltDialog({ draft, item, onClose }) {
   };
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm" className="alt-dialog" slotProps={{ paper: { component: 'form', onSubmit: save } }}>
-      <DialogTitle>{t('composer.describeImage')}</DialogTitle>
+      <DialogTitle>{t(video ? 'composer.describeVideo' : 'composer.describeImage')}</DialogTitle>
       <DialogContent>
         {item.previewUrl && (
           <Box component="img" src={item.previewUrl} alt="" sx={{ display: 'block', maxWidth: '100%', maxHeight: 240, mx: 'auto', mb: 2, borderRadius: 1 }} />
@@ -411,12 +637,12 @@ function AltDialog({ draft, item, onClose }) {
           name="alt"
           value={alt}
           onChange={(event) => setAlt(event.target.value)}
-          placeholder={t('composer.altPlaceholder')}
+          placeholder={t(video ? 'composer.altVideoPlaceholder' : 'composer.altPlaceholder')}
           multiline
           minRows={2}
           fullWidth
           helperText={`${fmt.number(alt.length)} / ${fmt.number(LIMITS.altLength)}`}
-          slotProps={{ htmlInput: { maxLength: LIMITS.altLength, 'aria-label': t('composer.altLabel') } }}
+          slotProps={{ htmlInput: { maxLength: LIMITS.altLength, 'aria-label': t(video ? 'composer.altVideoLabel' : 'composer.altLabel') } }}
         />
       </DialogContent>
       <DialogActions>

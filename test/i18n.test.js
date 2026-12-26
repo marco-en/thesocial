@@ -452,6 +452,7 @@ test('every message renders without leaving a placeholder or a stray tag', () =>
     max: 8,
     length: 43,
     ready: 28,
+    seconds: 60,
     size: 1.5,
     total: '12 MB',
     cached: '3 MB',

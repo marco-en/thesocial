@@ -12,6 +12,18 @@
 //   which is the failure that makes an app shell load an index.html pointing at
 //   assets that are no longer there.
 //
+//   One exception, and it keeps that property rather than bending it: the
+//   video encoder (DESIGN.md §4.6) is a named file *of this build*, listed in
+//   DEFERRED below, which the install deliberately does not fetch. About 200 kB
+//   gzipped against an app of some 300, for a thing only somebody importing a
+//   video file ever needs — recording one needs none of it, and on a phone
+//   recording is the common case. So it is fetched the first time it is asked
+//   for and kept in this build's own cache from then on, which means an
+//   installed copy that has imported once can do it again with no network, and
+//   one that never has pays nothing. It is still exactly one build's files in
+//   one build's cache: the list is fixed when the build is written, and a name
+//   that is not on it is still never kept.
+//
 //   Never skipWaiting or claim on its own. Claiming would swap the cache under
 //   a running page, and Vite's lazily loaded chunks (the image viewer, the
 //   language catalogues) are fetched *during* the session: a page that started
@@ -39,6 +51,8 @@ __NOTIFY__
 
 const BUILD = '__BUILD__';
 const PRECACHE = __PRECACHE__;
+// Of this build, and fetched only if something asks for it (see above).
+const DEFERRED = __DEFERRED__;
 
 const CACHE = `the-social/${BUILD}`;
 // The scope root: this file sits beside index.html, so everything the app owns
@@ -160,8 +174,27 @@ self.addEventListener('fetch', (event) => {
 
   // Everything else the app owns: the build's own files, which are either
   // fingerprinted (assets/) or fixed names we precached. A miss means a file
-  // this build does not know about, so it goes to the network and is not kept.
-  event.respondWith(caches.match(target.origin + target.pathname).then((hit) => hit ?? fetch(request)));
+  // this build does not know about, so it goes to the network and is not kept
+  // — unless it is one this build deliberately left for later, which is kept
+  // the first time it is asked for.
+  const path = target.origin + target.pathname;
+  const deferred = DEFERRED.map(url).includes(path);
+  event.respondWith(
+    caches.match(path).then(
+      (hit) =>
+        hit ??
+        fetch(request).then((response) => {
+          // Only a real answer, and only into this build's own cache: a 404
+          // from a host that has moved on must not be what an installed copy
+          // remembers.
+          if (deferred && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put(path, copy));
+          }
+          return response;
+        }),
+    ),
+  );
 });
 
 // A waiting worker activates on its own once the app is fully closed — which,

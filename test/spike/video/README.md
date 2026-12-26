@@ -1,9 +1,16 @@
 # Video spike — Stage 0
 
-Throwaway. It exists to answer the questions [DESIGN.md](../../../docs/DESIGN.md) §4.6 says
-to answer **before** anything in §4.5 is built, because the answers can reshape the field set
-of a `video` post body — and that field set cannot be revised cheaply once a release accepts
-it (§4, the two-release rule).
+**Both releases are now built** (§4.5, §4.6), so this no longer gates anything: the field
+set is frozen, and so are `LIMITS.videoMs` and `LIMITS.videoBytes`. What it is still for is
+the three measurements the composer was built without, because they need devices rather
+than a development machine — encode time, thermals and peak memory on a mid-range Android
+and an iPhone, and whether audio passes through on Safari before 26. The app takes either
+answer to the last one (DESIGN.md §4.6.1); what the numbers would change is advice, and
+whether tier 3 of §4.6 — a real-time replay for devices with no encoder — is worth building.
+
+Originally it existed to answer those questions **before** anything was built, because the
+answers could reshape the field set of a `video` post body, and that field set cannot be
+revised cheaply once a release accepts it (§4, the two-release rule).
 
 Nothing here runs under `npm test`: the Node test glob is `test/*.test.js`, and this needs a
 real file, a real device and somebody reading numbers.
@@ -68,12 +75,20 @@ The point is the spread, not any single number:
 
 ## Writing the results down
 
-Paste each device's JSON report into §4.6, replacing *"Every number below is a proposal, not
-a measurement."* Then resolve what the numbers resolve:
+Paste each device's JSON report into §4.6.1, beside what building it already found. Then
+resolve what the numbers still resolve:
 
-- §14, **whether there is video at all** — chiefly the encode time and output size.
-- §14, **which codecs** — what the conversion actually chose when `codec` was left unset.
-- §4.5's `LIMITS` proposals, and the fragment duration.
+- whether importing a file is honest on a phone, or whether it should say so and offer the
+  camera instead — chiefly `timesRealtime` and `heapGrowthMb`.
+- §14, **which codecs** — what the conversion chose when `codec` was left unset, on a
+  device that is not the one this was written on.
+- whether tier 3 of §4.6 is worth building: a real-time replay for a device with no
+  encoder at all, Firefox for Android being the one in the table.
 
-If the numbers are bad, amending §4.5 with them and closing §14 the other way is a complete
-outcome. That is what a spike is for.
+What the numbers can no longer change is `LIMITS.videoMs`, `LIMITS.videoBytes` or the
+field set. Those are frozen now that posts are written against them (§4.5); moving one is
+two releases with a wait between them, not an edit.
+
+If the numbers are bad, they can no longer close §14 the other way — the limits are frozen
+and posts exist against them. What they can still do is say which devices this is honest
+about, and that is worth writing down wherever it is found.

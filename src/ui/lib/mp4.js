@@ -1,8 +1,10 @@
-// Walks a fragmented MP4 and reports where its segments are.
+// Walking a fragmented MP4 and finding where its segments are (DESIGN.md
+// §4.5, §4.6).
 //
-// This is the part of the spike that answers a question the design asserts:
-// §4.6 claims "the fragment boundaries *are* the segment boundaries", which is
-// only true if the boundaries can actually be found in the muxer's output.
+// Promoted out of test/spike/video/mp4.js, which is where it was written to
+// check a claim §4.6 makes: "the fragment boundaries *are* the segment
+// boundaries". That is only true if the boundaries can be found in the muxer's
+// output, which is what this finds.
 //
 // An ISO base media box is  size (u32 BE) | type (4 chars) | payload, with
 // size 1 meaning a 64-bit size follows the type, and size 0 meaning "to the
@@ -16,8 +18,7 @@
 // so the init segment is everything before the first `moof`, and a media
 // segment is one `moof` and everything after it up to the next `moof`.
 //
-// If this file survives the spike it belongs in src/ui/lib/ beside the image
-// encoder, not here.
+// Pure: no DOM, so test/video-compose.test.js checks it in Node.
 
 /** Every top-level box: { type, start, end, size }. Throws on a malformed one. */
 export function boxes(bytes) {
@@ -48,7 +49,7 @@ export function boxes(bytes) {
 }
 
 /**
- * Cut a fragmented MP4 into the pieces §4.5 would store:
+ * Cut a fragmented MP4 into the pieces §4.5 stores:
  * { init: Uint8Array, segments: Uint8Array[], layout }.
  *
  * `layout` is the box sequence, so a file that is not fragmented the way we
@@ -73,9 +74,9 @@ export function join(init, segments) {
   const out = new Uint8Array(total);
   out.set(init, 0);
   let offset = init.length;
-  for (const segment of segments) {
-    out.set(segment, offset);
-    offset += segment.length;
+  for (const piece of segments) {
+    out.set(piece, offset);
+    offset += piece.length;
   }
   return out;
 }

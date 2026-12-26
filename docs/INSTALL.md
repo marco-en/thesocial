@@ -112,6 +112,15 @@ makes an app shell load an `index.html` pointing at assets that no longer exist.
 uses `cache.addAll`, which is all-or-nothing: a single failed file leaves the previous
 worker in place rather than installing half an app.
 
+One file of a build is deliberately left out of that install and fetched only if it is
+ever wanted: the video encoder, `assets/video-encoder-*`, about 200 kB gzipped against an
+app of some 300 ([DESIGN.md](DESIGN.md) §4.6.1). Only somebody importing a video file
+needs it — recording one does not — so it is fetched the first time it is asked for and
+kept in that same build's cache from then on. The property above is kept rather than bent:
+the list of such files is fixed when the build is written (`DEFERRED` in `dist/sw.js`), so
+a name that is not on it is still never kept, and what the cache holds is still one
+build's files and nothing else.
+
 **The worker never claims a page; the page takes the worker.** Claiming would swap the
 cache under a running page, and that is not hypothetical here: the language catalogues and
 the image viewer are lazily loaded `import()` chunks fetched *during* a session, so a page
@@ -199,7 +208,13 @@ all three are the kind of failure that is invisible:
   simply cannot be installed.
 - **`worker-src 'self'`** — the service worker and the image worker would fall back
   through `child-src` to `script-src 'self'`, which allows them, but that fallback chain
-  has differed between browsers and a worker that fails to register fails silently.
+  has differed between browsers and a worker that fails to register fails silently. It is
+  also the directive the video encoder has to be served around: mediabunny builds its
+  workers out of `blob:` URLs, which this refuses, and the refusal arrives as
+  `Color/alpha merge worker error` in the middle of a conversion that was going fine — on
+  the built site only, since the dev server sends no policy. The library ships a standalone
+  worker bundle for this, and the app points it at a copy served from this origin
+  ([DESIGN.md](DESIGN.md) §4.6.1), so the policy stays as it is.
 - **`media-src blob:`** — a played video is an object URL for a file joined out of blobs
   this device holds ([DESIGN.md](DESIGN.md) §4.5). Images have `img-src` and go on working,
   so the page looks entirely healthy while every `<video>` fails with *"Media load rejected

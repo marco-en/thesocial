@@ -163,7 +163,7 @@ open `http://localhost:8080/?trackers=ws://127.0.0.1:8000`.
 ## Where it stands
 
 The Social works today. Posts, follows, likes, profiles, people, threads (replies, reposts
-and quotes), images, multiple devices for one identity, password-encrypted backup and
+and quotes), images, **video**, multiple devices for one identity, password-encrypted backup and
 restore, per-author discovery rooms, mute and block, an interface in seven languages with
 right-to-left mirroring, private messaging — one-to-one and groups, forward secret, with
 hidden recipients — and **notifications**: a screen collecting the likes, reposts, replies,
@@ -191,10 +191,17 @@ own device already holds. The push service learns that something happened and wh
 cannot be padded away — so this is **off until you turn it on**, and the screen says exactly
 that before it asks.
 
+**Video** is a clip of up to a minute, recorded in the app or picked from a file and
+re-encoded on your own device, cut into pieces that each fit the blob ceiling the rest of
+the network already uses, and described by a small signed manifest — so a card can say
+*"12 MB · 0:47"* before spending a byte of anybody's data, and nothing autoplays. Watching
+one costs what you asked for and no more: a poster, and then the clip when you press play
+([DESIGN.md §4.5, §4.6](docs/DESIGN.md)).
+
 What is next: taking chat off the public log (conversation rooms and strands), which has
-design decisions to settle first; posting video, where watching it already works; and one
-check that is owed rather than built — the three real push services answering a cross-origin
-POST, which is how this is run rather than anything a standard promises. The full picture,
+design decisions to settle first; and one check that is owed rather than built — the three
+real push services answering a cross-origin POST, which is how this is run rather than
+anything a standard promises. The full picture,
 milestone by milestone, is in
 [DESIGN.md §13](docs/DESIGN.md#13-roadmap); what is still undecided, and why, is in
 [§14](docs/DESIGN.md#14-open-decisions).

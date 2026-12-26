@@ -55,7 +55,20 @@ async function main() {
   // debugger is not, so a <video> the scenario starts would be refused by the
   // autoplay policy rather than by anything this code does (DESIGN.md §4.5
   // — nothing autoplays without a press; the press is just not trusted here).
-  const chrome = await launchChrome({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  const chrome = await launchChrome({
+    args: [
+      '--autoplay-policy=no-user-gesture-required',
+      // Ask for a synthetic camera, and for the permission to be granted
+      // without a dialog nothing here could answer (DESIGN.md §4.6). On macOS
+      // it is not enough: `getUserMedia` stalls instead of answering either
+      // way, so the scenario records its source clip from a canvas and checks
+      // the recorder only as far as opening it. Kept because where the flags do
+      // work there is nothing else to do, and because what stalls is worth
+      // having named somewhere.
+      '--use-fake-device-for-media-stream',
+      '--use-fake-ui-for-media-stream',
+    ],
+  });
   try {
     console.log('— browser unit tests');
     const unitOk = await runUnitPage(chrome, base, tracker.url);

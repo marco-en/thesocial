@@ -39,15 +39,30 @@ function draw(source, w, h, opaque) {
   return canvas;
 }
 
-/** Encode `source` at w × h: a WebP Blob, or JPEG where WebP isn't supported. */
+/**
+ * Encode `source` at w × h: a WebP Blob, or JPEG where WebP isn't supported.
+ *
+ * A browser can also refuse an encode it usually manages — Chromium's WebP
+ * encoder merges colour and alpha on a thread of its own, and reports
+ * "Color/alpha merge worker error" when it cannot have one, which a page that
+ * has encoded a great many images can provoke. That is a reason to write a
+ * JPEG, not to lose the picture, so a throw is the same answer here as an
+ * unsupported type. It is not learned from: the next image gets WebP again,
+ * because the failure is about this moment rather than this browser.
+ */
 async function encode(source, w, h, quality) {
   if (webpEncodes !== false) {
-    const blob = await draw(source, w, h, false).convertToBlob({ type: 'image/webp', quality });
-    if (blob.type === 'image/webp') {
+    let blob = null;
+    try {
+      blob = await draw(source, w, h, false).convertToBlob({ type: 'image/webp', quality });
+    } catch {
+      blob = null;
+    }
+    if (blob?.type === 'image/webp') {
       webpEncodes = true;
       return blob;
     }
-    webpEncodes = false; // e.g. older Safari: silently gives PNG
+    if (blob) webpEncodes = false; // e.g. older Safari: silently gives PNG
   }
   return draw(source, w, h, true).convertToBlob({ type: 'image/jpeg', quality });
 }
@@ -72,7 +87,12 @@ async function fitBudget(source, size, { target, cap }) {
 /** Screenshots and drawings stay sharp as lossless WebP when that fits the target. */
 async function tryLossless(source, size, { target }) {
   if (webpEncodes === false) return null;
-  const blob = await draw(source, size.width, size.height, false).convertToBlob({ type: 'image/webp', quality: 1 });
+  let blob = null;
+  try {
+    blob = await draw(source, size.width, size.height, false).convertToBlob({ type: 'image/webp', quality: 1 });
+  } catch {
+    return null; // as above: an encoder that would not, this time
+  }
   return blob.type === 'image/webp' && blob.size <= target ? { blob, width: size.width, height: size.height } : null;
 }
 
