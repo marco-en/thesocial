@@ -683,6 +683,11 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       await alice.page.bringToFront();
       await alice.go('#/home');
       await alice.page.waitFor(`document.querySelector('.composer .image-input')`, { message: 'composer' });
+      // The refusal a couple of steps up ("Up to 4 images per post") is still
+      // on screen for a few seconds, and the outcome check below reads
+      // whatever toast it finds. Let that one go first, so that any toast from
+      // here on is about this clip and nothing else is blamed on it.
+      await alice.page.waitFor(`!document.querySelector('.toast')`, { message: 'the earlier notice to clear' });
       await alice.page.evaluate(
         `(async () => {
           const file = await ${sourceClip};

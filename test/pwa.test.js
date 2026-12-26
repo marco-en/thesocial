@@ -131,3 +131,31 @@ test('the policy allows the manifest, the workers and a played video', async () 
     }
   }
 });
+
+// The Permissions-Policy is the other header that can only fail in
+// production. An empty allowlist (`camera=()`) denies the page its own origin,
+// so getUserMedia rejects with NotAllowedError and no prompt is ever shown:
+// the recorder reports a refusal by somebody who was never asked, and nothing
+// local reproduces it, because the dev server and `npm run preview` send no
+// such header at all.
+test('the permissions policy allows this origin its own camera and microphone', async () => {
+  const line = (await read('public/_headers')).match(/^\s*Permissions-Policy:\s*(.+)$/m);
+  assert.ok(line, 'no Permissions-Policy in public/_headers');
+  const policy = Object.fromEntries(
+    line[1].split(',').map((entry) => {
+      const [feature, ...rest] = entry.split('=');
+      return [feature.trim(), rest.join('=').trim()];
+    }),
+  );
+  // Recording a clip (DESIGN.md §4.6) needs both: the camera to film, and the
+  // microphone because refusing it here would make every clip silent with no
+  // way for anybody to change that.
+  for (const feature of ['camera', 'microphone']) {
+    assert.equal(policy[feature], '(self)', `_headers does not allow this origin its own ${feature}`);
+  }
+  // Nothing in the app asks for these, and this header is the only place that
+  // says so.
+  for (const feature of ['geolocation', 'payment', 'usb']) {
+    assert.equal(policy[feature], '()', `_headers no longer denies ${feature}`);
+  }
+});

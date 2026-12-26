@@ -20,7 +20,16 @@
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   Cross-Origin-Opener-Policy: same-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Permissions-Policy: camera=(self), microphone=(self), geolocation=(), payment=(), usb=()
+
+# `camera=(self)`, not `camera=()`. An empty allowlist denies the page its own
+# origin, and the recorder (DESIGN.md §4.6) then fails in the one way that looks
+# like a bug in this app rather than in its configuration: `getUserMedia` rejects
+# with `NotAllowedError` *without ever showing a permission prompt*, so the person
+# is told the camera was refused by somebody who was never asked. The microphone
+# goes with it — a refused one is only a silent clip, but refusing it here would
+# make every recording silent with no way to change that. The rest stay empty:
+# nothing in the app asks for them, and this is the only file that says so.
 
 # Vite fingerprints every file in assets/ (index-7Sn1afan.js and the like), so
 # the name changes whenever the bytes do and a year-long cache is safe. This is

@@ -225,6 +225,24 @@ all three are the kind of failure that is invisible:
 `public/_headers` warns that tightening one alone breaks the live site while every local
 check still passes.
 
+### The Permissions-Policy, which has the same problem
+
+`public/_headers` also sends a `Permissions-Policy`, and it is worth its own paragraph
+because it failed in exactly the way this section is about. It read
+`camera=(), microphone=()`, which looks like a sensible default and is not: an empty
+allowlist denies a feature to the page's **own** origin, not only to frames it embeds. The
+recorder ([DESIGN.md](DESIGN.md) §4.6) then fails in the one way that looks like a bug in
+the app — `getUserMedia` rejects with `NotAllowedError` *before any prompt is shown*, so
+the person is told the camera was refused by somebody who was never asked. It is
+`camera=(self), microphone=(self)` now, and `test/pwa.test.js` checks it, because nothing
+else can: neither the dev server nor `npm run preview` sends the header, so the whole
+local toolchain is green while the live site cannot film.
+
+`canUseCamera()` in [`src/ui/lib/video-record.js`](../src/ui/lib/video-record.js) asks
+`document.featurePolicy.allowsFeature('camera')` before offering the recorder at all, so a
+deployment that does restrict the camera shows no camera button rather than one that can
+only produce an error. That is the belt; the header is the braces.
+
 ## 6. Caching headers
 
 `/sw.js` is `max-age=0, must-revalidate`. Browsers already bypass the HTTP cache when

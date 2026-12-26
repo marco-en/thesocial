@@ -68,8 +68,33 @@ export function recordingSupport() {
   return { ok: false, mimeType: null, type: null, codecs: null };
 }
 
-/** Whether a camera can be asked for at all. */
-export const canUseCamera = () => typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia);
+/**
+ * Whether the document's permissions policy lets this page use a feature.
+ *
+ * A `Permissions-Policy` header that names an empty allowlist — `camera=()` —
+ * denies the feature to the page's *own* origin, not only to frames it embeds.
+ * `getUserMedia` then rejects with the same `NotAllowedError` a person's
+ * refusal gives, except that no prompt was ever shown: the app would tell
+ * somebody the camera was refused by somebody who was never asked. Asking the
+ * policy first is the only way to tell those two apart from in here.
+ *
+ * A browser that does not expose its policy is taken at its word and the
+ * request is made as before.
+ */
+function allowedByPolicy(feature) {
+  if (typeof document === 'undefined') return true;
+  const policy = document.permissionsPolicy ?? document.featurePolicy;
+  return typeof policy?.allowsFeature === 'function' ? policy.allowsFeature(feature) : true;
+}
+
+/**
+ * Whether a camera can be asked for at all. The composer offers the recorder
+ * only where this is true, so a site whose headers forbid the camera is simply
+ * a site without that button, rather than one with a button that can only
+ * produce an error (§5.2 — the feature that is missing is the one missing).
+ */
+export const canUseCamera = () =>
+  typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia) && allowedByPolicy('camera');
 
 /**
  * The camera and microphone, at the size §4.6 asks for.
@@ -82,6 +107,12 @@ export const canUseCamera = () => typeof navigator !== 'undefined' && Boolean(na
 export async function openCamera({ facing = 'user' } = {}) {
   if (!canUseCamera()) throw new VideoError('This browser has no camera this app can use.', 'video.noCamera');
   const video = { ...VIDEO_RULES.capture, facingMode: facing };
+  // Where the policy forbids the microphone, the silent clip is the only
+  // outcome available: ask for it directly rather than spend a round trip
+  // being refused first.
+  if (!allowedByPolicy('microphone')) {
+    return { stream: await navigator.mediaDevices.getUserMedia({ video, audio: false }), silent: true };
+  }
   try {
     return { stream: await navigator.mediaDevices.getUserMedia({ video, audio: true }), silent: false };
   } catch (err) {
