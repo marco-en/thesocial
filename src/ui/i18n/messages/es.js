@@ -626,6 +626,9 @@ export const messages = {
   'boot.unsupported': 'Este navegador no está admitido',
   'boot.unsupportedText':
     'The Social necesita Ed25519 y X25519 en la Web Crypto API. Usa una versión reciente de Chrome, Edge, Firefox o Safari.',
+  'boot.noStorage': 'Este navegador no deja que la aplicación guarde nada',
+  'boot.noStorageText':
+    'The Social guarda tu identidad y tus mensajes en este dispositivo, y este navegador le está negando el acceso al almacenamiento. Una ventana privada o de incógnito suele hacerlo, y también una página abierta dentro de un marco aislado. Prueba en una ventana normal.',
   'boot.failed': 'Algo fue mal al arrancar',
 
   'standby.title': 'En pausa',

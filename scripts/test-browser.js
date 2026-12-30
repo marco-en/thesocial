@@ -1,8 +1,9 @@
 // Browser tests in headless Chrome (no dependencies):
 //   1. test/browser/ — IndexedDB, WebRTC, tab and tracker signaling
 //   2. test/e2e/app-scenario.js — two people using the real app (built first, served at /dist/)
-//   3. test/e2e/update.js — a deploy under a running app, and the reload that takes it
-//   4. test/e2e/offline-start.js — the same app again, with the server stopped
+//   3. test/e2e/no-storage.js — a browser that refuses storage, and what it is shown
+//   4. test/e2e/update.js — a deploy under a running app, and the reload that takes it
+//   5. test/e2e/offline-start.js — the same app again, with the server stopped
 // A mock WebTorrent tracker runs locally; no real tracker is contacted.
 //
 //   npm run test:browser [-- --screenshots <dir>]     (CHROME_PATH to pick a binary)
@@ -16,6 +17,7 @@ import { buildApp } from './lib/build.js';
 import { runAppScenario } from '../test/e2e/app-scenario.js';
 import { runUpdate } from '../test/e2e/update.js';
 import { runOfflineStart } from '../test/e2e/offline-start.js';
+import { runNoStorage } from '../test/e2e/no-storage.js';
 
 const UNIT_TIMEOUT_MS = 120_000;
 
@@ -75,6 +77,11 @@ async function main() {
 
     console.log('\n— app scenario');
     const results = await runAppScenario({ chrome, base: base + appPath, trackerUrl: tracker.url, screenshotDir });
+
+    // Before the deploy phases, which edit dist/ under the browser: this one
+    // wants the build the scenario just used.
+    console.log('\n— storage refused');
+    results.push(...(await runNoStorage({ chrome, url: `${base}${appPath}/?profile=nostorage` })));
 
     // Its own copy of dist/ on a server of its own, because it edits the files
     // under a running browser — which is what a deploy is.

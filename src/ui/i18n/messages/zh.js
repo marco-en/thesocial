@@ -568,6 +568,9 @@ export const messages = {
   'boot.unsupported': '不支持这个浏览器',
   'boot.unsupportedText':
     'The Social 需要 Web Crypto API 里的 Ed25519 和 X25519。请使用较新版本的 Chrome、Edge、Firefox 或 Safari。',
+  'boot.noStorage': '这个浏览器不允许应用保存任何东西',
+  'boot.noStorageText':
+    'The Social 把你的身份和帖子保存在这台设备上，而这个浏览器拒绝它使用存储。隐私（无痕）窗口通常会这样，在隔离框架里打开的页面也会。请换一个普通窗口试试。',
   'boot.failed': '启动时出了问题',
 
   'standby.title': '已暂停',

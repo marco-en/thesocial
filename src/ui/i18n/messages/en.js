@@ -661,6 +661,9 @@ export const messages = {
   'boot.unsupported': 'This browser is not supported',
   'boot.unsupportedText':
     'The Social needs Ed25519 and X25519 in the Web Crypto API. Use a current version of Chrome, Edge, Firefox or Safari.',
+  'boot.noStorage': 'This browser will not let the app store anything',
+  'boot.noStorageText':
+    'The Social keeps your identity and your posts on this device, and this browser is refusing it access to storage. A private or incognito window usually does, and so does a page opened inside a sandboxed frame. Try an ordinary window.',
   'boot.failed': 'Something went wrong while starting',
 
   // Another tab of the app has taken the profile over (src/session.js)

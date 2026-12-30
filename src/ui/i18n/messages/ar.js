@@ -775,6 +775,9 @@ export const messages = {
   'boot.unsupported': 'هذا المتصفح غير مدعوم',
   'boot.unsupportedText':
     'يحتاج The Social إلى Ed25519 و X25519 في واجهة Web Crypto. استخدم إصداراً حديثاً من Chrome أو Edge أو Firefox أو Safari.',
+  'boot.noStorage': 'هذا المتصفح لا يسمح للتطبيق بحفظ أي شيء',
+  'boot.noStorageText':
+    'يحفظ The Social هويتك ومنشوراتك على هذا الجهاز، وهذا المتصفح يمنعه من الوصول إلى التخزين. النافذة الخاصة أو المتخفية تفعل ذلك عادةً، وكذلك صفحة فُتحت داخل إطار معزول. جرّب نافذة عادية.',
   'boot.failed': 'حدث خطأ عند بدء التشغيل',
 
   'standby.title': 'متوقّف مؤقتاً',

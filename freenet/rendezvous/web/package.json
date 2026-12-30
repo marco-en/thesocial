@@ -1,0 +1,16 @@
+{
+  "name": "the-social-rendezvous-proof",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@freenetorg/freenet-stdlib": "^0.4.0",
+    "@noble/hashes": "^2.5.1",
+    "bs58": "^6.0.0",
+    "cborg": "^7.0.2",
+    "vite": "^8.4.6",
+    "ws": "^8.23.4"
+  }
+}

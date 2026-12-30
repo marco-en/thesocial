@@ -592,6 +592,9 @@ export const messages = {
   'boot.unsupported': 'このブラウザーには対応していません',
   'boot.unsupportedText':
     'The Social は Web Crypto API の Ed25519 と X25519 を使います。新しい版の Chrome、Edge、Firefox、Safari をお使いください。',
+  'boot.noStorage': 'このブラウザーはアプリに保存を許していません',
+  'boot.noStorageText':
+    'The Social はあなたの身元と投稿をこの端末に保存しますが、このブラウザーは保存領域への利用を拒んでいます。プライベート（シークレット）ウィンドウではよくあることで、隔離された枠の中で開いたページでも起こります。通常のウィンドウでお試しください。',
   'boot.failed': '起動時に問題が起きました',
 
   'standby.title': '一時停止中',

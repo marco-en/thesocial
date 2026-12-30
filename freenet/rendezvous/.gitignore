@@ -1,0 +1,6 @@
+target/
+web/node_modules/
+web/dist/
+# Copied from target/ by build.sh so vite can bundle it; not a source file.
+# test/fixtures/contract.wasm IS committed, on purpose — see README.md.
+web/public/rendezvous.wasm

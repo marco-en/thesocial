@@ -13,6 +13,7 @@
 //                      list (TrackerBook): exactly these, nothing learned or shared
 
 import { isSupported } from './core/crypto.js';
+import { storageProblem } from './core/support.js';
 import { IdbBackend } from './core/idb-backend.js';
 import { loadOrCreateIdentity } from './core/identity.js';
 import { Store } from './core/store.js';
@@ -113,13 +114,25 @@ export function profileFrom(params = new URLSearchParams(location.search)) {
  * What this browser has to be able to do before the app is worth starting.
  * Asked before the profile is taken from another tab, so a browser that cannot
  * run the app never interrupts one that can.
+ *
+ * Storage is asked about last and by *using* it, not by looking for it. Every
+ * browser has an `indexedDB`, including the ones that will not let it be
+ * opened, so this is the one capability a feature test cannot answer
+ * (core/support.js). Before it was here, a browser that refuses storage got
+ * through preflight on the strength of its Web Crypto and then threw from
+ * `backend.open()` below — a stack trace where a sentence belongs.
  */
 export function preflight() {
-  // Asked once per page: neither answer can change while it is open, and
-  // taking the profile back from another tab must not re-run key generation.
+  // Asked once per page: no answer can change while it is open, and taking the
+  // profile back from another tab must not re-run key generation.
   return (preflight.done ??= (async () => {
     if (!window.isSecureContext) throw new BootError('boot.insecure', 'boot.insecureText');
     if (!(await isSupported())) throw new BootError('boot.unsupported', 'boot.unsupportedText');
+    const problem = await storageProblem();
+    // The browser's own reason goes in `detail`: it is untranslated, because
+    // the browser wrote it, and it is the only part that says which refusal
+    // this is.
+    if (problem) throw new BootError(problem.titleKey, problem.textKey, {}, problem.detail);
   })());
 }
 
