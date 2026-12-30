@@ -13,6 +13,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { BACKUP_EXTENSION, BackupError, MAX_BACKUP_BYTES, MIN_PASSWORD_LENGTH } from '../../core/backup.js';
 import { shortId } from '../../core/views.js';
+import { localStore } from '../../core/web-storage.js';
 import { reloadTo, takeNote } from '../lib/handover.js';
 import { authoredCount, messageCount } from '../../core/devices.js';
 import {
@@ -70,7 +71,7 @@ function backupFileName(id, ts) {
  * right way round: what comes back after a sweep is a first run with nothing
  * left to warn anybody about.
  */
-function readDismissal(storage = globalThis.localStorage) {
+function readDismissal(storage = localStore()) {
   try {
     return storage?.getItem(DISMISSED_KEY) ?? null;
   } catch {
@@ -78,7 +79,7 @@ function readDismissal(storage = globalThis.localStorage) {
   }
 }
 
-function writeDismissal(level, storage = globalThis.localStorage) {
+function writeDismissal(level, storage = localStore()) {
   try {
     storage?.setItem(DISMISSED_KEY, dismissalFor(level));
   } catch {

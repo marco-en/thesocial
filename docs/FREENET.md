@@ -3,6 +3,10 @@
 Status: study · Last updated: 2026-12-30
 · §5 the rendezvous is built and proven ([freenet/rendezvous/](../freenet/rendezvous/README.md))
 · §6 Phase 0 is done: step 1 shipped, step 2 withdrawn (§6.2)
+· §6 **Phase 1 is done**: the app runs on Freenet and keeps its data in the node
+  ([freenet/store/](../freenet/store/), [freenet-backend.js](../src/core/freenet-backend.js))
+· §9 what that store can hold, measured ([freenet/kvprobe/](../freenet/kvprobe/))
+· §10 the bugs that were in the way, three of them the same bug
 
 Whether The Social can also be published on the [Freenet](https://freenet.org/)
 network, and what it would take. The short answer: publishing the built site is a
@@ -11,6 +15,12 @@ web sandbox withholds IndexedDB, Web Locks, service workers and every outbound
 connection except one to the local node. The same sandbox keeps WebCrypto and
 WebRTC, so the interesting question is not whether to publish the bundle but
 whether to give the app a second storage backend and a second way to find peers.
+
+Both now exist. The app starts inside a Freenet container, makes an identity,
+posts, and finds both still there after a reload — kept in a delegate running in
+the node instead of in IndexedDB (§6 Phase 1, §9). Peers still find each other
+through a tracker; the contract rendezvous that replaces it is built and proven
+(§5) but not yet wired into the app (§6 Phase 2).
 
 Everything below was measured against Freenet 1.0.2 running on this machine, not
 read off a docs page. §2 says how to repeat it.
@@ -120,6 +130,13 @@ the app run here — nothing could, without somewhere to keep an identity — bu
 is the difference between a page that explains itself and one that is stuck on
 "Starting…".
 
+**And the page does run now.** `npm run build:freenet` produces a bundle that
+starts in the container and keeps its data in the node (§6, Phase 1). Getting
+there needed the storage backend, a build without the app's own CSP, and three
+bug fixes that had nothing to do with storage (§10). The sandbox still withholds
+everything §2.1 says it does; what changed is that the app no longer needs the
+parts it withholds.
+
 ## 3. Three ways to go
 
 ### A. Publish the bundle as it stands
@@ -132,18 +149,22 @@ withdrawn because the address is the key, is worse than no copy.
 
 Keep the architecture; replace the two things the sandbox forbids.
 
-**Storage.** [bootstrap.js:145](../src/bootstrap.js#L145) is the only place a
+**Storage. — Built; see §6 Phase 1 and §9.** `openBackend()` in
+[bootstrap.js](../src/bootstrap.js) is the only place a
 backend is chosen, and [memory-backend.js](../src/core/memory-backend.js) already
-proves the interface is implementable — about 28 methods over messages, metadata,
-blobs, chat messages, chat sessions, groups, group chains and strands. A
-`FreenetBackend` would persist through the node rather than IndexedDB: a contract
-per log for what is public and signed anyway, and a delegate's secret store for
-what must not be, which is exactly the identity keys, the ratchet state and the
-sessions. Delegate secrets are stored encrypted on the device, which is the right
-home for them — but note that **delegate secrets do not yet sync between
-devices** ([freenet-core#3050](https://github.com/freenet/freenet-core/issues/3050)),
-so device linking ([pairing.js](../src/net/pairing.js)) is a known gap, not an
-oversight.
+proved the interface is implementable — about 28 methods over messages, metadata,
+blobs, chat messages, chat sessions, groups, group chains and strands.
+[freenet-backend.js](../src/core/freenet-backend.js) persists through the node
+rather than IndexedDB, and it puts *everything* in a delegate's secret store —
+not only what must be private. Nothing moves into a contract; §6.1 says why, and
+why that is the better answer.
+
+Delegate secrets are stored encrypted on the device, which is the right home for
+them. **They do not sync between devices**
+([freenet-core#3050](https://github.com/freenet/freenet-core/issues/3050)), so
+device linking ([pairing.js](../src/net/pairing.js)) stays a gap — but for a
+local replica that is the correct behaviour, not a limitation: local storage is
+supposed to be local.
 
 **Discovery.** This is the part that is better on Freenet than off it. DESIGN.md
 §1 calls tracker signaling "the one unavoidable compromise" — public
@@ -186,7 +207,7 @@ node and needs nothing installed. A visitor would have to install Freenet first.
 
 ## 4. What I would do
 
-**B, and not yet.**
+**B — and the "not yet" has mostly been answered by doing it.**
 
 The honest position is that The Social and Freenet solve the same problem twice
 and meet badly at the sandbox. What Freenet genuinely adds is a *second* front
@@ -197,21 +218,28 @@ replace it with.
 
 What argues for waiting: the gaps are in Freenet, not in us. No cross-device
 delegate secrets means no device linking. No service worker means no
-notifications. Both are on their side of the line and both are moving.
+notifications. Both are on their side of the line and both are moving. Neither
+stops the app from running, which is now a measured statement rather than a hope
+— it runs (§6, Phase 1).
 
 What I would do now, in order, none of it wasted if the answer later is no:
 
-1. **Make the app say what is wrong.** Extend preflight past WebCrypto to the
-   storage it actually needs, so any sandboxed or storage-less context gets a
-   sentence instead of a stack trace. Worth doing on its own merits — private
-   browsing modes hit the same wall.
-2. **Fix the fork tie-break** in [store.js](../src/core/store.js) to something
-   deterministic. Required for any contract port, correct regardless, and
-   cheapest before the next protocol version rather than after.
+1. ~~**Make the app say what is wrong.**~~ **Done** — preflight now asks about
+   storage by opening a database (§6, Phase 0). Worth doing on its own merits:
+   private browsing modes hit the same wall.
+2. ~~**Fix the fork tie-break** in [store.js](../src/core/store.js).~~
+   **Withdrawn** — the step was wrong, and §6.2 says why.
 3. ~~**Prove the rendezvous.**~~ **Done** — see §5.
-4. **Then decide**, with a measurement instead of an estimate.
+4. ~~**Then decide**, with a measurement instead of an estimate.~~ The
+   measurement is §9, and what it decided is §6.1: nothing has to move into a
+   contract, so nothing has to become permanent. Storage is built and the app
+   runs on it (§6, Phase 1).
 
-Steps 1 and 2 are still open. Step 3 did not need them, and is done.
+What is left is no longer a question of whether: discovery still goes through a
+tracker (Phase 2), the build still ships things the sandbox cannot use
+(Phase 3), and the signing key has nowhere agreed to live (Phase 4). And one
+thing remains unmeasured throughout — how any of this behaves between two nodes
+on the real network, rather than one local one (§7.6).
 
 ## 5. Step 3, done: the rendezvous works
 
@@ -289,28 +317,87 @@ accepts. See §6.2 for the related defect that was found and left alone.
 **2. ~~Make the fork tie-break deterministic.~~ — Withdrawn.** This step was
 wrong. See §6.2.
 
-### Phase 1 — storage
+### Phase 1 — storage — **done**
 
-**3. Decide what a log *is* on Freenet, and accept what that costs.** This is the
-real design work, and it is not a port of IndexedDB. See §6.1 below: the
-permanence question has to be settled before any code is written, because it
-changes what the product is.
+**3. Decide what a log *is* on Freenet, and accept what that costs. — Answered,
+and the cost turned out to be none.** §6.1: a delegate's secret store is a real
+local store, so nothing has to move into a contract and nothing has to become
+permanent. The logs stay local and peer replicated, and `purge`/`setRefuse` keep
+meaning what they mean.
 
-**4. Write `FreenetBackend`.** The backend is a single, well-defined seam — about
-28 methods over messages, metadata, blobs, chat messages, chat sessions, groups,
-group chains and strands, with
-[memory-backend.js](../src/core/memory-backend.js) proving it is implementable
-in isolation. Split by what the data is:
+**4. Write `FreenetBackend`. — Done.** The backend was a single, well-defined
+seam — about 28 methods over messages, metadata, blobs, chat messages, chat
+sessions, groups, group chains and strands — and
+[memory-backend.js](../src/core/memory-backend.js) was the proof it could be
+implemented in isolation. It is now implemented twice over, and
+[test/freenet-backend.test.js](../test/freenet-backend.test.js) runs one
+conformance suite against *both*, so "the same interface" is checked rather than
+asserted. Where things go:
 
 | What | Where it goes |
 |---|---|
-| Signed public logs (posts, follows, likes, blocks) | A contract per log |
-| Identity keys, ratchet state, sessions, prekeys | A **delegate**'s secret store |
-| Settings, read marks, mutes | Delegate secrets (local and private by nature) |
-| Blobs (images, video) | See §6.1 — the unresolved part |
+| Signed logs, strands, chat messages, sessions, groups, chains | `t/<table>/<n>`: 16 segments a table, a map of id to record |
+| Identity keys, settings, read marks, mutes | `m/<key>`: one secret each, written rarely, read individually |
+| Blobs (images, video segments) | `b/<hash>`: one secret each — immutable, and never loaded at startup |
 
-**5. Wire it in.** [bootstrap.js:145](../src/bootstrap.js#L145) is the only place
-a backend is chosen. One runtime check for the sandbox, one branch.
+Blobs get a secret each because they are content-addressed and immutable, so a
+segment would be rewritten for nothing, and because they are the one big thing
+here: the app's own ceiling is a megabyte a blob
+([feed.js](../src/core/feed.js) `LIMITS.manifestBytes`), comfortably inside the
+store's 16 MiB, so a blob is never split. The identity gets one of its own so
+that nothing else is rewritten when it changes.
+
+Three pieces, because each is wanted separately:
+[freenet-container.js](../src/core/freenet-container.js) answers "is this a
+Freenet page?" and has no dependencies, so every build can ask;
+[freenet-kv.js](../src/core/freenet-kv.js) is the delegate client and pulls in
+Freenet's WebSocket SDK; [freenet-backend.js](../src/core/freenet-backend.js) is
+the interface and takes any store, which is what lets the tests drive it against
+a fake one.
+
+**5. Wire it in. — Done.** `openBackend()` in
+[bootstrap.js](../src/bootstrap.js) is the one branch, and the Freenet modules
+are behind a dynamic `import()`: the SDK is 225 kB, the web build never needs a
+byte of it, and the service worker is told not to precache the chunk
+([vite.config.js](../vite.config.js) `NOT_PRECACHED_PREFIXES`) — deferring it
+would still have downloaded it to everyone at install.
+
+Two more things the wiring needed, both found by running it rather than by
+reading:
+
+- **Preflight must not ask about storage here.** It asks by *opening a database*
+  (§6 step 1), and in a container the answer is no. It is skipped by where the
+  page is served from, not by whether the probe happened to pass, so an ordinary
+  browser is still told the truth.
+- **Profiles share one store.** A node serves one copy of the app, so
+  `?profile=` cannot hand out a separate database the way a browser does. Every
+  key carries the profile as a prefix; without it two profiles would quietly
+  share one identity.
+
+**Proven end to end**, not only in unit tests:
+[test/e2e/freenet-storage.js](../test/e2e/freenet-storage.js) publishes the
+build to a throwaway node, lets the app make a profile and post inside the real
+sandbox, reloads the page, and finds no welcome form and the post still in the
+feed. It is skipped with a line, not a failure, where `freenet`/`fdev` or the
+Rust toolchain are missing.
+
+Driving it needed one new thing in the harness. The app runs in a frame
+sandboxed without `allow-same-origin`, so Chrome isolates it as a target of its
+own and nothing addressed to the tab — neither `Runtime.evaluate` nor
+`addScriptToEvaluateOnNewDocument` — reaches inside it. Opening the frame's own
+URL instead is no way round it: the shell redirects back to itself.
+`openPage(url, { frames: true })` and `page.frame()`
+([chrome.js](../scripts/lib/chrome.js)) attach to the frame's target, which is
+the only way to see the app at all.
+
+**6. A Freenet build target.** This was Phase 3's, and one part of it could not
+wait: inside a container the app must **not** carry its own
+Content-Security-Policy. Two policies on one document are enforced as their
+intersection, and the app's `script-src 'self'` refuses the node's injected
+WebSocket shim — so the shim never loads, the unshimmed socket is refused too,
+and the app waits for ever on a store it cannot reach. `FREENET=1` leaves the tag
+out (`npm run build:freenet`). It is not a loosening: the node's own policy still
+applies to that frame and is stricter than ours.
 
 ### Phase 2 — discovery
 
@@ -328,9 +415,17 @@ the sandbox probe showed data channels and STUN both work.
 
 ### Phase 3 — the shell
 
-**8. A second build target.** `base: './'` (absolute paths resolve against the
-node's root, not the contract's), no service worker, no Web Push, no camera
-capture. File import for video still works.
+**8. A second build target — started, under Phase 1.** `npm run build:freenet`
+exists and does the three things that could not wait: it leaves out the app's own
+Content-Security-Policy (Phase 1 step 6 — without it the app cannot reach the
+node at all), it builds the store delegate beside the site, and it writes no
+service worker (the sandbox refuses to register one, and the worker plugin
+writes into `dist/`, so building for Freenet would otherwise rewrite the *web*
+build's worker). `base: './'` was already set for everyone. What is left is the
+trimming: no Web Push, no camera capture, and the parts of the interface that
+offer them. None of it blocks the app from running — the service worker now
+declines quietly in a sandbox (§10) and Web Push simply never arms — so this is
+about not shipping what cannot work, rather than about making it work.
 
 **9. The update affordance.** No service worker means the existing "a new
 version is ready" path is gone. It has a direct replacement — see §7.3.
@@ -346,7 +441,7 @@ build should say so rather than offer a pairing screen that cannot work.
 
 **11. Key custody, then the pipeline.** §7.
 
-### 6.1 The question that has to be answered first
+### 6.1 The question that had to be answered first — answered
 
 On the open web, a post lives on the devices of people who asked for it. You can
 purge it, blocking takes it away, and a thing nobody fetched exists nowhere but
@@ -357,31 +452,68 @@ A Freenet contract is the opposite: state is held by peers chosen by the
 network, not by readers, and it persists because the network keeps it. Put the
 logs in contracts and "your followers carry you" becomes "the network carries
 you" — which is more available and **not forgettable**. There is no purge, and
-no unpublish.
+no unpublish. For signed public posts that may be an acceptable trade. For blobs
+it is sharper: every image and video becomes a permanent public object, and the
+app's whole eviction design ([blobs.js](../src/core/blobs.js),
+[media.js](../src/net/media.js)) exists because storage is finite and local.
 
-For signed public posts that may be an acceptable trade, and arguably it is what
-a censorship-resistant network is *for*. For blobs it is sharper: every image and
-video becomes a permanent public object, and the app's whole eviction design
-([blobs.js](../src/core/blobs.js), [media.js](../src/net/media.js)) — four
-eviction classes, two size ceilings, fetch only what you look at — exists
-because storage is finite and local. None of that applies to a contract, and the
-size ceilings stop being about disk and start being about what you are willing to
-make permanent.
+This document used to put three options here and say the choice was a product
+decision wearing an architecture costume. It was, and it turned out not to have
+to be made, because one of the three was dismissed on a claim that was wrong.
 
-Three honest options, to be chosen deliberately rather than by default:
+The third option — contracts for the rendezvous only, with logs and blobs still
+replicated peer to peer — was written off with "needs somewhere for a sandboxed
+peer to keep its replica, which the sandbox does not offer". **The sandbox does
+offer one.** A *delegate* runs in the node rather than in the frame, and
+`freenet-stdlib` gives it a persistent store with `get_secret`, `set_secret`,
+`has_secret`, `remove_secret` and `list_secrets(prefix)` — a prefix-listing
+key-value store, which is all the ~28-method backend interface needs. Nothing
+published says how big or how fast it is, so it was measured: §9.
 
-- **Public logs in contracts, blobs over WebRTC as now.** Text is permanent;
-  pictures still travel peer to peer and can still be forgotten. Keeps the most
-  of the current model. Costs: a sandboxed peer has nowhere to *keep* a blob, so
-  images would be fetch-on-view and lost on reload.
-- **Everything in contracts.** Simplest, fastest, and quietly turns The Social
-  into a different product — one where nothing can be taken back.
-- **Contracts as the rendezvous and the inbox only**, with logs and blobs still
-  replicated peer to peer. Closest to the current design, and needs somewhere
-  for a sandboxed peer to keep its replica, which the sandbox does not offer.
+What that measurement found is that the store is a real one. A value of 16 MiB
+goes in and comes back with its digest intact; a read costs about 0.3 ms; the
+contents survive a node restart. So the permanence question does not need
+answering at all — it dissolves:
 
-This is a product decision wearing an architecture costume, and it should not be
-settled by whichever backend method is easiest to write.
+> **Nothing moves into a contract.** Logs and blobs stay local and peer
+> replicated, kept in the delegate instead of IndexedDB. `purge` and `setRefuse`
+> keep working. Blocking still takes a post away. A thing nobody fetched still
+> exists nowhere but your own machine. Contracts are used for the one thing they
+> are unambiguously better at — the rendezvous (§5) — and for nothing else.
+
+That is what Phase 1 implemented. It also leaves the earlier three options open
+rather than closing them: a later decision to publish signed posts into contracts
+*as well*, for availability, is an addition to this and not a reversal of it.
+
+Two measured facts shape the implementation, and both are the opposite of what
+IndexedDB wants:
+
+- **A write costs about 14 ms and a read about 0.3 ms.** The thing to economise
+  is the *number of secrets written*. A secret per record would make a sync
+  burst of 300 records cost four seconds.
+- **A delegate call is time-boxed.** About 500 writes fit; 1,000 are killed with
+  "execution timeout", which arrives as a connection-level error and takes the
+  socket down with it.
+
+Hence the shape of [freenet-backend.js](../src/core/freenet-backend.js): each
+table is cut into 16 segments by a hash of the record id, a write marks a
+segment dirty rather than persisting immediately, and everything marked in the
+same tick is written in one batch. A single post touches one segment; a burst
+touching everything costs 16 writes, not 300. Awaiting a write still means it is
+durable before the next one — what coalesces is concurrent writes, which is what
+the app issues when it takes in a run of messages, and that distinction is what
+keeps the DM write ordering of [MESSAGING.md](MESSAGING.md) §9 true.
+
+**One thing the measurement found that is a hazard rather than a limit.** A
+delegate's secrets are scoped to the delegate key, *not* to the app: a second web
+contract carrying the same delegate bytes read the first one's values and listed
+every one of its keys (§9). The wasm ships inside the page, so anybody who can
+load the app has the bytes. The node does attest which app is calling, so a
+delegate can defend itself — and [freenet/store](../freenet/store/src/lib.rs)
+does: its parameters are the 32-byte instance id of the one web contract allowed
+to use it, and every message from any other origin is refused. Parameters with no
+id refuse everyone, so a build mistake locks the app out of its own data rather
+than opening it to every app on the node.
 
 ### 6.2 Why the fork tie-break was withdrawn
 
@@ -420,21 +552,38 @@ already lives. So the Freenet requirement is satisfied *and* the fork stays
 visible, which is strictly better than the tie-break would have been. This moves
 to Phase 1 as a property of the log contract, not a change to `store.js`.
 
-### 6.3 One defect found and deliberately left
+### 6.3 One defect found and deliberately left — then reached, and fixed
 
-`ProfileLock.supported` tests for the *presence* of `navigator.locks`
+`ProfileLock.supported` tested for the *presence* of `navigator.locks`
 ([profile-lock.js](../src/profile-lock.js)), and in a sandboxed frame the API is
-present and `request()` is denied. So the documented degradation — run
-unprotected — does not happen there; the lock machinery fails instead.
+present and every `request()` is denied. So the documented degradation — run
+unprotected, "as it did before any of this existed" — did not happen there. The
+refusal was caught, reported as "the request was dropped", and `acquire()`
+returned false for ever.
 
-It is left alone for now because no real user can reach it: in every context that
-denies Web Locks, IndexedDB is denied too, and preflight (§6, step 1) now stops
-the app first with a clear message. Fixing it means turning a synchronous getter
-into a probed capability and threading a third outcome through `acquire()` — the
-tightest concurrency code in the project, and the code
+Phase 0 left it alone on the grounds that no real user could reach it: every
+context that denies Web Locks denies IndexedDB too, and preflight stopped the
+app first with a clear message. **Phase 1 removed that grounds.** The Freenet
+build does not stop — it has a store — so the sandbox became the first context
+where the app runs *and* Web Locks are denied, and the defect became the live
+behaviour of every page: "Starting…" for ever, with nothing in the console.
+
+The fix was smaller than the one Phase 0 priced. It does not thread a third
+outcome through `acquire()`, which is the code
 [DESIGN.md](DESIGN.md) §9 devotes a paragraph to because stealing a lock wrongly
-is what forks a log. That is a poor trade against a case that cannot currently
-occur, and it belongs with Phase 3 rather than ahead of it.
+is what forks a log. It observes instead that **a browser that denies the API and
+a browser that lacks it are the same browser** as far as that class is concerned:
+the first refusal — a SecurityError or NotSupportedError, as against the
+AbortError of a dropped request — sets a flag, `supported` tells the truth from
+then on, and the app runs unprotected exactly as it does in a browser with no Web
+Locks at all.
+
+What that costs is worth stating plainly: **in a Freenet container, two tabs of
+the same profile are not kept apart.** That is the pre-existing trade for any
+browser without Web Locks, not a new one, but the sandbox makes it the common
+case rather than a rare one. `BroadcastChannel` does work there (§2.1), so a
+cooperative lock over it alone is possible and is the obvious next thing if two
+tabs turn out to matter. It is not in Phase 1.
 
 ## 7. Deploying a new version
 
@@ -571,3 +720,111 @@ thing to do after a second node is in the picture.
   TypeScript, closer to this stack). Raven serialises its reads — the TS client's
   `get()` promises settle FIFO with no request correlation, so concurrent gets
   mismatch their responses.
+
+## 9. What the delegate store can hold, measured
+
+Nothing published says how big a delegate's secret store is, how fast, or who
+can read it. `freenet-stdlib` documents no ceiling at all and says only that
+`list_secrets` is "capped by the host" without saying at what. So
+[freenet/kvprobe/](../freenet/kvprobe/) asks the node: a delegate that exposes
+its own store as a key-value store, driven from a page inside the real sandbox,
+with the node restarted half way through.
+
+```
+./build.sh          # build, unit-test, then measure
+node test/probe.mjs # just the measurement
+```
+
+| Question | Answer |
+|---|---|
+| Can a sandboxed app use a delegate store at all? | **Yes.** The only socket it opened was to the node. |
+| A small read | **0.3 ms** median, 0.8 ms at the 95th percentile |
+| 100 reads, one at a time / all at once | **40 ms / 14 ms** |
+| A write | **~14 ms**, almost regardless of size below 256 KiB |
+| A 1 MiB / 4 MiB / 16 MiB write | 65 ms / 204 ms / 884 ms (≈ 14 ms + bytes ÷ 20 MB/s) |
+| The largest value stored and read back intact | **16 MiB** — digest checked in the node *and* in the page |
+| The next size up | 32 MiB **refused by the store itself** |
+| The largest message the socket will carry | **64 MiB** — 256 chunks of 256 KiB, the transport's limit, not the store's |
+| Writes in one delegate call | **500 fit** (7.1 s); 1,000 are killed with "execution timeout" |
+| Keys listed, with a prefix and without | 1,119 and 1,121 — the host's cap was never reached |
+| Does it survive a node restart? | **Yes**, with the bytes intact |
+| Who can read it? | **Any app on the node with the delegate's bytes** — see below |
+| Can a client with no web app behind it read it? | **No.** The node refused the request outright: "not supported" |
+
+Two of those deserve more than a row.
+
+**The write cost is the design constraint.** 14 ms a write, and the measurement
+shows it is per `set_secret` rather than per round trip: 500 writes inside one
+call still cost 14 ms each, while a round trip costs 0.3 ms. So batching saves
+nothing but round trips, and the only thing that makes persistence cheap is
+writing *fewer secrets*. That is why the backend keeps a table in 16 segments
+and coalesces (§6.1), and it is the opposite of how one would use IndexedDB.
+
+**The store is not private to the app that filled it.** A delegate's key is
+`blake3(code_hash || parameters)` and its secrets are scoped to that key, not to
+the caller. The probe published the same page twice under two signing keys; the
+second app, registering the same delegate bytes, read the first one's canary
+intact and listed all 1,121 of its keys. Since the wasm ships inside the page,
+anybody who can load the app has the bytes.
+
+What makes that defensible is that the node *does* attest who is calling — each
+app saw its own contract instance id, and a plain WebSocket client with no web
+contract behind it was refused outright. So a delegate can police its own
+callers, and [freenet/store](../freenet/store/src/lib.rs) does. A delegate that
+holds an identity and does not is a delegate that shares it.
+
+## 10. The bugs in the way — three of them the same bug
+
+Getting the app to start inside the container turned up three failures. Each was
+found by running it, none would have been found by reading, and all three are one
+mistake:
+
+> A capability was tested for by looking for it, where looking succeeds and
+> *using* it throws.
+
+| Where | The test that lied | What happened |
+|---|---|---|
+| [register-sw.js](../src/register-sw.js) | `'serviceWorker' in navigator` | Reading `navigator.serviceWorker` throws "the context is sandboxed and lacks the 'allow-same-origin' flag". It runs at the top of [main.jsx](../src/main.jsx), so the exception aborted the entry point: no app, no message. |
+| [resolve.js](../src/ui/i18n/resolve.js), [Backup.jsx](../src/ui/components/Backup.jsx) | `storage = globalThis.localStorage` as a **default parameter** | The body was already wrapped in a `try`. A default parameter is evaluated at the call, *outside* it, so the guard never ran. Reading the property throws in an opaque origin. |
+| [profile-lock.js](../src/profile-lock.js) | `Boolean(navigator.locks)` | §6.3. Present, and every request denied. |
+
+This is the same shape as the storage bug Phase 0 fixed (§2.2), and the same
+answer: ask by using. [web-storage.js](../src/core/web-storage.js) is now the
+only correct way to reach `localStorage` or `sessionStorage`, because it is the
+only one that reads the property inside the `try`.
+
+Two of the three were silent. The service-worker one left the page on
+"Starting…" with an exception nobody saw, and the Web Locks one left it there
+with no exception at all. A context that withholds capabilities is worth testing
+against for exactly this reason: these three bugs were all present in the web
+build, and in a private window or an embedded frame some of them would have hit
+real readers there too.
+
+### A fourth, of a different kind: the web build stopped starting offline
+
+Not a capability test, but it had the same symptom — "Starting…", for ever, with
+an empty console — and it was in the *web* build, not the Freenet one. The
+browser suite caught it: `the app starts with the server stopped` failed twice
+in a row while every other offline check passed, including that the page was
+controlled by the worker and that the cache held the whole build.
+
+The cause was the lazy chunk. The SDK and the store client are pinned into
+`assets/freenet-store-*.js` and deliberately left out of the precache — a
+quarter of a megabyte no web install ever needs. `freenet-container.js` is the
+module that asks whether this is a Freenet page at all, and
+[bootstrap.js](../src/bootstrap.js) imports it *statically*, so it belongs in
+the entry. But [freenet-kv.js](../src/core/freenet-kv.js) imported two measured
+constants from it, and that was enough for the bundler to put it in the lazy
+chunk instead. The entry chunk then opened with
+`import … from "./freenet-store-….js"`, a file the worker had never precached.
+Online nobody notices; offline the module graph cannot be completed, and a
+module graph that fails to load reports nothing — no exception, no console
+error, no `error` event.
+
+Fixed by moving the constants to `freenet-kv.js`, where the lazy side already
+re-exported them, so `freenet-container.js` has one importer again. And because
+the bundler, not the author, decides chunk membership, the build now checks it:
+`vite.config.js` reads every precached script and refuses to finish if one of
+them imports a withheld chunk statically, naming both files and the consequence.
+A sharp failure at build time for a class of bug whose natural failure is
+silence a release later.

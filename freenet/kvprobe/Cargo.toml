@@ -1,0 +1,39 @@
+[package]
+name = "the-social-kvprobe"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+description = "A Freenet delegate that exposes its secret store as a key-value store, so the store's real limits can be measured."
+
+[dependencies]
+freenet-stdlib = "0.12.4"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# A delegate's wasm build needs BOTH, and neither is on by default:
+#
+# * `freenet-main-delegate` — the `#[delegate]` macro gates the exported
+#   `process` entry point and the manifest link section behind it. Without it
+#   the build succeeds and produces a 95-byte module with no exports, which the
+#   node accepts and then cannot call.
+# * `contract` — forwards to `freenet-stdlib/contract`, which gates
+#   `DelegateInterfaceResult::into_raw`, i.e. the return path of that same
+#   entry point.
+#
+# Both are off in `default` on purpose: with `freenet-main-delegate` on, a host
+# build (`cargo test`) emits the `extern "C" fn process` whose return path only
+# exists on wasm, and fails to compile. So: `cargo test` plain, and
+# `cargo build --target wasm32-unknown-unknown --features freenet-main-delegate,contract`.
+default = []
+freenet-main-delegate = []
+contract = ["freenet-stdlib/contract"]
+trace = ["freenet-stdlib/trace"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

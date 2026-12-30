@@ -3,3 +3,5 @@ dist/
 seed/seed.env
 .DS_Store
 .vscode/
+public/store.wasm
+dist-freenet/

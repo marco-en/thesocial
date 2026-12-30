@@ -12,6 +12,8 @@
   "scripts": {
     "start": "vite",
     "build": "vite build",
+    "build:store": "sh scripts/build-store-delegate.sh",
+    "build:freenet": "sh scripts/build-store-delegate.sh && FREENET=1 vite build --outDir dist-freenet",
     "preview": "vite preview",
     "serve": "node scripts/serve.js",
     "icons": "node scripts/make-icons.js",
@@ -26,8 +28,10 @@
   "dependencies": {
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
+    "@freenetorg/freenet-stdlib": "^0.4.0",
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
+    "@noble/hashes": "^2.5.1",
     "mediabunny": "^1.66.8",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

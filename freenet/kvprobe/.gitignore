@@ -1,0 +1,5 @@
+target/
+web/node_modules/
+web/dist/
+# Copied from target/ by build.sh so vite can bundle it; not a source file.
+web/public/kvprobe.wasm

@@ -65,9 +65,14 @@ function connect(wsUrl) {
   return {
     ready,
     onEvent: (fn) => listeners.push(fn),
-    send(method, params = {}) {
+    /**
+     * `sessionId` addresses an attached child target — a cross-origin iframe,
+     * in practice. DevTools calls this a flattened session: one socket,
+     * every target on it, each message saying which one it is for.
+     */
+    send(method, params = {}, sessionId = null) {
       const id = nextId++;
-      ws.send(JSON.stringify({ id, method, params }));
+      ws.send(JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }));
       return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
     },
     close: () => ws.close(),
@@ -106,7 +111,58 @@ export async function launchChrome({ args = [] } = {}) {
    * absent. A test that deletes one after the app has started is testing a
    * different app from the one it meant to.
    */
-  async function openPage(url, { width = 1100, height = 900, before = null } = {}) {
+  /**
+   * The evaluation half of a page, against one target.
+   *
+   * Shared so that a cross-origin iframe can be driven the same way its tab
+   * can: with site isolation, such a frame is a target of its own, and nothing
+   * addressed to the tab — not `Runtime.evaluate`, not
+   * `addScriptToEvaluateOnNewDocument` — reaches inside it.
+   */
+  function evaluator(cdp, sessionId) {
+    const ctx = {
+      async evaluate(expression) {
+        const result = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
+        if (result.exceptionDetails) {
+          throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+        }
+        return result.result.value;
+      },
+      async waitFor(expression, { timeout = 15_000, message = expression } = {}) {
+        const deadline = Date.now() + timeout;
+        const wrapped = `(() => { const v = (${expression}); return v instanceof Node ? true : v; })()`;
+        let last;
+        while (Date.now() < deadline) {
+          try {
+            last = await ctx.evaluate(wrapped);
+            if (last) return last;
+          } catch (err) {
+            last = err.message;
+          }
+          await sleep(100);
+        }
+        throw new Error(`timed out waiting for ${message} (last: ${JSON.stringify(last)})`);
+      },
+      /** Type the way a person would, so React sees it: the native setter, then an input event. */
+      fill: (selector, value) =>
+        ctx.evaluate(`(() => {
+          const el = document.querySelector(${JSON.stringify(selector)});
+          if (!el) throw new Error('missing ' + ${JSON.stringify(selector)});
+          const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)});
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`),
+      click: (selector) =>
+        ctx.evaluate(`(() => {
+          const el = document.querySelector(${JSON.stringify(selector)});
+          if (!el) throw new Error('missing ' + ${JSON.stringify(selector)});
+          el.click();
+        })()`),
+    };
+    return ctx;
+  }
+
+  async function openPage(url, { width = 1100, height = 900, before = null, frames = false } = {}) {
     const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
     const cdp = connect(target.webSocketDebuggerUrl);
     await cdp.ready;
@@ -122,32 +178,78 @@ export async function launchChrome({ args = [] } = {}) {
     await cdp.send('Page.enable');
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     if (before) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: before });
+
+    // Cross-origin frames, when a test asks for them. Attaching pauses each new
+    // target before it runs anything, so `before` can be installed in it too —
+    // which is the only moment at which a capability can be made to look absent.
+    const frameSessions = [];
+    const frameWaiters = [];
+    if (frames) {
+      cdp.onEvent(async (msg) => {
+        if (msg.method === 'Target.detachedFromTarget') {
+          // A reload destroys the frame's target and attaches a new one. Keeping
+          // the dead session would hand the next caller an id the browser has
+          // forgotten — "Session with given id not found", on a page that is
+          // in fact perfectly alive.
+          const gone = msg.params.sessionId;
+          const at = frameSessions.findIndex((f) => f.sessionId === gone);
+          if (at !== -1) frameSessions.splice(at, 1);
+          return;
+        }
+        if (msg.method !== 'Target.attachedToTarget') return;
+        const { sessionId, targetInfo } = msg.params;
+        try {
+          if (targetInfo.type === 'iframe') {
+            await cdp.send('Runtime.enable', {}, sessionId).catch(() => {});
+            await cdp.send('Page.enable', {}, sessionId).catch(() => {});
+            if (before) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: before }, sessionId).catch(() => {});
+            // Frames of this frame, too.
+            await cdp
+              .send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId)
+              .catch(() => {});
+            frameSessions.push({ sessionId, url: targetInfo.url });
+            for (const resolve of frameWaiters.splice(0)) resolve({ sessionId, url: targetInfo.url });
+          }
+        } finally {
+          // Always let it go, whatever happened above: a target left waiting
+          // for the debugger never loads, and the test would time out on a
+          // blank page with no clue why.
+          await cdp.send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => {});
+        }
+      });
+      await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+    }
+
     const loaded = new Promise((resolve) => cdp.onEvent((msg) => msg.method === 'Page.loadEventFired' && resolve()));
     await cdp.send('Page.navigate', { url });
     await Promise.race([loaded, sleep(15_000)]);
 
     const page = {
       errors,
-      async evaluate(expression) {
-        const result = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-        if (result.exceptionDetails) {
-          throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
-        }
-        return result.result.value;
-      },
+      ...evaluator(cdp, null),
       /**
-       * Type into an input or textarea the way a person would, so frameworks
-       * see it: React ignores `el.value = x`, so use the native setter and
-       * dispatch an input event.
+       * The app inside a cross-origin iframe, driven as this page is. Needs
+       * `openPage(url, { frames: true })`; waits for the frame to attach.
+       *
+       * Freenet's web container is the reason this exists: it serves the app in
+       * a frame sandboxed without `allow-same-origin`, so the frame has an
+       * opaque origin, Chrome isolates it as its own target, and nothing sent
+       * to the tab can see into it (docs/FREENET.md §2).
        */
-      fill: (selector, value) =>
-        page.evaluate(`(() => {
-          const el = document.querySelector(${JSON.stringify(selector)});
-          if (!el) throw new Error('missing ' + ${JSON.stringify(selector)});
-          const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-          Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)});
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-        })()`),
+      async frame({ timeout = 30_000 } = {}) {
+        const found =
+          // The newest: after a reload the old one is gone and this is the live
+          // document's.
+          frameSessions[frameSessions.length - 1] ??
+          (await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('no cross-origin frame attached')), timeout);
+            frameWaiters.push((f) => {
+              clearTimeout(timer);
+              resolve(f);
+            });
+          }));
+        return { url: found.url, ...evaluator(cdp, found.sessionId) };
+      },
       /**
        * Press a key on whatever has the focus, through Chrome's own input
        * path: a handler sees a real keyboard event, and the default — a
@@ -160,25 +262,6 @@ export async function launchChrome({ args = [] } = {}) {
         const base = { key, code: key, windowsVirtualKeyCode: spec.code, nativeVirtualKeyCode: spec.code };
         await cdp.send('Input.dispatchKeyEvent', { ...base, type: spec.text ? 'keyDown' : 'rawKeyDown', text: spec.text });
         await cdp.send('Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
-      },
-      /**
-       * Poll a JS expression until it is truthy; returns its value. A DOM node
-       * comes back as true: nodes owned by React can't be serialized.
-       */
-      async waitFor(expression, { timeout = 15_000, message = expression } = {}) {
-        const deadline = Date.now() + timeout;
-        const wrapped = `(() => { const v = (${expression}); return v instanceof Node ? true : v; })()`;
-        let last;
-        while (Date.now() < deadline) {
-          try {
-            last = await page.evaluate(wrapped);
-            if (last) return last;
-          } catch (err) {
-            last = err.message;
-          }
-          await sleep(100);
-        }
-        throw new Error(`timed out waiting for ${message} (last: ${JSON.stringify(last)})`);
       },
       /**
        * Reload, as pressing the browser's own button does — through the

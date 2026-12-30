@@ -19,7 +19,18 @@ const root = createRoot(document.getElementById('app'));
 
 // Neither awaited nor rendered: it waits for `load` on its own, and the app
 // does not depend on it (src/register-sw.js).
-registerServiceWorker();
+//
+// In a try because this runs before the session does: an exception here would
+// abort the whole entry point and leave the page on "Starting…" with no app and
+// no explanation. That module promises not to throw into the startup path; this
+// is the line that holds it to it rather than trusting it. It happened once —
+// reading `navigator.serviceWorker` throws in Freenet's sandboxed frame — and
+// the cost of being wrong again is the whole app.
+try {
+  registerServiceWorker();
+} catch (error) {
+  console.warn('service worker not registered:', error);
+}
 
 let i18n = null;
 let turn = null;

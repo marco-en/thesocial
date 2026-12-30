@@ -19,6 +19,7 @@
 // person reads. It is per browser, not per ?profile= slot: the interface's
 // language is a property of the person reading, not of an identity.
 
+import { localStore } from '../../core/web-storage.js';
 import { baseSubtag, DEFAULT_LANGUAGE, isLanguage } from './languages.js';
 
 // Keeps the old product's name on purpose: renaming the key would lose the
@@ -27,7 +28,7 @@ import { baseSubtag, DEFAULT_LANGUAGE, isLanguage } from './languages.js';
 export const STORAGE_KEY = 'wisp/lang';
 
 /** The saved choice, or null. Never throws: storage can be disabled or full. */
-export function savedLanguage(storage = globalThis.localStorage) {
+export function savedLanguage(storage = localStore()) {
   try {
     const code = storage?.getItem(STORAGE_KEY);
     return isLanguage(code) ? code : null;
@@ -37,7 +38,7 @@ export function savedLanguage(storage = globalThis.localStorage) {
 }
 
 /** Remember a choice, or forget it with null. Silent if storage is unavailable. */
-export function saveLanguage(code, storage = globalThis.localStorage) {
+export function saveLanguage(code, storage = localStore()) {
   try {
     if (code === null) storage?.removeItem(STORAGE_KEY);
     else if (isLanguage(code)) storage?.setItem(STORAGE_KEY, code);
@@ -77,7 +78,7 @@ export function resolveLanguage({ requested = null, saved = null, preferred = []
 /** resolveLanguage() for the page we are running in. */
 export function languageForPage({
   search = globalThis.location?.search ?? '',
-  storage = globalThis.localStorage,
+  storage = localStore(),
   navigator: nav = globalThis.navigator,
 } = {}) {
   return resolveLanguage({

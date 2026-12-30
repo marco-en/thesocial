@@ -45,6 +45,29 @@ const CHECK_EVERY = 30 * 60 * 1000;
 const CHECK_VISIBLE_EVERY = 5 * 60 * 1000;
 
 /**
+ * `navigator.serviceWorker`, or null where there is no usable one.
+ *
+ * Read inside a try, because in a sandboxed frame without `allow-same-origin`
+ * the property is *present and throws*: "Service worker is disabled because the
+ * context is sandboxed and lacks the 'allow-same-origin' flag." A
+ * `'serviceWorker' in navigator` test passes there and the first read then
+ * throws — and since this module is called at the top of src/main.jsx, that
+ * exception used to abort the entry point and leave the page on "Starting…"
+ * for ever. Freenet serves the app in exactly such a frame
+ * (docs/FREENET.md §2.1), which is where it was found.
+ *
+ * The same shape as the storage bug in core/support.js: presence is not
+ * usability, and a feature test that only looks is a feature test that lies.
+ */
+function serviceWorkerContainer() {
+  try {
+    return navigator.serviceWorker ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A reload loop would be invisible and total — the app would never finish
  * starting — so the swap is capped per tab rather than trusted. Two in a
  * minute is more than any real deploy needs and far less than a loop.
@@ -96,7 +119,7 @@ function adopt(registration) {
   if (!waiting) return;
   // Nothing is controlling this page, so nothing is holding it on an old build:
   // this is a first install, which must not reload anybody.
-  if (!navigator.serviceWorker.controller) return;
+  if (!serviceWorkerContainer()?.controller) return;
   if (!untouched) return;
   if (!allowReload()) return;
   waiting.postMessage('skip-waiting');
@@ -115,12 +138,14 @@ export function registerServiceWorker() {
   if (!import.meta.env.PROD) return;
   // A worker needs a secure context, and so does the rest of the app:
   // bootstrap() is already refusing to start without one, with an explanation.
-  if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+  if (!window.isSecureContext) return;
+  const container = serviceWorkerContainer();
+  if (!container) return;
 
-  const controlledAtStart = Boolean(navigator.serviceWorker.controller);
+  const controlledAtStart = Boolean(container.controller);
   watchForInteraction();
 
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
+  container.addEventListener('controllerchange', () => {
     // A page that started with no controller was on the network, not on a
     // cached build, so a worker claiming it has changed nothing it is showing.
     if (!controlledAtStart || reloading) return;
@@ -135,7 +160,7 @@ export function registerServiceWorker() {
   const start = async () => {
     let registration;
     try {
-      registration = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+      registration = await container.register('./sw.js', { scope: './' });
     } catch (error) {
       // Worth a line in the console and nothing more: the app works without it,
       // and the browsers that refuse (private windows, in some of them) refuse

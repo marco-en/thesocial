@@ -83,13 +83,33 @@ const CSP = [
  * Add the CSP to the built page only: the dev server needs an inline script
  * (React Fast Refresh) that this policy would block.
  */
+/**
+ * True for a build meant to be published to Freenet rather than to the web:
+ * `FREENET=1 npm run build`.
+ *
+ * It changes one thing so far, and that one thing is not optional. Inside a
+ * node's web container the app is served in a frame the node has already given
+ * a Content-Security-Policy of its own, and *into which the node injects its own
+ * inline scripts* — the WebSocket shim that carries the app's only way of
+ * reaching the node. Two policies on one document are enforced as their
+ * intersection, so the app's own `script-src 'self'` refuses those scripts: the
+ * shim never loads, the unshimmed socket is refused as well, and the app waits
+ * for ever on a store it cannot reach. Measured, with the browser naming both
+ * violations: `script-src-elem <- inline` four times, then
+ * `connect-src <- ws://127.0.0.1:…`.
+ *
+ * Leaving the tag out is not a loosening: the node's own policy still applies
+ * to that frame, and it is stricter than this one — `default-src` limited to the
+ * node's origin, with no outside network at all (docs/FREENET.md §2).
+ */
+const FOR_FREENET = Boolean(process.env.FREENET);
+
 function contentSecurityPolicy() {
   return {
     name: 'content-security-policy',
     apply: 'build',
-    transformIndexHtml: () => [
-      { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' },
-    ],
+    transformIndexHtml: () =>
+      FOR_FREENET ? [] : [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' }],
   };
 }
 
@@ -105,6 +125,19 @@ function contentSecurityPolicy() {
  */
 const DEFERRED_PREFIX = 'assets/video-encoder-';
 
+/**
+ * Prefixes of files no installed copy of the web build ever needs.
+ *
+ * The Freenet store (src/core/freenet-kv.js, src/core/freenet-backend.js) is
+ * loaded only when the page is served by a Freenet node as a web container, and
+ * that build has no service worker at all — the sandbox refuses to register one
+ * (docs/FREENET.md §2.1). So unlike the video encoder, which is *deferred*
+ * because it might be wanted later, this is simply not part of the web app: a
+ * quarter of a megabyte that would otherwise be downloaded at install by
+ * everyone, to be used by no one.
+ */
+const NOT_PRECACHED_PREFIXES = ['assets/freenet-store-'];
+
 /** Files in dist/ that the service worker must not precache as part of a build. */
 const NOT_PRECACHED = new Set([
   '_headers', // Cloudflare configuration; never served
@@ -113,6 +146,10 @@ const NOT_PRECACHED = new Set([
   // The link preview card: 57 kB that only a crawler ever asks for. Precaching
   // it would make every install pay for a picture the app itself never shows.
   'social-preview.png',
+  // The store delegate, for the same reason as the chunk above: it is the
+  // Freenet build's storage, fetched by a node and by nothing else
+  // (npm run build:store, which is not part of npm run build).
+  'store.wasm',
 ]);
 
 /** Every file under `dir`, as paths relative to it, sorted. */
@@ -147,11 +184,39 @@ function serviceWorker() {
     apply: 'build',
     async closeBundle() {
       const dist = path.join(ROOT, 'dist');
-      const files = (await filesIn(dist)).filter((file) => !NOT_PRECACHED.has(file));
+      const files = (await filesIn(dist)).filter(
+        (file) => !NOT_PRECACHED.has(file) && !NOT_PRECACHED_PREFIXES.some((prefix) => file.startsWith(prefix)),
+      );
       // Two lists out of one build: what an install fetches, and what it
       // learns the name of now and fetches if it is ever asked for.
       const precache = files.filter((file) => !file.startsWith(DEFERRED_PREFIX));
       const deferred = files.filter((file) => file.startsWith(DEFERRED_PREFIX));
+      // A file left out of the precache must not be something the app needs to
+      // start: a *static* import of one means the entry's module graph cannot
+      // be completed from the cache, and a module graph that cannot load fails
+      // silently — the page stays on "Starting…" with an empty console. The
+      // bundler decides chunk membership, so this is checked rather than
+      // assumed; it has been wrong once (docs/FREENET.md §10).
+      const quote = '["\'' + String.fromCharCode(96) + ']';
+      const withheld = (await filesIn(dist)).filter(
+        (file) => file.endsWith('.js') && NOT_PRECACHED_PREFIXES.some((prefix) => file.startsWith(prefix)),
+      );
+      for (const file of withheld) {
+        const name = file.slice(file.lastIndexOf('/') + 1).replace(/\./g, '\\.');
+        // `from"./x.js"` and `import"./x.js"` are static; `import("./x.js")` is
+        // not, and the parenthesis is what tells them apart after minification.
+        const statically = new RegExp(`(?:from|import)\\s*${quote}\\./${name}${quote}`);
+        for (const other of precache) {
+          if (!other.endsWith('.js')) continue;
+          if (statically.test(await readFile(path.join(dist, other), 'utf8'))) {
+            this.error(
+              `${other} imports ${file} statically, but ${file} is not precached: the app would never start offline. ` +
+                'Move whatever they share out of the lazy chunk.',
+            );
+          }
+        }
+      }
+
       const source = await readFile(path.join(ROOT, 'src', 'sw.js'), 'utf8');
       // src/sw-notify.js, inlined rather than imported: a worker built from a
       // template is one file (src/sw.js), and the per-build cache name and the
@@ -185,7 +250,12 @@ function serviceWorker() {
 export default defineConfig({
   // Relative asset URLs: dist/ works from any path (the browser tests serve it at /dist/).
   base: './',
-  plugins: [react(), contentSecurityPolicy(), serviceWorker()],
+  // No service worker in the Freenet build: the sandbox refuses to register one
+  // (docs/FREENET.md §2.1), so writing it would be writing a file nobody loads
+  // — and the plugin writes into dist/, which is the *web* build's output, so
+  // building for Freenet would quietly rewrite the web build's worker with a
+  // file list it never read.
+  plugins: [react(), contentSecurityPolicy(), ...(FOR_FREENET ? [] : [serviceWorker()])],
   // Read once, when the config loads: the dev server keeps the hash it started
   // with until it is restarted, which is what a long dev session wants anyway.
   define: { __COMMIT__: JSON.stringify(commit()) },
@@ -198,7 +268,16 @@ export default defineConfig({
         // can match (DEFERRED_PREFIX). It is already behind a dynamic import
         // (src/ui/lib/video-import.js); this only fixes what it is called, so
         // that a build can say which of its files is the one not to precache.
-        manualChunks: (id) => (id.includes('node_modules/mediabunny') ? 'video-encoder' : undefined),
+        manualChunks: (id) => {
+          if (id.includes('node_modules/mediabunny')) return 'video-encoder';
+          // Named for the same reason: so the service worker can recognise
+          // what not to precache (NOT_PRECACHED_PREFIXES). Both modules and
+          // the SDK they pull in go in one chunk, because they are wanted
+          // together or not at all.
+          if (/src\/core\/freenet-(kv|backend)\.js/.test(id)) return 'freenet-store';
+          if (id.includes('node_modules/@freenetorg') || id.includes('node_modules/flatbuffers')) return 'freenet-store';
+          return undefined;
+        },
       },
     },
   },

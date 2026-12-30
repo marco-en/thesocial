@@ -14,6 +14,8 @@
 // all it takes to lose it, and what breaks is a message rather than anything
 // that looks like a bug. So a page on its way out says so, once, here.
 
+import { sessionStore } from '../../core/web-storage.js';
+
 let reloading = false;
 
 /**
@@ -21,7 +23,14 @@ let reloading = false;
  * Everything after this call runs on a page that is going away.
  */
 export function reloadTo(hash, key) {
-  sessionStorage.setItem(key, '1');
+  // The note is a nicety and the reload is the point: a context that refuses
+  // session storage (a sandboxed frame — docs/FREENET.md §2.1) must still get
+  // its reload, without the notice, rather than an exception instead of both.
+  try {
+    sessionStore()?.setItem(key, '1');
+  } catch {
+    // Full, or blocked. The next page simply says nothing.
+  }
   reloading = true;
   location.hash = hash;
   location.reload();
@@ -34,7 +43,12 @@ export function reloadTo(hash, key) {
  */
 export function takeNote(key) {
   if (reloading) return false;
-  if (sessionStorage.getItem(key) === null) return false;
-  sessionStorage.removeItem(key);
-  return true;
+  try {
+    const storage = sessionStore();
+    if (storage?.getItem(key) == null) return false;
+    storage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
 }

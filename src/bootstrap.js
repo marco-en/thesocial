@@ -14,6 +14,7 @@
 
 import { isSupported } from './core/crypto.js';
 import { storageProblem } from './core/support.js';
+import { containerContractId, inFreenetContainer } from './core/freenet-container.js';
 import { IdbBackend } from './core/idb-backend.js';
 import { loadOrCreateIdentity } from './core/identity.js';
 import { Store } from './core/store.js';
@@ -121,6 +122,14 @@ export function profileFrom(params = new URLSearchParams(location.search)) {
  * (core/support.js). Before it was here, a browser that refuses storage got
  * through preflight on the strength of its Web Crypto and then threw from
  * `backend.open()` below — a stack trace where a sentence belongs.
+ *
+ * Inside a Freenet container the storage question is not asked at all, and the
+ * answer there would be "no": the frame is sandboxed without
+ * `allow-same-origin`, so IndexedDB refuses by design (docs/FREENET.md §2).
+ * That build keeps its data in the node instead (core/freenet-backend.js), so
+ * refusing to start would be wrong — and still telling an ordinary browser the
+ * truth is why the check is skipped by *where the page is served from* rather
+ * than by whether the store happened to work.
  */
 export function preflight() {
   // Asked once per page: no answer can change while it is open, and taking the
@@ -128,12 +137,59 @@ export function preflight() {
   return (preflight.done ??= (async () => {
     if (!window.isSecureContext) throw new BootError('boot.insecure', 'boot.insecureText');
     if (!(await isSupported())) throw new BootError('boot.unsupported', 'boot.unsupportedText');
+    if (inFreenetContainer()) return;
     const problem = await storageProblem();
     // The browser's own reason goes in `detail`: it is untranslated, because
     // the browser wrote it, and it is the only part that says which refusal
     // this is.
     if (problem) throw new BootError(problem.titleKey, problem.textKey, {}, problem.detail);
   })());
+}
+
+/**
+ * Open the store this build keeps its data in.
+ *
+ * One branch, in one place, which is the whole reason the backend is a seam:
+ * served from a Freenet node, the data lives in a delegate inside that node;
+ * anywhere else, in IndexedDB. Everything above this line is identical either
+ * way — `Store` and the services take a backend and do not ask which.
+ *
+ * The Freenet modules are imported dynamically rather than at the top of this
+ * file so that the ordinary build does not carry Freenet's WebSocket SDK, which
+ * is larger than it would be worth. `freenet-container.js` is the exception: it
+ * is the question, it has no dependencies, and it has to be answered before
+ * knowing whether to ask the rest — so it is in the entry chunk, and the note
+ * at the top of it says why nothing may be shared with the other two.
+ */
+async function openBackend(profileName) {
+  const appId = containerContractId();
+  if (appId) {
+    const [{ FreenetKv }, { FreenetBackend }] = await Promise.all([
+      import('./core/freenet-kv.js'),
+      import('./core/freenet-backend.js'),
+    ]);
+    // The delegate ships with the app: it is the store, and the node needs its
+    // bytes to run it. `./` is relative to the contract, which is the only
+    // thing that resolves inside a container (docs/FREENET.md §8).
+    const response = await fetch('./store.wasm');
+    // A plain Error on purpose: session.js turns anything that is not a
+    // BootError into "Something went wrong while starting" with the reason
+    // underneath, which is the right shape for a build fault. `boot.noStorage`
+    // would be a lie here — it tells people to try an ordinary window.
+    if (!response.ok) throw new Error(`the store delegate is missing from this build (${response.status})`);
+    const kv = new FreenetKv({ wasm: new Uint8Array(await response.arrayBuffer()), appId });
+    // One node serves one copy of the app, so two profiles would otherwise
+    // share one identity: the prefix keeps them apart exactly as a separate
+    // database does in the browser.
+    const backend = new FreenetBackend({ kv, prefix: profileName === 'default' ? '' : `${profileName}/` });
+    await backend.open();
+    return backend;
+  }
+
+  const backend = new IdbBackend(`p2p-social/${profileName}`);
+  await backend.open();
+  navigator.storage?.persist?.().catch(() => {}); // ask the browser not to evict our data
+  return backend;
 }
 
 /**
@@ -155,9 +211,7 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
 
   if (profileName !== 'default') document.title = `${profileName} · The Social`;
 
-  const backend = new IdbBackend(`p2p-social/${profileName}`);
-  await backend.open();
-  navigator.storage?.persist?.().catch(() => {}); // ask the browser not to evict our data
+  const backend = await openBackend(profileName);
 
   const identity = await loadOrCreateIdentity(backend);
   const store = new Store(backend);

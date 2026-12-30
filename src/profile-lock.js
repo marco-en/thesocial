@@ -45,6 +45,7 @@ export class ProfileLock extends Emitter {
   #stop = null; // resolving this releases the Web Lock
   #answered = false; // the owner says it is going
   #yielding = false; // we have already been asked, this turn
+  #usable = true; // false once the browser has refused the API outright
 
   constructor(name) {
     super();
@@ -57,9 +58,33 @@ export class ProfileLock extends Emitter {
   /**
    * False in a browser without Web Locks, where nothing can be guaranteed:
    * there the app runs unprotected, as it did before any of this existed.
+   *
+   * "Without" covers two cases, and the second was found the hard way. A
+   * sandboxed frame with an opaque origin *has* `navigator.locks` and refuses
+   * every `request()` with a SecurityError — so a presence test passes and the
+   * app then waits for a lock it can never be granted. In a Freenet container
+   * that is not a corner case, it is every page (docs/FREENET.md §2.1), and it
+   * left the app on "Starting…" with nothing in the console at all: the refusal
+   * was caught, reported as "the request was dropped", and `acquire()` returned
+   * false for ever.
+   *
+   * A browser that denies the API and a browser that lacks it are the same
+   * browser as far as this class is concerned, so the first refusal sets
+   * `#usable` and this getter tells the truth from then on. The alternative —
+   * a third outcome threaded through `acquire()` — would put a new branch
+   * through the one piece of code whose mistakes fork a log (DESIGN.md §9).
    */
   get supported() {
-    return Boolean(globalThis.navigator?.locks && globalThis.BroadcastChannel);
+    return this.#usable && Boolean(globalThis.navigator?.locks && globalThis.BroadcastChannel);
+  }
+
+  /**
+   * The browser has refused the Web Locks API itself, rather than declining
+   * this request. A denied request is answered with a SecurityError (sandboxed
+   * origin) or a NotSupportedError; an aborted or stolen one is an AbortError.
+   */
+  #refused(error) {
+    return error?.name === 'SecurityError' || error?.name === 'NotSupportedError';
   }
 
   #onMessage(data) {
@@ -125,24 +150,42 @@ export class ProfileLock extends Emitter {
   #hold(options) {
     return new Promise((resolve) => {
       let owned = false;
-      navigator.locks
-        .request(this.#key, options, (lock) => {
-          owned = true;
+      // A refusal arrives either way: Chrome rejects the promise, and a throw
+      // from the call itself is just as possible. Both end in `fail`.
+      const fail = (error) => {
+        if (this.#refused(error)) {
+          // There is no lock to be had here and there never will be. Run
+          // unprotected, which is what a browser without Web Locks already
+          // does — rather than wait for a grant that cannot come.
+          this.#usable = false;
           this.#held = true;
-          this.#yielding = false; // a new turn: nobody has asked for this one yet
+          this.#yielding = false;
           resolve(true);
-          return new Promise((release) => {
-            this.#stop = release;
-          });
-        })
-        .catch(() => {
-          if (owned && this.#held) {
-            this.#held = false;
-            this.#stop = null;
-            this.emit('lost');
-          }
-          resolve(false);
-        });
+          return;
+        }
+        if (owned && this.#held) {
+          this.#held = false;
+          this.#stop = null;
+          this.emit('lost');
+        }
+        resolve(false);
+      };
+
+      try {
+        navigator.locks
+          .request(this.#key, options, (lock) => {
+            owned = true;
+            this.#held = true;
+            this.#yielding = false; // a new turn: nobody has asked for this one yet
+            resolve(true);
+            return new Promise((release) => {
+              this.#stop = release;
+            });
+          })
+          .catch(fail);
+      } catch (error) {
+        fail(error);
+      }
     });
   }
 }
