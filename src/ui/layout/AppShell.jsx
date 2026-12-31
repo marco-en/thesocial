@@ -80,7 +80,14 @@ export function AppShell() {
         }}
       >
         <SideNav active={active} />
-        <Box component="main" className="content" sx={{ minWidth: 0 }}>
+        {/* `data-route` is the route this shell has *rendered*, which is not
+            the same thing as the hash: setting location.hash returns before
+            React commits, so for a frame or two the previous page is still on
+            screen under the new address. Nothing in the app reads this; the
+            browser tests do, so that "go to this page" can wait for the page
+            to actually be there instead of acting on the one it is leaving
+            (test/e2e/app-scenario.js). */}
+        <Box component="main" className="content" data-route={pathname} sx={{ minWidth: 0 }}>
           <Outlet />
           {!conversation && <SourceLink />}
         </Box>

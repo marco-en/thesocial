@@ -224,7 +224,15 @@ test('a peer counts the others in a room, and does not count itself', async (t) 
   await until(() => a.occupancy('author:x') === 0, 'the empty room to be read');
   b.join('author:x');
   await until(() => a.occupancy('author:x') === 1, 'the other peer to be seen');
-  assert.equal(b.occupancy('author:x'), 1);
+  // Waited for, not asserted: the two sides count on independent chains. A
+  // sender is recorded only once its envelope has been verified (`opened` in
+  // freenet-envelope.js), and Node runs Ed25519 on a thread pool, so whichever
+  // side's verification lands first reaches 1 first. Measured on an idle
+  // machine, a was first in 2 runs of 120 and b trailed it by up to three turns
+  // of the event loop; under a full suite the pool is busy and that is how this
+  // read 0 during a release. It is 1 either way, which is what the test is
+  // about: b counts a, and does not count itself.
+  await until(() => b.occupancy('author:x') === 1, 'the other peer to see us back');
   a.stop();
   b.stop();
 });

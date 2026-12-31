@@ -29,7 +29,31 @@ function ui(page) {
         if (!el) throw new Error('missing ' + ${js(selector)});
         el.click();
       })()`),
-    go: (hash) => page.evaluate(`location.hash = ${js(hash)}`),
+    /**
+     * Go to a page, and wait until that page is the one on screen.
+     *
+     * Setting `location.hash` returns before React has committed the new
+     * route, so for a frame or two the previous page is still rendered under
+     * the new address — and a `waitFor` that follows can be satisfied by it.
+     * Measured: a reply dialog opened on the thread page this step had just
+     * left, and was destroyed 17 ms later when the route committed, which read
+     * as "the composer does not show the post being answered" once or twice in
+     * every three runs.
+     *
+     * The shell marks the route it has rendered (AppShell.jsx). Comparing it
+     * with the *current* hash rather than the requested one is deliberate:
+     * some routes redirect (a device id to its person, an unknown path to
+     * home), so what is waited for is "the render has caught up with the
+     * address", whatever the address turned out to be.
+     */
+    go: async (hash) => {
+      await page.evaluate(`location.hash = ${js(hash)}`);
+      // The path only: a link can carry a post with it in `?s=` (DESIGN.md
+      // §4.4), and that query is part of the hash but not of the route.
+      await page.waitFor(`document.querySelector('.content')?.dataset.route === (location.hash.replace(/^#/, '').split('?')[0] || '/')`, {
+        message: `the ${hash} page to be the one on screen`,
+      });
+    },
     text: (selector) => page.evaluate(`document.querySelector(${js(selector)})?.textContent ?? null`),
     /**
      * Whether a bubble with this text is anywhere in the open conversation.
@@ -1242,7 +1266,14 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
       // Bob still holds the dead device's connection; the new page load replaces
       // it, so the two connect directly (not only through Carol).
       await alice2.go('#/network');
-      await alice2.page.waitFor(connectedDirectly('Bob'), { message: 'alice connected to bob directly', timeout: 3_000 });
+      // "At once" means nobody had to do anything, not that it beats a
+      // stopwatch. Measured on an idle machine: 2579 ms and 3158 ms on two
+      // consecutive runs — so the 3 s this used to allow sat in the middle of
+      // the real spread and made the step a coin flip, which is most of this
+      // suite's reputation for losing a random step per run. The deadline is
+      // generous now because nothing waits for it unless the step is already
+      // failing: what it still catches is a reconnection that never happens.
+      await alice2.page.waitFor(connectedDirectly('Bob'), { message: 'alice connected to bob directly', timeout: 15_000 });
       await alice2.go('#/home');
       await alice2.page.waitFor(`document.querySelector('.composer textarea')`, { message: 'composer' });
       await post(alice2, 'Now posting from my new device');

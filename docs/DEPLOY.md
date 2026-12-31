@@ -13,27 +13,79 @@ any other static host in an afternoon.
 
 ## Release
 
+One command does the whole thing, both deployments, in the only order they
+allow:
+
 ```sh
 cd /Users/marco/Documents/labo/p2p_social
 
-# 1. "Compile" — there is no build step for src/core; the app bundle is vite
-npm run build
-
-# 2. Test
-npm test
-npm run test:browser
-
-# 3. Commit
-git add -A
-git status
-git commit
-
-# 4. Push — this is the deploy
-git push origin main
+npm run release -- -m "what changed"    # test, commit, push, publish, record
+npm run release -- --check              # what it would do; changes nothing
+npm run release -- --web-only           # the push, without the Freenet half
+npm run release -- --freenet-only       # the Freenet half of a commit already pushed
 ```
 
-Then watch the run in Actions. To publish without a push — a rollback, or a
-recovery when Actions is down:
+It is [scripts/release.js](../scripts/release.js), and what it does is:
+
+| | step | why it is there |
+| --- | --- | --- |
+| 1 | refuse | everything that can refuse, *before* the tests |
+| 2 | `npm test` | no retry, ever — see below |
+| 3 | `npm run test:browser` | one retry, judged by *which* step failed |
+| 4 | `npm run build` | so a broken build is found before the commit |
+| 5 | `git add -A && git commit -m …` | nothing is committed until the tests pass |
+| 6 | `git push origin main` | **this is the web deploy** |
+| 7 | wait for the edge | until `/sw.js` reports this build's id |
+| 8 | `npm run release:freenet -- --no-test` | the other front door |
+| 9 | commit and push `freenet/releases.json` | the ledger of what is live |
+
+The order is not a preference. The web deploy *is* a push, and the Freenet
+release refuses to publish anything but the commit the remote already has, so
+step 6 has to come before step 8. Step 1 is where the care is: the node, the
+toolchain and the signing key are all checked *before* the tests, because
+finding out after the push leaves the web half live and the Freenet half
+behind — the one state this repository has a whole section about (FREENET.md
+§12, one network not two).
+
+Step 7 is also how a red CI run is noticed without a GitHub token to ask with:
+the build writes its own id into `dist/sw.js`, so if the edge never reports
+that id, either Actions failed or Cloudflare is still propagating — and the
+release stops there rather than putting a version on Freenet that the web does
+not have. `--freenet-only` resumes it once the deploy has landed. One honest
+exception, which the command says out loud: a change that ships no new bytes —
+a test, a document — gets the same build id, so the edge is already serving it
+and the wait proves nothing.
+
+**What the browser suite's retry actually tests.** Not "did it fail twice" —
+that says nothing, because this suite loses about one step a run to timing that
+is not the app. What decides is whether the **same** step failed both times.
+Measured on the release this rule came from: attempt one lost "alice's next post
+from the new device continues her log at bob, at once", attempt two lost "the
+held-back build is taken by the next load" — two unrelated steps, 113 of 114
+passing. Nothing there is reproducible, and the first version of this script
+stopped the release calling it "not the usual flake". Now a step that fails in
+both runs is a defect and is named; two different steps are flakes and the
+release goes on with both failures in the log. A run that fails twice *without
+naming a step* — a crash, no Chrome, a port already taken — is never excused,
+because the suite did not merely lose a step and there is nothing to compare.
+
+**Why `npm test` gets no retry.** The release this script was written for was
+stopped by a flaky unit test: two peers whose occupancy counts advance on
+independent Ed25519 verifications, asserted on the turn the first one arrived.
+Measured, the other side trailed it by up to three turns of the event loop in 2
+runs of 120 on an idle machine — and it failed inside the full suite while
+passing 15 times out of 15 on its own, which is the thread pool. A retry
+would have published and left the race in the suite. Refusing is the feature;
+the fix was to wait for both sides (`test/freenet-signaling.test.js`).
+
+What the command decides, and every refusal, is
+[scripts/lib/release.js](../scripts/lib/release.js), kept apart from the
+program so that the order and the stopping are unit-tested with no node, no
+browser, no push and no publish anywhere near them
+([test/release.test.js](../test/release.test.js)). A release command that is
+only exercised when it is needed is broken when it is needed.
+
+To publish without a push — a rollback, or a recovery when Actions is down:
 
 ```sh
 npm run build && npx wrangler deploy
@@ -112,10 +164,11 @@ domain name — a second front door, reachable when `thesocial.website` is not.
 It is live, at contract
 `CkqBAtowq3pd9dFPYCxWtQ7qozKrTNmvFXDAJmP7j5bi` ([FREENET.md](FREENET.md) §7.7).
 
-It is a separate, deliberate step and cannot be part of the pipeline above:
-publishing needs a running node, and it needs the signing key, which is exactly
-the thing that must not live in a CI secret. So it runs from a machine that has
-both:
+`npm run release` does this half too, as its last two steps. It cannot be part
+of the *workflow* above, though, and that is the distinction: publishing needs a
+running node, and it needs the signing key, which is exactly the thing that must
+not live in a CI secret. So the release runs from a machine that has both, and
+the Freenet half alone is:
 
 ```sh
 npm run release:freenet                 # publish the commit GitHub has

@@ -13,3 +13,8 @@ dist-freenet/
 # rollback is made from (scripts/freenet-release.js, docs/FREENET.md §7.4).
 dist-freenet-published/
 dist-freenet-previous/
+
+# What `npm run release` said, so a failure can be read after the fact rather
+# than scrolled back to. last.log is the newest run; the timestamped copies
+# beside it are the ones before.
+.release/
