@@ -239,16 +239,39 @@ async function signaling(node, { makePeer = fakePeer, ...options } = {}, t = nul
   return side;
 }
 
+/**
+ * Let everything that can happen happen, and then look. A number of turns
+ * rather than a wait, because it stands before assertions that something did
+ * *not* happen, and a sleep in front of every one of those would be minutes
+ * across this file.
+ */
 const settle = async (times = 40) => {
   for (let i = 0; i < times; i += 1) await new Promise((resolve) => setImmediate(resolve));
 };
 
-const until = async (predicate, what) => {
-  for (let i = 0; i < 200; i += 1) {
+/**
+ * Wait until `predicate()` holds — bounded by the clock, which is not a
+ * detail.
+ *
+ * This spun a fixed two hundred turns of the event loop, and two hundred empty
+ * turns are about three milliseconds. Every hello these tests wait for is
+ * signed with WebCrypto, which Node runs on a thread pool rather than on this
+ * one, so what the loop was really allowing was three milliseconds for a
+ * signature. On this machine that was never close; on a CI runner it was, and
+ * the test failed saying the app had not published, which was not true.
+ * Reproduced on demand by making `crypto.subtle.sign` take 30 ms — after which
+ * this version passes and the old one fails.
+ *
+ * The deadline is generous because nothing waits for it unless the test is
+ * already failing.
+ */
+const until = async (predicate, what, timeoutMs = 10_000) => {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
     if (predicate()) return;
+    if (Date.now() > deadline) assert.fail(`timed out waiting: ${what}`);
     await new Promise((resolve) => setImmediate(resolve));
   }
-  assert.fail(`timed out waiting: ${what}`);
 };
 
 // --- joining --------------------------------------------------------------

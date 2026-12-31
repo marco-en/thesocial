@@ -124,40 +124,73 @@ test('a release records a commit that can be read, where the host is known', () 
 });
 
 /**
- * git in a directory, answering '' when it cannot answer — the shape the
- * release gives `remoteState`, so these tests drive the real thing against real
- * repositories rather than a description of one.
+ * git, in a directory and in no configuration but this test's.
+ *
+ * The person's own `~/.gitconfig` is cut out deliberately: `init.defaultBranch`
+ * is in it, and this file created a bare repository whose HEAD then said
+ * `master` on a machine where it said `main`, so a push in the fixture failed
+ * and the test read the result as a disagreement about branches. It passed
+ * here and failed in CI. A test that makes repositories must make the same
+ * ones everywhere.
+ */
+const run = promisify(execFile);
+const gitRun = (dir, ...args) =>
+  run('git', args, {
+    cwd: dir,
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null',
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_AUTHOR_NAME: 'release test',
+      GIT_AUTHOR_EMAIL: 'release@test',
+      GIT_COMMITTER_NAME: 'release test',
+      GIT_COMMITTER_EMAIL: 'release@test',
+    },
+  });
+
+/**
+ * Setting a repository up: anything git refuses here is the fixture being
+ * wrong, and says so. It was not always this way, and the cost was a failure
+ * that pointed at the code under test instead of at this file.
+ */
+const gitSetup = (dir) => async (...args) => (await gitRun(dir, ...args)).stdout;
+
+/**
+ * And git as the release gives it to `remoteState`: '' for anything it cannot
+ * answer, so the real thing is driven against real repositories rather than
+ * against a description of one.
  */
 const gitIn = (dir) => async (...args) => {
   try {
-    const { stdout } = await promisify(execFile)('git', args, { cwd: dir, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
-    return stdout;
+    return (await gitRun(dir, ...args)).stdout;
   } catch {
     return '';
   }
 };
 
-/** A checkout of a bare "remote", both thrown away afterwards. */
+/** A checkout of a bare "remote" on `main`, both thrown away afterwards. */
 async function withClone(body) {
   await inTemp(async (dir) => {
     const origin = path.join(dir, 'origin.git');
     const work = path.join(dir, 'work');
-    const git = gitIn(dir);
-    await git('init', '--quiet', '--bare', origin);
-    await git('clone', '--quiet', origin, work);
-    const inWork = gitIn(work);
-    await inWork('config', 'user.email', 'release@test');
-    await inWork('config', 'user.name', 'release test');
-    await inWork('config', 'commit.gpgsign', 'false');
+    const setup = gitSetup(dir);
+    await setup('init', '--quiet', '--bare', origin);
+    // Not --initial-branch, which git learned in 2.28: this says the same
+    // thing to every version, and without it the branch the clones check out
+    // is whatever the machine's default is called.
+    await setup('--git-dir', origin, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+    await setup('clone', '--quiet', origin, work);
+    const inWork = gitSetup(work);
     const commit = async (name) => {
       await writeFile(path.join(work, `${name}.txt`), name);
       await inWork('add', '-A');
       await inWork('commit', '--quiet', '-m', name);
     };
     await commit('one');
-    await inWork('branch', '-M', 'main');
-    await inWork('push', '--quiet', '-u', 'origin', 'main');
-    return body({ work, git: inWork, commit });
+    await inWork('push', '--quiet', '-u', 'origin', 'HEAD:main');
+    await inWork('branch', '--quiet', '--set-upstream-to', 'origin/main');
+    return body({ dir, origin, work, git: gitIn(work), commit });
   });
 }
 
@@ -182,19 +215,16 @@ test('a commit that was never pushed is seen as one', async () => {
 });
 
 test('a remote that has moved on is seen as that, and not as agreement', async () => {
-  await withClone(async ({ work, git, commit }) => {
+  await withClone(async ({ dir, origin, work, git, commit }) => {
     // Another clone pushes, the way a second machine or a merged pull request
-    // does: this checkout is now behind a Freenet release would publish.
-    const elsewhere = path.join(path.dirname(work), 'elsewhere');
-    const outside = gitIn(path.dirname(work));
-    await outside('clone', '--quiet', path.join(path.dirname(work), 'origin.git'), elsewhere);
-    const other = gitIn(elsewhere);
-    await other('config', 'user.email', 'release@test');
-    await other('config', 'user.name', 'release test');
+    // does: this checkout is now behind what a Freenet release would publish.
+    const elsewhere = path.join(dir, 'elsewhere');
+    await gitSetup(dir)('clone', '--quiet', origin, elsewhere);
+    const other = gitSetup(elsewhere);
     await writeFile(path.join(elsewhere, 'three.txt'), 'three');
     await other('add', '-A');
     await other('commit', '--quiet', '-m', 'three');
-    await other('push', '--quiet');
+    await other('push', '--quiet', 'origin', 'HEAD:main');
 
     assert.equal((await remoteState(git, { fetch: false })).state, 'same', 'without a fetch it cannot know');
     const where = await remoteState(git);
