@@ -257,11 +257,16 @@ export async function hkdf(ikm, salt, info, bytes) {
   return new Uint8Array(await subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, base, bytes * 8));
 }
 
-/** HMAC-SHA256 over `bytes` with a raw key: the symmetric ratchet's step. */
-export async function hmacSha256(keyBytes, bytes) {
-  const key = await subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return new Uint8Array(await subtle.sign('HMAC', key, bytes));
-}
+/**
+ * An HMAC-SHA256 key, imported once for several signatures under it. Importing
+ * is a call into WebCrypto like any other, so code that signs twice with one
+ * key imports it once (see chainStep, which the ratchet runs per message).
+ */
+export const hmacKeyFor = (keyBytes) => subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+
+/** HMAC-SHA256 over `bytes` under a key from hmacKeyFor. */
+export const hmacWith = async (key, bytes) => new Uint8Array(await subtle.sign('HMAC', key, bytes));
+
 
 /**
  * AES-256-GCM with additional authenticated data, under a raw 32-byte key.

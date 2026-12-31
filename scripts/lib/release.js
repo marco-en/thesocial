@@ -207,10 +207,16 @@ export const DEFAULTS = {
   edgeEveryMs: 5_000,
 };
 
+/** A duration a person reads at a glance: seconds under a minute, else m s. */
+export const took = (ms) => {
+  const whole = Math.round(ms / 1000);
+  return whole < 60 ? `${whole}s` : `${Math.floor(whole / 60)}m ${String(whole % 60).padStart(2, '0')}s`;
+};
+
 /**
  * Do it: the whole release, stopping at the first step that fails.
  *
- * Returns `{ done, stopped, state }` rather than exiting, so that the program
+ * Returns `{ done, timings, stopped, state }` rather than exiting, so that the program
  * decides what an exit code is and the tests can read what happened. `stopped`
  * is null on success and `{ step, reason, remedy }` otherwise; `done` is the
  * steps that completed, in order, which is what the tests assert on — a run
@@ -224,7 +230,7 @@ export async function release(io, options = {}) {
   o.dirty = state.dirty;
 
   const refusal = firstRefusal(state, o);
-  if (refusal) return { done, stopped: { step: 'preflight', ...refusal }, state };
+  if (refusal) return { done, timings: [], stopped: { step: 'preflight', ...refusal }, state };
 
   const steps = plan(o);
   if (o.check) {
@@ -232,13 +238,23 @@ export async function release(io, options = {}) {
     say(state.freenetBehind ? `Freenet: ${state.freenetBehind}` : 'Freenet: serving this commit.');
     say('');
     for (const [id, what] of steps) say(`  ${id.padEnd(12)} ${what}`);
-    return { done, stopped: null, state, checked: true };
+    return { done, timings: [], stopped: null, state, checked: true };
   }
 
-  const stop = (step, reason, remedy) => ({ done, stopped: { step, reason, remedy }, state });
+  // How long each step took, in the order they ran. A release that somebody
+  // calls slow is otherwise a log with no clock in it: every step prints what
+  // it did and none of them print what it cost.
+  const timings = [];
+  const now = () => io.now();
+  let startedAt = now();
+  const stop = (step, reason, remedy) => {
+    timings.push({ step, ms: now() - startedAt });
+    return { done, timings, stopped: { step, reason, remedy }, state };
+  };
 
   for (const [id, what] of steps) {
     say(`\n── ${id}: ${what}`);
+    startedAt = now();
     switch (id) {
       case 'test': {
         if (!(await io.runLive('npm', ['test'])).ok) {
@@ -378,8 +394,11 @@ export async function release(io, options = {}) {
         return stop(id, `Unknown step: ${id}`);
     }
     done.push(id);
+    const ms = now() - startedAt;
+    timings.push({ step: id, ms });
+    say(`   took ${took(ms)}`);
   }
-  return { done, stopped: null, state };
+  return { done, timings, stopped: null, state };
 }
 
 /**

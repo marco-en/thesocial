@@ -29,7 +29,7 @@ import path from 'node:path';
 import { sleep } from '../../scripts/lib/chrome.js';
 import { COLLECT_ERRORS, ROOT, freenetUnavailable, markBuild as mark, run, steps, withFreenetNode } from './freenet-node.js';
 
-const WS_PORT = 7531;
+const WS_PORT = 7537;
 const KEY_NAME = 'the-social-e2e-update';
 /**
  * Long enough for a publish to be noticed, short enough to fail a run that is
@@ -38,11 +38,51 @@ const KEY_NAME = 'the-social-e2e-update';
  * the floor here is tens of seconds rather than anything instant.
  */
 const NOTICE_MS = 150_000;
-/** And how long a page that must *not* reload is watched: past the lag above. */
-const STAY_MS = 75_000;
+/**
+ * And how long a page that must *not* reload is watched, once the node is
+ * serving the build it is refusing. The page asks every three seconds
+ * (SERVED_EVERY_MS in src/freenet-update.js), so this is several asks: enough
+ * that a page which was going to reload has already done it.
+ *
+ * It is this short only because the watch starts after the node has caught up.
+ * Waiting out the serve lag here instead — the shape this had first — spent
+ * 75 s a run proving nothing happened while nothing *could* happen.
+ */
+const STAY_MS = 12_000;
 
 /** Which build the app in this frame came from. */
 const buildIn = (app) => app.evaluate(`document.querySelector('meta[name=build]')?.content ?? null`);
+
+/**
+ * Which build the node is serving right now, asked from inside the page: the
+ * same request src/freenet-update.js makes, from the same place. Asked from
+ * this process instead it comes back unauthorized — the node hands the page a
+ * token and nothing out here has one.
+ */
+const servedBuild = (app) =>
+  app.evaluate(`(async () => {
+    const here = location;
+    const response = await fetch(new URL(here.pathname + here.search, here.href), { cache: 'no-store' }).catch(() => null);
+    if (!response?.ok) return response ? 'HTTP ' + response.status : 'unreachable';
+    return (/<meta name="build" content="([^"]*)"/.exec(await response.text()) ?? [])[1] ?? 'unmarked';
+  })()`);
+
+/**
+ * Wait until the node serves `name`, which is a later thing than publishing it:
+ * the contract's state is new about half a minute before the files behind it
+ * are (docs/FREENET.md §7.2), and until then a page cannot tell the new build
+ * from its own. This is the same question the page itself is asking.
+ */
+async function servedIs(app, name, timeout = NOTICE_MS) {
+  const deadline = Date.now() + timeout;
+  let last = null;
+  for (;;) {
+    last = await servedBuild(app).catch((err) => err.message);
+    if (last === name) return;
+    if (Date.now() > deadline) throw new Error(`the node never served build ${name} (serving: ${last})`);
+    await sleep(500);
+  }
+}
 
 /** The app, up and running, in whatever frame the tab is showing now. */
 async function appIn(page) {
@@ -113,6 +153,9 @@ export async function runFreenetUpdate({ chrome, note = console.log }) {
         // a draft the app keeps only in memory (src/new-build.js).
         await app.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))`);
         await publish('c');
+        // Watch from the moment the page could act, not from the publish: the
+        // decision this is about is taken when the node starts serving 'c'.
+        await servedIs(app, 'c');
         await sleep(STAY_MS);
         assert.equal(await buildIn(app), 'b', 'a touched page must stay on the build it is showing');
       });

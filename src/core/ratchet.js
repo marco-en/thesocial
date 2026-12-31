@@ -83,7 +83,7 @@
 // belongs to: the lookup tag does, through the index a receiver keeps.
 
 import { b64url, concatBytes, fromB64url, isB64url, randomBytes, utf8 } from './encoding.js';
-import { PUBLIC_KEY_LENGTH, agree, gcmDecrypt, gcmEncrypt, generateX25519, hkdf, hmacSha256, sha256 } from './crypto.js';
+import { PUBLIC_KEY_LENGTH, agree, gcmDecrypt, gcmEncrypt, generateX25519, hkdf, hmacKeyFor, hmacWith, sha256 } from './crypto.js';
 
 const NS = 'p2p-social/v1/chat/';
 const CONVO_NS = 'p2p-social/v1/convo/dm/';
@@ -158,11 +158,22 @@ async function rootStep(rk, dhOut) {
   return { rk: b64url(okm.subarray(0, 32)), ck: b64url(okm.subarray(32, 64)), nhk: b64url(okm.subarray(64, 96)) };
 }
 
-/** One step of a symmetric chain: the next chain key, and this message's key, nonce and tag. */
+const SEED_LABEL = new Uint8Array([1]);
+const NEXT_LABEL = new Uint8Array([2]);
+
+/**
+ * One step of a symmetric chain: the next chain key, and this message's key,
+ * nonce and tag.
+ *
+ * This runs once per message in each direction, and up to SKIPPED_MAX times
+ * when a window is extended over a gap, so its round trips into WebCrypto are
+ * what the ratchet costs: one key import for both signatures, and the two
+ * signatures together, since neither needs the other.
+ */
 async function chainStep(ck) {
   const raw = fromB64url(ck);
-  const seed = await hmacSha256(raw, new Uint8Array([1]));
-  const next = await hmacSha256(raw, new Uint8Array([2]));
+  const key = await hmacKeyFor(raw);
+  const [seed, next] = await Promise.all([hmacWith(key, SEED_LABEL), hmacWith(key, NEXT_LABEL)]);
   const okm = await hkdf(seed, ZERO32, utf8(`${NS}msg`), 52);
   return {
     ck: b64url(next),

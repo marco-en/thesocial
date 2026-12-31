@@ -48,7 +48,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { DEFAULT_PORT, RECORDS, keyCopiesIn, lastRecord, readRecords } from './lib/freenet-release.js';
-import { DEFAULTS, release } from './lib/release.js';
+import { DEFAULTS, release, took } from './lib/release.js';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /**
@@ -275,7 +275,7 @@ const io = {
 };
 
 const o = options(process.argv.slice(2));
-const { done, stopped, state, checked } = await release(io, o);
+const { done, timings, stopped, state, checked } = await release(io, o);
 
 /** Close the files before the process goes, or the last writes are lost. */
 async function leave(code) {
@@ -289,6 +289,7 @@ if (stopped) {
   complain(`\n${stopped.step === 'preflight' ? '' : `Stopped at ${stopped.step}. `}${stopped.reason}`);
   if (stopped.remedy) complain(`\n${stopped.remedy}`);
   if (done.length) complain(`\nDone before stopping: ${done.join(', ')}.`);
+  if (timings?.length) complain(`\nTime spent: ${timings.map(({ step, ms }) => `${step} ${took(ms)}`).join(', ')}.`);
   await leave(1);
 }
 if (checked) await leave(0);
@@ -298,5 +299,6 @@ say('');
 say(`Released ${(await quiet('git', ['rev-parse', '--short', 'HEAD'])).trim()}`);
 say(`  web      ${o.site}/`);
 if (record?.address && !o.webOnly) say(`  freenet  http://127.0.0.1:${o.port}/v1/contract/web/${record.address}/`);
-say(`  steps    ${done.join(' → ')}`);
+say(`  steps    ${(timings ?? []).map(({ step, ms }) => `${step} ${took(ms)}`).join(' → ')}`);
+say(`  time     ${took((timings ?? []).reduce((sum, { ms }) => sum + ms, 0))} in all`);
 await leave(0);

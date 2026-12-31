@@ -130,7 +130,7 @@ class PairChannel {
     if (this.#failure) return Promise.reject(this.#failure);
     const frame = this.#inbox.shift();
     if (frame) return Promise.resolve(this.#expect(frame, steps));
-    return new Promise((resolve, reject) => {
+    const waiting = new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.#fail(new PairingError('The other device stopped answering.', 'pairing.stoppedAnswering')), timeout);
       this.#waiter = {
         resolve: (f) => {
@@ -147,11 +147,22 @@ class PairChannel {
         },
       };
     });
+    // close() settles a step nobody is waiting for any more, so the rejection
+    // must already count as handled or it would take the process down.
+    waiting.catch(() => {});
+    return waiting;
   }
 
   close() {
     for (const off of this.#off) off();
+    this.#off = [];
     this.#conn.close();
+    const waiter = this.#waiter;
+    this.#waiter = null;
+    // A step we have stopped waiting for must not keep its minute-long timer
+    // armed: the waiter clears that timer on its way out. Without this, a
+    // channel closed mid-step fails a minute later, on a pairing that is over.
+    waiter?.reject(this.#failure ?? new PairingError('The connection to the other device closed.', 'pairing.closed'));
   }
 
   /** Resolves when the other side closes the connection, or after `timeout` ms. */
@@ -365,6 +376,9 @@ export async function meet({ network, code, role, pair, signal, timeout = PAIRIN
       } catch (err) {
         channels.delete(channel);
         channel.close();
+        // Once a device has paired, finish() closes the other attempts: their
+        // channels fail because we hung up, which is not a failure to report.
+        if (finished) return;
         lastError =
           err instanceof PairingError
             ? err

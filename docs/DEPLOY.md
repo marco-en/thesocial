@@ -35,7 +35,7 @@ It is [scripts/release.js](../scripts/release.js), and what it does is:
 | 4 | `npm run build` | so a broken build is found before the commit |
 | 5 | `git add -A && git commit -m …` | nothing is committed until the tests pass |
 | 6 | `git push origin main` | **this is the web deploy** |
-| 7 | wait for the edge | until `/sw.js` reports this build's id |
+| 7 | wait for the deploy | the Actions run for *this commit*, then the edge |
 | 8 | `npm run release:freenet -- --no-test` | the other front door |
 | 9 | commit and push `freenet/releases.json` | the ledger of what is live |
 
@@ -47,14 +47,23 @@ finding out after the push leaves the web half live and the Freenet half
 behind — the one state this repository has a whole section about (FREENET.md
 §12, one network not two).
 
-Step 7 is also how a red CI run is noticed without a GitHub token to ask with:
-the build writes its own id into `dist/sw.js`, so if the edge never reports
-that id, either Actions failed or Cloudflare is still propagating — and the
-release stops there rather than putting a version on Freenet that the web does
-not have. `--freenet-only` resumes it once the deploy has landed. One honest
-exception, which the command says out loud: a change that ships no new bytes —
-a test, a document — gets the same build id, so the edge is already serving it
-and the wait proves nothing.
+Step 7 is how a red CI run is noticed. It asks GitHub's public API — no token —
+for the workflow run of the commit just pushed, and waits for it: `failure`
+stops the release, `success` lets it go on. If there is no run to ask about (no
+GitHub remote, the API unreachable) it falls back to watching the live build id
+change from the one read *before* the push.
+
+It watches for a **change**, never for an id of its own, and that distinction
+cost ten minutes of a release to learn: the build id in `dist/sw.js` is a hash
+of the file list and the worker source, the runner builds its own copy, and the
+two do not match — measured, same commit, local `179f9ac3209f` against CI
+`d208fab36d2f`. The first version of this step compared the local id with the
+live one and could only ever time out, while the site it was waiting for was
+already correct. One honest exception, which the command says out loud: a change
+that ships no new bytes — a test, a document — leaves the edge serving the same
+id, so a change is not something the wait can see.
+
+`--freenet-only` resumes the release once the deploy has landed.
 
 **What the browser suite's retry actually tests.** Not "did it fail twice" —
 that says nothing, because this suite loses about one step a run to timing that
@@ -68,6 +77,40 @@ both runs is a defect and is named; two different steps are flakes and the
 release goes on with both failures in the log. A run that fails twice *without
 naming a step* — a crash, no Chrome, a port already taken — is never excused,
 because the suite did not merely lose a step and there is nothing to compare.
+
+**What it costs, and where that went.** The log prints `took Ns` under every
+step and a total at the end, because a release somebody calls too slow is
+otherwise a log with no clock in it. Measured on this machine, after the work
+below: `npm test` 23 s, `npm run test:browser` 2m 23s, the build a few seconds,
+and then the deploy wait, which is GitHub Actions' own four or five minutes and
+is the thing being waited for. Three things had made it worse than that:
+
+  - **A leaked 60-second timer.** `test/pairing.test.js` took 60.1 s of a 61 s
+    unit suite, and its assertions finish in 13 ms. A `PairChannel` closed
+    mid-step kept the step timer armed, so the runner was held open by a
+    pairing that was over — and in the app, a dead attempt reported
+    `pairing.stoppedAnswering` a minute after one had already succeeded.
+    `close()` now settles the step it is abandoning.
+  - **Sleeping through a lag instead of waiting for its end.** "A page somebody
+    is using is not reloaded under them" slept 75 s to prove a non-event, most
+    of it before the page could have acted at all: the node serves a publish
+    about half a minute after it lands (FREENET.md §7.2). It now waits for the
+    node to serve the new build — the moment the page's own three-second poll
+    can see it — and watches for 12 s from there. 75 s to 42 s.
+  - **Six idle waits, one after another.** Each Freenet phase of the browser
+    suite runs a node of its own and spends nearly all its time waiting for
+    one. They run together now ([scripts/test-browser.js](../scripts/test-browser.js)),
+    which took the suite from about five minutes to 2m 23s. What made it safe
+    was already true of each phase — its own node, key, temp directories and
+    checkout — except the port: the bridge and the update were both on 7531,
+    which only worked because nothing ever overlapped.
+
+What is left in the unit suite is real work: `test/stage-c.test.js` is 23 s of
+the 23 s, spread evenly over 34 tests, and it is not CPU-bound — 11 s of CPU
+for 24 s of wall clock. Group chat is half a million WebCrypto calls a test,
+each one a round trip, and `chainStep` is nearly all of them. It now imports
+one HMAC key for both of its signatures instead of two, and signs them
+together, which is a third fewer calls for the same keys.
 
 **Why `npm test` gets no retry.** The release this script was written for was
 stopped by a flaky unit test: two peers whose occupancy counts advance on

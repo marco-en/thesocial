@@ -105,6 +105,39 @@ const run = (overrides = {}, options = {}) => {
   return release(io, { message: ok.message, edgeTries: ok.edgeTries, ...options }).then((result) => ({ ...result, io }));
 };
 
+// --- what each step cost ---------------------------------------------------
+
+test('every step it ran reports how long it took, in order', async () => {
+  const { done, timings, io } = await run();
+  assert.deepEqual(
+    timings.map(({ step }) => step),
+    done,
+  );
+  assert.ok(
+    timings.every(({ ms }) => ms > 0),
+    `a step with no time in it: ${JSON.stringify(timings)}`,
+  );
+  // And in the log, under the step it belongs to rather than in a table at the
+  // end: a log is read from the step that looks wrong, not from the bottom.
+  const header = io.said.findIndex((line) => line.includes('── test:browser'));
+  assert.match(io.said[header + 1], /^ *took \d+s$/);
+});
+
+test('the step it stopped at is timed too: that is the one being asked about', async () => {
+  const { done, timings, stopped } = await run({ fail: (line) => line === 'npm run build' });
+  assert.equal(stopped.step, 'build');
+  assert.deepEqual(done, ['test', 'test:browser']);
+  assert.deepEqual(
+    timings.map(({ step }) => step),
+    ['test', 'test:browser', 'build'],
+  );
+});
+
+test('a release that refuses before any step has nothing to time', async () => {
+  const { timings } = await run({ nodeUp: false });
+  assert.deepEqual(timings, []);
+});
+
 // --- the order ------------------------------------------------------------
 
 test('a whole release runs in the one order the two deployments allow', async () => {

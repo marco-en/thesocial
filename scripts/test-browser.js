@@ -102,38 +102,54 @@ async function main() {
     console.log('\n— storage refused');
     results.push(...(await runNoStorage({ chrome, url: `${base}${appPath}/?profile=nostorage&node=off` })));
 
-    // Also before the deploy phases: it publishes dist/ to a Freenet node, so it
-    // wants the same build the scenario used rather than one edited underneath it.
-    console.log('\n— the Freenet store');
-    results.push(...(await runFreenetStorage({ chrome, note: (line) => console.log(`  ${line}`) })));
-
-    console.log('\n— the Freenet rendezvous');
-    results.push(...(await runFreenetRendezvous({ chrome, note: (line) => console.log(`  ${line}`) })));
-
-    // The boundary itself: one node, a container copy and an ordinary web copy
-    // served from this machine, and the question of whether they are one
-    // network. They were not (docs/FREENET.md §12).
-    console.log('\n— the Freenet bridge');
-    results.push(...(await runFreenetBridge({ chrome, trackerUrl: tracker.url, note: (line) => console.log(`  ${line}`) })));
-
-    // Publishes its own copy of the Freenet build to a node of its own, twice:
-    // it is a deploy, so like the web one below it must not edit a build
-    // another scenario is reading.
-    console.log('\n— the Freenet update');
-    results.push(...(await runFreenetUpdate({ chrome, note: (line) => console.log(`  ${line}`) })));
-
-    // The release command, against a node and a checkout of its own. No
-    // browser: what it proves is that publishing works, which is the one thing
-    // nothing else here would notice was broken until the day it was needed.
-    console.log('\n— the Freenet release');
-    results.push(...(await runFreenetRelease({ note: (line) => console.log(`  ${line}`) })));
-
-    // The whole release — test, commit, push, wait for the deploy, publish,
-    // record — against a throwaway checkout, remote, edge and node. The parts
-    // of it that had only ever been run against fakes are the parts that
-    // broke on real releases, twice.
-    console.log('\n— the release command');
-    results.push(...(await runRelease({ note: (line) => console.log(`  ${line}`) })));
+    // The phases that each want a Freenet node: one node per phase, on a port
+    // of its own, and nearly all of their time is spent waiting for one. A
+    // publish is served about half a minute after it lands (docs/FREENET.md
+    // §7.2), so run one after another these six were four minutes of a
+    // five-minute suite, almost all of it idle. They run together instead.
+    //
+    // What makes that safe is what each of them already does: its own node, its
+    // own website key, its own temp directories, its own checkout where there
+    // is one, and its own page in the shared browser. The one thing that was
+    // not its own was the port — the bridge and the update were both on 7531,
+    // which only worked because nothing here ever overlapped.
+    //
+    // Their output is held until they are all done and printed phase by phase,
+    // because six phases writing lines at once is six phases you cannot read.
+    // They come after the app scenario and before the web deploy phases, where
+    // they were: they read the build the scenario used, and `update` edits it.
+    const together = async (name, run) => {
+      const lines = [];
+      const results = await run((line) => lines.push(`  ${line}`)).catch((err) => [
+        { name, ok: false, error: err?.message ?? String(err) },
+      ]);
+      return { name, lines, results };
+    };
+    const group = await Promise.all([
+      together('the Freenet store', (note) => runFreenetStorage({ chrome, note })),
+      together('the Freenet rendezvous', (note) => runFreenetRendezvous({ chrome, note })),
+      // The boundary itself: one node, a container copy and an ordinary web copy
+      // served from this machine, and the question of whether they are one
+      // network. They were not (docs/FREENET.md §12).
+      together('the Freenet bridge', (note) => runFreenetBridge({ chrome, trackerUrl: tracker.url, note })),
+      // Publishes its own copy of the Freenet build, so it edits nothing another
+      // phase is reading.
+      together('the Freenet update', (note) => runFreenetUpdate({ chrome, note })),
+      // No browser in this one: what it proves is that publishing works, which
+      // is the one thing nothing else here would notice was broken until the
+      // day it was needed.
+      together('the Freenet release', (note) => runFreenetRelease({ note })),
+      // The whole release — test, commit, push, wait for the deploy, publish,
+      // record — against a throwaway checkout, remote, edge and node. The parts
+      // of it that had only ever been run against fakes are the parts that
+      // broke on real releases, twice.
+      together('the release command', (note) => runRelease({ note })),
+    ]);
+    for (const phase of group) {
+      console.log(`\n— ${phase.name}`);
+      for (const line of phase.lines) console.log(line);
+      results.push(...phase.results);
+    }
 
     // Its own copy of dist/ on a server of its own, because it edits the files
     // under a running browser — which is what a deploy is.
