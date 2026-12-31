@@ -1,37 +1,21 @@
 // Does the release command actually release? (scripts/release.js, docs/DEPLOY.md)
 //
-// The other scenario here with no browser in it. It runs the real program —
-// the same `npm run release` a person types — against a throwaway checkout, a
-// throwaway remote, a throwaway edge and a throwaway node, and then asks each
-// of them what happened: is there a commit, did the remote get it, did the
-// node serve what was published, is the record written.
+// The one scenario here with no browser in it. It runs the real program — the
+// same `npm run release` a person types — against a throwaway checkout, a
+// throwaway remote and a throwaway node, and then asks each of them what
+// happened: is there a commit, did the remote get it, does the node serve what
+// was published, and is there exactly *one* new commit.
 //
 // It exists because the parts that were only ever tested against fakes are the
-// parts that broke, twice, on real releases:
-//
-//   · a retry that could not tell "the suite failed twice" from "the same step
-//     failed twice", which stopped a release over two unrelated flakes;
-//   · a deploy check that compared the build id made here with the one the
-//     workflow's runner made — not the same bytes, so never equal, so it
-//     waited ten minutes for an id that was never coming while the site was
-//     already live and correct.
-//
-// Both were in `release()`'s own logic and both passed their unit tests. What
-// neither could be told by a fake is what a real git push does, or what a real
-// npm script prints, or that `node scripts/freenet-release.js` is resolved
-// against the checkout being released rather than this repository.
+// parts that broke on real releases. What a fake could never be asked is what a
+// real `git push` does, what a real npm script prints, or whether
+// `npm run release:freenet` resolves inside the checkout being released.
 //
 // `--root` is what makes it possible: the program releases the temporary
 // project, so a test release commits, pushes and publishes for real without
 // touching this repository, GitHub, or the address that cannot be replaced.
-//
-// The one branch not exercised here is asking GitHub's API about the deploy
-// run: this scenario's remote is a directory, so the program takes its
-// fallback and watches the edge. The API branch is unit-tested
-// (test/release.test.js) against a scripted answer.
 
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -86,7 +70,11 @@ async function project(tmp) {
         scripts: {
           test: 'node stub-test.js',
           'test:browser': 'node stub-browser.js',
-          build: 'node stub-build.js',
+          // The real publisher, releasing this checkout to this scenario's own
+          // node: `npm run release:freenet` is what the release command runs,
+          // and what it runs has to be the thing under test rather than a
+          // stand-in for it.
+          'release:freenet': `node ${path.join(ROOT, 'scripts', 'freenet-release.js')} --root . --no-build --port ${WS_PORT} --key ${KEY_NAME}`,
         },
       },
       null,
@@ -95,7 +83,21 @@ async function project(tmp) {
   );
   // Fails when told to, so "a failing test stops the release" can be asserted
   // rather than assumed.
-  await writeFile(path.join(root, 'stub-test.js'), `console.log('unit tests');\nif (process.env.E2E_UNIT === 'fail') process.exit(1);\n`);
+  // Fails the way node's own runner does, mark and all (`✖`, U+2716, with a
+  // float and no space before ms): the release has to read the name out of
+  // that, and the version that only knew the browser runner's `✘` reported "a
+  // failure that names no step" about a failure printed by name above it.
+  await writeFile(
+    path.join(root, 'stub-test.js'),
+    `console.log('unit tests');
+if (process.env.E2E_UNIT === 'fail') {
+  console.log('\u2716 a unit test that really is broken (21.463875ms)');
+  console.log('\u2716 failing tests:');
+  console.log('\u2716 a unit test that really is broken (21.463875ms)');
+  process.exit(1);
+}
+`,
+  );
   // Prints what the browser runner prints — `✘ <name>` is what the retry rule
   // reads — and takes its script from the environment, one run per call.
   await writeFile(
@@ -112,22 +114,14 @@ console.log(\`\${failed ? 1 : 2} passed, \${failed ? 1 : 0} failed\`);
 process.exit(failed ? 1 : 0);
 `,
   );
-  // Writes a build id, as vite does. A different one each time, because the
-  // runner's build is not this build — the thing the old deploy check got
-  // wrong.
-  await writeFile(
-    path.join(root, 'stub-build.js'),
-    `import { mkdirSync, writeFileSync } from 'node:fs';
-mkdirSync('dist', { recursive: true });
-writeFileSync('dist/sw.js', \`const BUILD = "\${Date.now().toString(16)}";\\n\`);
-console.log('built');
-`,
-  );
   // The same build directories this repository ignores (.gitignore): the
   // Freenet half keeps the build it published and the one before it, and a
   // checkout that did not ignore them would be dirty after every release.
   await writeFile(path.join(root, '.gitignore'), 'dist/\ndist-freenet/\ndist-freenet-published/\ndist-freenet-previous/\n.release/\n.browser-runs\n');
   await writeFile(path.join(root, 'README.md'), 'one\n');
+  // Tracked, as it is in this repository: the publish edits it, and the point
+  // of the step below is what happens to that edit.
+  await writeFile(path.join(root, 'freenet', 'releases.json'), '[]\n');
 
   await git(root, 'init', '-b', 'main');
   await git(root, 'config', 'user.email', 'e2e@example.invalid');
@@ -138,23 +132,6 @@ console.log('built');
   await git(root, 'remote', 'add', 'origin', remote);
   await git(root, 'push', '-u', 'origin', 'main');
   return { root, remote };
-}
-
-/**
- * Something to stand in for the edge: it serves a build id, and changes it
- * once the remote has the commit — which is what a deploy is, seen from
- * outside, and the only signal the command can have without a token.
- */
-async function edge(remote) {
-  const head = async () => (await run('git', ['--git-dir', remote, 'rev-parse', 'main']).catch(() => '')).trim();
-  const first = await head();
-  const server = createServer(async (request, response) => {
-    const moved = (await head()) !== first;
-    response.setHeader('content-type', 'application/javascript');
-    response.end(`const BUILD = "${moved ? 'deadbeef0002' : 'deadbeef0001'}";\n`);
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
 }
 
 /** What the node serves as the site's index.html, or null. */
@@ -180,121 +157,107 @@ export async function runRelease({ note = console.log } = {}) {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'the-social-releasecmd-'));
   try {
     const { root, remote } = await project(tmp);
-    const site = await edge(remote);
     const dist = path.join(root, 'dist-freenet');
     await cp(path.join(ROOT, 'dist-freenet'), dist, { recursive: true });
     await markBuild(dist, 'released');
 
-    const base = (extra = []) => [
-      '--site',
-      site.url,
-      '--port',
-      String(WS_PORT),
-      '--key',
-      KEY_NAME,
-      '--no-freenet-build',
-      '--edge-tries',
-      '20',
-      ...extra,
-    ];
+    const base = (extra = []) => ['--port', String(WS_PORT), ...extra];
     const headOf = async (where) => (await run('git', ['--git-dir', where, 'rev-parse', 'main']).catch(() => '')).trim();
+    const logOf = () => readFile(path.join(root, '.release', 'last.log'), 'utf8');
 
-    try {
-      await withFreenetNode({ port: WS_PORT, keyName: KEY_NAME, dist, publish: false }, async ({ url }) => {
-        await step('--check says what it would do, and does none of it', async () => {
-          const before = await headOf(remote);
-          const { code, out } = await release(base(['--check']), { root });
-          assert.equal(code, 0, out);
-          assert.match(out, /npm test/);
-          assert.match(out, /this is the web deploy/);
-          assert.equal(await headOf(remote), before, '--check must not push');
-          assert.equal(await servedIndex(url), null, '--check must not publish');
-        });
-
-        await step('a dirty tree with nothing to call the commit is refused before anything runs', async () => {
-          await writeFile(path.join(root, 'README.md'), 'two\n');
-          const { code, out } = await release(base(), { root });
-          assert.equal(code, 1, out);
-          assert.match(out, /nothing to call the commit/);
-          assert.ok(!out.includes('unit tests'), 'it should refuse before running the tests');
-        });
-
-        await step('a failing test stops it, and nothing is committed or pushed', async () => {
-          const before = await headOf(remote);
-          const { code, out } = await release(base(['-m', 'should not happen']), { root, env: { E2E_UNIT: 'fail' } });
-          assert.equal(code, 1, out);
-          assert.match(out, /The tests fail/);
-          assert.match(out, /Nothing was committed, pushed or published/);
-          assert.equal(await headOf(remote), before, 'the remote must not have moved');
-          assert.match(await git(root, 'status', '--porcelain'), /README\.md/, 'the change is still uncommitted');
-        });
-
-        await step('the same browser step failing twice stops it, and is named', async () => {
-          const { code, out } = await release(base(['-m', 'should not happen']), {
-            root,
-            env: { E2E_BROWSER: 'the step that is really broken,the step that is really broken' },
-          });
-          assert.equal(code, 1, out);
-          assert.match(out, /same step failed both times/);
-          assert.match(out, /the step that is really broken/);
-        });
-
-        await step('two different browser flakes are not a break, and the release goes on', async () => {
-          await rm(path.join(root, '.browser-runs'), { force: true });
-          const { code, out } = await release(base(['-m', 'Fixes, with two flakes on the way']), {
-            root,
-            env: { E2E_BROWSER: 'one flaky step,a different flaky step' },
-          });
-          assert.equal(code, 0, out);
-          assert.match(out, /different step/);
-          assert.match(out, /No step failed in both runs/);
-        });
-
-        await step('it committed the working tree and pushed it', async () => {
-          assert.equal(await git(root, 'status', '--porcelain'), '', 'the tree should be clean after the commit');
-          // Not HEAD: the release's own record commit comes after it.
-          const recent = (await git(root, 'log', '-3', '--pretty=%s')).split('\n').map((line) => line.trim());
-          assert.ok(recent.includes('Fixes, with two flakes on the way'), `the release commit should be here: ${recent.join(' | ')}`);
-          assert.equal(await headOf(remote), (await git(root, 'rev-parse', 'main')).trim(), 'the remote has the commit');
-        });
-
-        await step('it waited for the edge to change build, rather than for an id of its own', async () => {
-          const log = await readFile(path.join(root, '.release', 'last.log'), 'utf8');
-          assert.match(log, /deadbeef0001 → deadbeef0002/, 'the edge changed, and that is what was watched for');
-          assert.ok(!/waiting for an id/.test(log));
-        });
-
-        await step('it published to the node, and the node serves it', async () => {
-          assert.equal(buildOf(await servedIndex(url)), 'released');
-        });
-
-        await step('it recorded the release and pushed the record', async () => {
-          const records = JSON.parse(await readFile(path.join(root, 'freenet', 'releases.json'), 'utf8'));
-          assert.equal(records.length, 1);
-          assert.equal(typeof records[0].version, 'number');
-          const last = (await git(root, 'log', '-1', '--pretty=%s')).trim();
-          assert.match(last, /^freenet: release [0-9a-f]+$/);
-          assert.equal(await headOf(remote), (await git(root, 'rev-parse', 'main')).trim(), 'the record is pushed too');
-        });
-
-        await step('a second run has nothing to do, and says so', async () => {
-          const { code, out } = await release(base(), { root });
-          assert.equal(code, 1, out);
-          assert.match(out, /Nothing to release/);
-        });
-
-        await step('--freenet-only publishes again without touching the tests or the remote', async () => {
-          await markBuild(dist, 'again');
-          await rm(path.join(root, '.browser-runs'), { force: true });
-          const { code, out } = await release(base(['--freenet-only']), { root, env: { E2E_UNIT: 'fail' } });
-          assert.equal(code, 0, out);
-          assert.ok(!out.includes('unit tests'), '--freenet-only runs no tests of its own');
-          assert.equal(buildOf(await servedIndex(url)), 'again');
-        });
+    await withFreenetNode({ port: WS_PORT, keyName: KEY_NAME, dist, publish: false }, async ({ url }) => {
+      await step('a dirty tree with nothing to call the commit is refused before anything runs', async () => {
+        await writeFile(path.join(root, 'README.md'), 'two\n');
+        const { code, out } = await release(base(), { root });
+        assert.equal(code, 1, out);
+        assert.match(out, /no message/);
+        assert.ok(!out.includes('unit tests'), 'it should refuse before running the tests');
       });
-    } finally {
-      site.close();
-    }
+
+      await step('a failing unit test stops it at step 1: nothing is committed, pushed or published', async () => {
+        const before = await headOf(remote);
+        const { code, out } = await release(base(['-m', 'should not happen']), { root, env: { E2E_UNIT: 'fail' } });
+        assert.equal(code, 1, out);
+        assert.match(out, /STOPPED at test/);
+        assert.match(out, /a unit test that really is broken/, 'the failing test is named, once');
+        assert.equal(out.match(/· a unit test that really is broken/g).length, 1);
+        assert.match(out, /Nothing was committed, pushed or published/);
+        assert.equal(await headOf(remote), before, 'the remote must not have moved');
+        assert.match(await git(root, 'status', '--porcelain'), /README\.md/, 'the change is still uncommitted');
+        assert.equal(await servedIndex(url), null, 'and nothing was published');
+      });
+
+      await step('a failing browser step stops it too, is named, and is not retried', async () => {
+        const before = await headOf(remote);
+        const { code, out } = await release(base(['-m', 'should not happen']), {
+          root,
+          env: { E2E_BROWSER: 'the step that is really broken' },
+        });
+        assert.equal(code, 1, out);
+        assert.match(out, /STOPPED at test/);
+        assert.match(out, /the step that is really broken/);
+        // One run of the suite, not two: a failed test is a failed release,
+        // and arguing with it is what used to push a build nobody had checked.
+        assert.equal((await readFile(path.join(root, '.browser-runs'), 'utf8')).trim(), '1');
+        assert.equal(await headOf(remote), before, 'the remote must not have moved');
+        assert.equal(await servedIndex(url), null, 'and nothing was published');
+      });
+
+      await step('with every test passing it commits, pushes, and publishes — in that order', async () => {
+        await rm(path.join(root, '.browser-runs'), { force: true });
+        const { code, out } = await release(base(['-m', 'A change worth releasing']), { root });
+        assert.equal(code, 0, out);
+        const order = ['npm test', 'npm run test:browser', 'git push', 'release:freenet'].map((what) => out.indexOf(what));
+        assert.ok(
+          order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])),
+          `the steps must appear in order, got ${JSON.stringify(order)}`,
+        );
+      });
+
+      await step('the commit is in the checkout and on the remote', async () => {
+        const last = (await git(root, 'log', '-1', '--pretty=%s')).trim();
+        assert.equal(last, 'A change worth releasing');
+        assert.equal(await headOf(remote), (await git(root, 'rev-parse', 'main')).trim(), 'the remote has it');
+      });
+
+      await step('it made exactly one commit: no second one to deploy all over again', async () => {
+        // The release used to push a record commit of its own at the end,
+        // which was a second Cloudflare deploy of bytes that had not changed.
+        // The whole history, because "one more than before" is the claim.
+        const history = (await git(root, 'log', '--format=%s')).trim().split('\n');
+        assert.deepEqual(history, ['A change worth releasing', 'the commit before the release']);
+      });
+
+      await step('the node serves what was published', async () => {
+        assert.equal(buildOf(await servedIndex(url)), 'released');
+      });
+
+      await step('the record is written, and left for the next commit to carry', async () => {
+        const records = JSON.parse(await readFile(path.join(root, 'freenet', 'releases.json'), 'utf8'));
+        assert.equal(records.length, 1);
+        assert.equal(typeof records[0].version, 'number');
+        assert.match(await git(root, 'status', '--porcelain'), /^ M freenet\/releases\.json$/m);
+      });
+
+      await step('the log says when every line happened, and what every step cost', async () => {
+        const log = await logOf();
+        assert.match(log, /^\[\d\d:\d\d:\d\d \+\d\d:\d\d] /m, 'a clock on every line');
+        assert.match(log, /test took \d/);
+        assert.match(log, /push took \d/);
+        assert.match(log, /freenet took \d/);
+        assert.match(log, /total \d/);
+        // The whole thing, not a summary of it: the output of the commands it
+        // ran is the part worth having at four in the morning.
+        assert.match(log, /unit tests/);
+      });
+
+      await step('a second run has nothing to do, and names the one file it can see', async () => {
+        const { code, out } = await release(base(), { root });
+        assert.equal(code, 1, out);
+        assert.match(out, /Nothing to release/);
+        assert.match(out, /releases\.json, which the last publish wrote/);
+      });
+    });
   } catch (err) {
     results.push({ name: 'the release command scenario', ok: false, error: err.stack ?? err.message });
   } finally {

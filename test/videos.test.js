@@ -622,7 +622,19 @@ test('a video nobody can complete says how far it got, and goes on trying', asyn
   await until(() => a.store.get(post.id), { message: 'the post to replicate' });
 
   a.media.requestVideo(clip.video.hash);
-  await until(() => a.media.videoStatus(clip.video.hash).waiting, { message: 'the missing end', timeout: 5000 });
+  // Both halves of the state being described: the end is known to be missing
+  // *and* everything that was coming has arrived. `waiting` alone turns true
+  // the moment one fetch fails, which can be before the segment in front of it
+  // has landed — measured under the whole suite, where `missing` was still 2
+  // and this asserted 1. Every segment is a blob fetched on its own, so "the
+  // first failure" and "the last success" are not the same moment.
+  await until(
+    () => {
+      const now = a.media.videoStatus(clip.video.hash);
+      return now.waiting && now.missing === 1;
+    },
+    { message: 'the missing end, with everything before it in', timeout: 5000 },
+  );
   const status = a.media.videoStatus(clip.video.hash);
   assert.equal(status.complete, false);
   assert.equal(status.missing, 1);

@@ -13,120 +13,101 @@ any other static host in an afternoon.
 
 ## Release
 
-One command does the whole thing, both deployments, in the only order they
-allow:
+One command, three steps, in the only order the two deployments allow:
 
 ```sh
 cd /Users/marco/Documents/labo/p2p_social
 
-npm run release -- -m "what changed"    # test, commit, push, publish, record
-npm run release -- --check              # what it would do; changes nothing
-npm run release -- --web-only           # the push, without the Freenet half
-npm run release -- --freenet-only       # the Freenet half of a commit already pushed
+npm run release -- -m "what changed"
 ```
 
-It is [scripts/release.js](../scripts/release.js), and what it does is:
+It is [scripts/release.js](../scripts/release.js):
 
-| | step | why it is there |
+| | step | what it is |
 | --- | --- | --- |
-| 1 | refuse | everything that can refuse, *before* the tests |
-| 2 | `npm test` | no retry, ever — see below |
-| 3 | `npm run test:browser` | one retry, judged by *which* step failed |
-| 4 | `npm run build` | so a broken build is found before the commit |
-| 5 | `git add -A && git commit -m …` | nothing is committed until the tests pass |
-| 6 | `git push origin main` | **this is the web deploy** |
-| 7 | wait for the deploy | the Actions run for *this commit*, then the edge |
-| 8 | `npm run release:freenet -- --no-test` | the other front door |
-| 9 | commit and push `freenet/releases.json` | the ledger of what is live |
+| 1 | **test** | `npm test`, then `npm run test:browser` |
+| 2 | **push** | `git add -A`, `git commit -m …`, `git push` — the push **is** the Cloudflare deploy |
+| 3 | **freenet** | `npm run release:freenet -- --no-test` — the other front door |
 
-The order is not a preference. The web deploy *is* a push, and the Freenet
-release refuses to publish anything but the commit the remote already has, so
-step 6 has to come before step 8. Step 1 is where the care is: the node, the
-toolchain and the signing key are all checked *before* the tests, because
-finding out after the push leaves the web half live and the Freenet half
-behind — the one state this repository has a whole section about (FREENET.md
-§12, one network not two).
+**A failed test stops it at step 1.** Not a warning, not a retry, not a judgment
+about which failures count: the run ends, the failing step is named, and nothing
+is committed, pushed or published. The version that argued with its own test
+results pushed a build on the strength of "124 passed, 1 failed", and that is the
+whole reason this is written down.
 
-Step 7 is how a red CI run is noticed. It asks GitHub's public API — no token —
-for the workflow run of the commit just pushed, and waits for it: `failure`
-stops the release, `success` lets it go on. If there is no run to ask about (no
-GitHub remote, the API unreachable) it falls back to watching the live build id
-change from the one read *before* the push.
+The order is not a preference. The web deploy *is* the push, and the Freenet
+release refuses to publish anything but a commit the remote already has, so 2
+has to come before 3.
 
-It watches for a **change**, never for an id of its own, and that distinction
-cost ten minutes of a release to learn: the build id in `dist/sw.js` is a hash
-of the file list and the worker source, the runner builds its own copy, and the
-two do not match — measured, same commit, local `179f9ac3209f` against CI
-`d208fab36d2f`. The first version of this step compared the local id with the
-live one and could only ever time out, while the site it was waiting for was
-already correct. One honest exception, which the command says out loud: a change
-that ships no new bytes — a test, a document — leaves the edge serving the same
-id, so a change is not something the wait can see.
+**What it refuses before it starts**, each one a half-release prevented — found
+now, nothing has happened; found later, the web half is live and the Freenet
+half is not (FREENET.md §12, one network and not two):
 
-`--freenet-only` resumes the release once the deploy has landed.
+  - nothing to release: a clean tree with nothing unpushed;
+  - a dirty tree and no `-m` to call the commit;
+  - the Freenet node not answering on its API port. This is why it is checked
+    *before* the tests rather than when it is finally needed.
 
-**What the browser suite's retry actually tests.** Not "did it fail twice" —
-that says nothing, because this suite loses about one step a run to timing that
-is not the app. What decides is whether the **same** step failed both times.
-Measured on the release this rule came from: attempt one lost "alice's next post
-from the new device continues her log at bob, at once", attempt two lost "the
-held-back build is taken by the next load" — two unrelated steps, 113 of 114
-passing. Nothing there is reproducible, and the first version of this script
-stopped the release calling it "not the usual flake". Now a step that fails in
-both runs is a defect and is named; two different steps are flakes and the
-release goes on with both failures in the log. A run that fails twice *without
-naming a step* — a crash, no Chrome, a port already taken — is never excused,
-because the suite did not merely lose a step and there is nothing to compare.
+**What it deliberately does not do.** It does not wait for GitHub Actions or for
+Cloudflare's edge: pushing is deploying, and watching the deploy finish is not
+part of releasing — the version that watched spent about two minutes of every
+release doing it. And it makes no commit of its own. The Freenet publish writes
+`freenet/releases.json` and leaves it in the working tree, to go in with the next
+commit; a release that committed and pushed that record at the end was a second
+Cloudflare deploy of bytes that had not changed, every single time.
 
-**What it costs, and where that went.** The log prints `took Ns` under every
-step and a total at the end, because a release somebody calls too slow is
-otherwise a log with no clock in it. Measured on this machine, after the work
-below: `npm test` 23 s, `npm run test:browser` 2m 23s, the build a few seconds,
-and then the deploy wait, which is GitHub Actions' own four or five minutes and
-is the thing being waited for. Three things had made it worse than that:
+### The log, and the clock in it
+
+Every line the command prints, and every line of every command it runs, carries
+the time of day and the time since the release started, and goes to
+`.release/last.log` as well as to the terminal — with a timestamped copy beside
+it, so a re-run does not erase the last one. Each step reports what it took, and
+the run ends with the total.
+
+That is there so that "this is too slow" is a question the log answers by
+itself. On this machine, after the work recorded below: `npm test` 23 s,
+`npm run test:browser` about 2m 20s, the publish about half a minute, and the
+whole release around three minutes.
+
+### What made it slow, and what was done about it
 
   - **A leaked 60-second timer.** `test/pairing.test.js` took 60.1 s of a 61 s
     unit suite, and its assertions finish in 13 ms. A `PairChannel` closed
-    mid-step kept the step timer armed, so the runner was held open by a
-    pairing that was over — and in the app, a dead attempt reported
+    mid-step kept its step timer armed, so the runner was held open by a pairing
+    that was over — and in the app, a dead attempt reported
     `pairing.stoppedAnswering` a minute after one had already succeeded.
     `close()` now settles the step it is abandoning.
   - **Sleeping through a lag instead of waiting for its end.** "A page somebody
     is using is not reloaded under them" slept 75 s to prove a non-event, most
-    of it before the page could have acted at all: the node serves a publish
-    about half a minute after it lands (FREENET.md §7.2). It now waits for the
-    node to serve the new build — the moment the page's own three-second poll
-    can see it — and watches for 12 s from there. 75 s to 42 s.
+    of it before the page could have acted at all: a node serves a publish about
+    half a minute after it lands (FREENET.md §7.2). It now waits for the node to
+    serve the new build — the moment the page's own three-second poll can see it
+    — and watches for 12 s from there. 75 s to 42 s.
   - **Six idle waits, one after another.** Each Freenet phase of the browser
-    suite runs a node of its own and spends nearly all its time waiting for
-    one. They run together now ([scripts/test-browser.js](../scripts/test-browser.js)),
-    which took the suite from about five minutes to 2m 23s. What made it safe
-    was already true of each phase — its own node, key, temp directories and
-    checkout — except the port: the bridge and the update were both on 7531,
-    which only worked because nothing ever overlapped.
+    suite runs a node of its own and spends nearly all its time waiting for one.
+    They run together now ([scripts/test-browser.js](../scripts/test-browser.js)),
+    which took the suite from about five minutes to 2m 20s. What made it safe was
+    already true of each phase — its own node, key, temp directories and checkout
+    — except the port: the bridge and the update were both on 7531, which only
+    worked because nothing ever overlapped.
 
 What is left in the unit suite is real work: `test/stage-c.test.js` is 23 s of
-the 23 s, spread evenly over 34 tests, and it is not CPU-bound — 11 s of CPU
-for 24 s of wall clock. Group chat is half a million WebCrypto calls a test,
-each one a round trip, and `chainStep` is nearly all of them. It now imports
-one HMAC key for both of its signatures instead of two, and signs them
-together, which is a third fewer calls for the same keys.
+the 23 s, spread over 34 tests, and it is not CPU-bound — 11 s of CPU for 23 s
+of wall clock. Group chat is half a million WebCrypto calls a test, each one a
+round trip, and `chainStep` is nearly all of them. It imports one HMAC key for
+both of its signatures instead of two, and signs them together: a third fewer
+calls for the same keys.
 
-**Why `npm test` gets no retry.** The release this script was written for was
-stopped by a flaky unit test: two peers whose occupancy counts advance on
-independent Ed25519 verifications, asserted on the turn the first one arrived.
-Measured, the other side trailed it by up to three turns of the event loop in 2
-runs of 120 on an idle machine — and it failed inside the full suite while
-passing 15 times out of 15 on its own, which is the thread pool. A retry
-would have published and left the race in the suite. Refusing is the feature;
-the fix was to wait for both sides (`test/freenet-signaling.test.js`).
+### How it is tested
 
-What the command decides, and every refusal, is
-[scripts/lib/release.js](../scripts/lib/release.js), kept apart from the
-program so that the order and the stopping are unit-tested with no node, no
-browser, no push and no publish anywhere near them
-([test/release.test.js](../test/release.test.js)). A release command that is
-only exercised when it is needed is broken when it is needed.
+The order, the refusals and the timings are in
+[scripts/lib/release.js](../scripts/lib/release.js) with every effect injected,
+so they are unit-tested with no git, no node, no browser, no push and no publish
+([test/release.test.js](../test/release.test.js)). The command itself is run end
+to end against a throwaway checkout, a throwaway remote and a throwaway node
+([test/e2e/release.js](../test/e2e/release.js)), which is where "a failing test
+commits nothing" and "exactly one commit" are checked against real git. A release
+command that is only exercised when it is needed is broken when it is needed.
 
 To publish without a push — a rollback, or a recovery when Actions is down:
 
@@ -207,7 +188,7 @@ domain name — a second front door, reachable when `thesocial.website` is not.
 It is live, at contract
 `CkqBAtowq3pd9dFPYCxWtQ7qozKrTNmvFXDAJmP7j5bi` ([FREENET.md](FREENET.md) §7.7).
 
-`npm run release` does this half too, as its last two steps. It cannot be part
+`npm run release` does this half too, as its third step. It cannot be part
 of the *workflow* above, though, and that is the distinction: publishing needs a
 running node, and it needs the signing key, which is exactly the thing that must
 not live in a CI secret. So the release runs from a machine that has both, and

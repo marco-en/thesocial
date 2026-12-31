@@ -145,10 +145,14 @@ export async function runFreenetBridge({ chrome, trackerUrl, note = console.log 
           ['the Freenet copy', inside],
         ]) {
           await tab.app.evaluate(`location.hash = '#/network'`);
-          await tab.app.waitFor(`document.querySelectorAll('.status-list.peers li').length >= 1`, {
-            timeout: 120_000,
-            message: `a peer at ${who}`,
-          });
+          // The peer this is waiting for is the one a contract introduced, so
+          // that is what to wait for — not "a peer", which on the web side can
+          // be satisfied by somebody a tracker brought instead, leaving the
+          // next step to fail on a badge that was never going to say Freenet.
+          await tab.app.waitFor(
+            `[...document.querySelectorAll('.status-list.peers li')].some((li) => li.querySelector('.badge')?.textContent === 'Freenet')`,
+            { timeout: 120_000, message: `a peer introduced by Freenet at ${who}` },
+          );
         }
       });
 
