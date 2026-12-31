@@ -606,6 +606,10 @@ export const messages = {
   'devices.codeIntro':
     'メイン端末で <b>プロフィール → 端末 → 端末を追加</b> を開き、このコードを入れてください。1 回だけ使え、これから 10 分間だけ有効です。',
   'devices.waitingForMain': 'メイン端末を待っています…',
+  'devices.codeInFreenet':
+    'このコピーは Freenet 上で動いており、このマシンの Freenet ノードに接続できる端末——Freenet 上の別のコピーか、<b>localhost</b> から配信されたコピー——からしか見つけられません。<b>thesocial.website</b> のページではできません。ノードは自分が配信したページにしか応答しないため、そこで入力したコードがこのコピーを見つけることはありません。その身元をここへ移すには、代わりにバックアップを復元してください。',
+  'devices.addNotFreenet':
+    'もう一方の端末が Freenet 上で動いている場合、このページからは接続できません。ノードは自分が配信したページにしか応答しないためです。そのマシンで配信されている The Social のコピーから追加してください。',
   'devices.linkingFailed': 'つなげませんでした: {reason}',
   'devices.thisBrowserLinked': 'このブラウザーがあなたの端末のひとつになりました。',
   'devices.nameOn': '{system} の {browser}',

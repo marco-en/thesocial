@@ -642,6 +642,10 @@ export const messages = {
   'devices.codeIntro':
     'En tu dispositivo principal, abre <b>Perfil → Dispositivos → Añadir un dispositivo</b> e introduce este código. Funciona una sola vez, durante los próximos 10 minutos.',
   'devices.waitingForMain': 'Esperando tu dispositivo principal…',
+  'devices.codeInFreenet':
+    'Esta copia se ejecuta en Freenet: solo puede encontrarla un dispositivo capaz de alcanzar un nodo de Freenet en esta máquina — otra copia en Freenet, o una servida desde <b>localhost</b>. Una página en <b>thesocial.website</b> no puede: un nodo solo responde a una página que sirvió él mismo, así que un código escrito allí nunca encontrará esta copia. Para traer esa identidad aquí, restaura una copia de seguridad suya.',
+  'devices.addNotFreenet':
+    'Si el otro dispositivo se ejecuta en Freenet, no se puede alcanzar desde esta página: un nodo solo responde a una página que sirvió él mismo. Añádelo desde una copia de The Social servida en esa máquina.',
   'devices.linkingFailed': 'La vinculación falló: {reason}',
   'devices.thisBrowserLinked': 'Este navegador es ahora uno de tus dispositivos.',
   'devices.nameOn': '{browser} en {system}',

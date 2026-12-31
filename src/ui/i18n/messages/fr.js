@@ -651,6 +651,10 @@ export const messages = {
   'devices.codeIntro':
     'Sur votre appareil principal, ouvrez <b>Profil → Appareils → Ajouter un appareil</b> et saisissez ce code. Il fonctionne une seule fois, pendant les 10 prochaines minutes.',
   'devices.waitingForMain': 'En attente de votre appareil principal…',
+  'devices.codeInFreenet':
+    'Cette copie s’exécute sur Freenet : seul un appareil capable d’atteindre un nœud Freenet sur cette machine peut la trouver — une autre copie sur Freenet, ou une copie servie depuis <b>localhost</b>. Une page sur <b>thesocial.website</b> ne le peut pas : un nœud ne répond qu’à une page qu’il a lui-même servie, donc un code saisi là-bas ne trouvera jamais celle-ci. Pour amener cette identité ici, restaurez-en plutôt une sauvegarde.',
+  'devices.addNotFreenet':
+    'Si l’autre appareil s’exécute sur Freenet, cette page ne peut pas l’atteindre : un nœud ne répond qu’à une page qu’il a lui-même servie. Ajoutez-le depuis une copie de The Social servie sur cette machine.',
   'devices.linkingFailed': 'L’association a échoué : {reason}',
   'devices.thisBrowserLinked': 'Ce navigateur est maintenant l’un de vos appareils.',
   'devices.nameOn': '{browser} sur {system}',

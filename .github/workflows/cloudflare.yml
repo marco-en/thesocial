@@ -8,7 +8,18 @@
 #
 # Everything about *what* is published lives in wrangler.jsonc: the asset
 # directory, the 404 behaviour, the custom domain. This file decides only *when*,
-# and keeps `npm test` in front of the deploy, as pages.yml did.
+# It does not run the tests. `npm run release` runs them — both suites, the
+# browser one included, which this workflow never did — and refuses to push
+# when any of them fails, so a commit that reaches here has already been
+# tested more thoroughly than a runner would test it. Running them again cost
+# about a third of every deploy to re-prove something already proved.
+#
+# What that gives up, named rather than discovered later: a push that did not
+# come through `npm run release` — a direct `git push`, a merge, an edit made
+# in GitHub's web interface — is deployed untested. The build below is still a
+# gate, and on a clean checkout with `npm ci` it catches an uncommitted file or
+# a lockfile that drifted, which is most of what the test run caught here that
+# a local run could not.
 #
 # One-time setup, none of which this file can do — see docs/DEPLOY.md:
 #   - thesocial.website is an active zone in the Cloudflare account
@@ -55,7 +66,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      # No test step: see the note at the top. `npm run release` is the gate.
       - run: npm run build
       # wrangler reads wrangler.jsonc, uploads dist/, and — on the first run
       # only — creates the DNS record and certificate for the custom domain

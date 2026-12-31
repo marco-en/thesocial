@@ -583,6 +583,10 @@ export const messages = {
   'devices.codeIntro':
     '在主设备上打开 <b>个人资料 → 设备 → 添加设备</b>，然后输入这段代码。它只能用一次，有效期为接下来的 10 分钟。',
   'devices.waitingForMain': '等待你的主设备…',
+  'devices.codeInFreenet':
+    '这个副本运行在 Freenet 上，只有能连上本机 Freenet 节点的设备才能找到它： Freenet 上的另一个副本，或由 <b>localhost</b> 提供的副本。<b>thesocial.website</b> 上的页面不行：节点只回应自己提供的页面，所以在那里输入的代码永远找不到这个副本。要把那个身份带到这里，请改用恢复备份。',
+  'devices.addNotFreenet':
+    '如果对方设备运行在 Freenet 上，本页面无法连上它：节点只回应自己提供的页面。请在那台机器上提供的 The Social 副本里添加它。',
   'devices.linkingFailed': '关联失败：{reason}',
   'devices.thisBrowserLinked': '这个浏览器现在是你的设备之一了。',
   'devices.nameOn': '{system} 上的 {browser}',

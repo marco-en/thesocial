@@ -16,6 +16,8 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { LIMITS } from '../../core/feed.js';
+import { inFreenetContainer } from '../../core/freenet-container.js';
+import { canReachNode } from '../../net/freenet-node.js';
 import { CODE_LENGTH, PairingError, formatPairingCode, normalizePairingCode } from '../../net/pairing.js';
 import { deviceNameFrom } from '../lib/format.js';
 import { reloadTo, takeNote } from '../lib/handover.js';
@@ -110,6 +112,9 @@ function AddDeviceDialog({ onClose }) {
   const toast = useToast();
   const [code, setCode] = useState('');
   const [error, setError] = useState(null);
+  // Shown under a "no device answered" from a page a node would refuse: the
+  // one reason for that silence this page can rule in but not rule out.
+  const [freenetHint, setFreenetHint] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const controller = useRef(null);
   useEffect(() => () => controller.current?.abort(), []);
@@ -120,6 +125,7 @@ function AddDeviceDialog({ onClose }) {
     if (waiting) return;
     if (!normalizePairingCode(code)) return setError(t('devices.badCode', { length: CODE_LENGTH }));
     setError(null);
+    setFreenetHint(false);
     setWaiting(true);
     controller.current = new AbortController();
     try {
@@ -129,6 +135,12 @@ function AddDeviceDialog({ onClose }) {
     } catch (err) {
       if (controller.current?.signal.aborted) return;
       setError(reasonOf(t, err, 'devices.couldNotAdd'));
+      // Nothing answered, and this page could not have heard a device on
+      // Freenet even if one was calling: a node answers only a page it served
+      // itself, so a public origin has no contract door (docs/FREENET.md
+      // §12.5). Said here rather than in the error, because the error is also
+      // the right one for a mistyped code.
+      setFreenetHint(err?.code === 'pairing.noAnswer' && !canReachNode());
       setWaiting(false);
     }
   };
@@ -160,6 +172,11 @@ function AddDeviceDialog({ onClose }) {
           {error && (
             <Alert severity="error" className="device-add-error">
               {error}
+            </Alert>
+          )}
+          {freenetHint && (
+            <Alert severity="info" className="device-add-freenet">
+              {t('devices.addNotFreenet')}
             </Alert>
           )}
         </Stack>
@@ -289,6 +306,20 @@ export function LinkDeviceDialog({ onClose }) {
               </Typography>
               <CopyButton text={formatPairingCode(linking.code)} size="small" />
             </Stack>
+            {/*
+              In a container this code is only ever called into a contract
+              room, so the main device has to have a contract door too — which
+              a page served from the internet cannot have, whatever node the
+              reader is running (docs/FREENET.md §12.5, §12.8). Said while the
+              code is on screen rather than after the ten-minute timeout: the
+              wait would end in "no device answered", which is true and useless
+              when no device could have answered.
+            */}
+            {inFreenetContainer() && (
+              <Alert severity="info" className="link-freenet">
+                {rich('devices.codeInFreenet')}
+              </Alert>
+            )}
             <Box>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
                 {t('devices.waitingForMain')}

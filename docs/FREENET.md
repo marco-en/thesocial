@@ -1,6 +1,6 @@
 # The Social on Freenet
 
-Status: published · Last updated: 2026-12-31
+Status: published · Last updated: 2027-01-01
 · the app is live on Freenet at contract
   `CkqBAtowq3pd9dFPYCxWtQ7qozKrTNmvFXDAJmP7j5bi` (§7.7)
 · §5 the rendezvous is built and proven ([freenet/rendezvous/](../freenet/rendezvous/README.md))
@@ -1466,6 +1466,19 @@ was found:
 - **The public site cannot bridge.** §12.5. A reader on
   `https://thesocial.website` with a node running is still tracker-only, and the
   app does not even look, because looking could not work.
+
+  So the reported case — a code shown inside a container, typed into the public
+  site — still cannot link, and the interface now **says so instead of waiting**
+  (reported again, after §12 shipped, by the reader who reported it first).
+  A container copy puts the limit beside the code it is showing, with what does
+  work: a copy served from that machine, or a restored backup. The public site
+  adds it to `pairing.noAnswer`, and only there — a page a node would refuse
+  (`canReachNode`) is the one page that can rule this reason *in* without being
+  able to rule it out, and a mistyped code must not be answered with a lecture
+  about Freenet. Both in [Devices.jsx](../src/ui/components/Devices.jsx).
+
+  What is *not* claimed: nothing here makes the link work. Ten minutes of
+  silence became a sentence, which is all this repository can reach.
 - **Discovery is bridged, not merged.** A web reader with no node and a Freenet
   reader still never meet *directly*. Their posts reach each other only through
   someone who is in both — and if nobody is, the two halves drift apart again

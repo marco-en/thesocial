@@ -683,6 +683,10 @@ export const messages = {
   'devices.codeIntro':
     'On your main device, open <b>Profile → Devices → Add a device</b> and enter this code. It works once, for the next 10 minutes.',
   'devices.waitingForMain': 'Waiting for your main device…',
+  'devices.codeInFreenet':
+    'This copy runs on Freenet, so only a device that can reach a Freenet node on this machine can find it: another copy on Freenet, or one served from <b>localhost</b>. A page on <b>thesocial.website</b> cannot — a node answers only a page it served itself, so a code typed there will never find this one. To bring that identity here, restore a backup of it instead.',
+  'devices.addNotFreenet':
+    'If the other device is running on Freenet, it cannot be reached from this page: a node answers only a page it served itself. Add it from a copy of The Social served on that machine.',
   'devices.linkingFailed': 'Linking failed: {reason}',
   'devices.thisBrowserLinked': 'This browser is now one of your devices.',
   'devices.nameOn': '{browser} on {system}',

@@ -2,9 +2,14 @@
 
 The live site is **https://thesocial.website/**, served from Cloudflare's edge as
 static files. Pushing to `main` publishes it: `.github/workflows/cloudflare.yml`
-runs `npm test`, then `npm run build`, then `wrangler deploy`, and the build only
-reaches the edge if the tests pass. What gets published is described entirely by
-[wrangler.jsonc](../wrangler.jsonc).
+runs `npm ci`, then `npm run build`, then `wrangler deploy`. What gets published
+is described entirely by [wrangler.jsonc](../wrangler.jsonc).
+
+The workflow does not run the tests. `npm run release` does, both suites, and
+refuses to push when one fails — so by the time a commit is here it has been
+tested more thoroughly than the runner ever tested it, and testing it again was
+about a third of a ninety-second deploy. The thing to know about that trade: a
+push that did not come through `npm run release` is deployed untested.
 
 Nothing of ours runs on Cloudflare. The Worker has no `main`, so there is no
 server code — only `dist/`, answered from cache. DESIGN.md §1 holds: a CDN is not

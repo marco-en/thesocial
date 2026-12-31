@@ -189,8 +189,8 @@ about fifteen places *and* on the exact English strings (`'Carol rewisped'`, `'R
 `'Undo rewisp'`) in four, and on `history.state?.wispViewer` in two more. Renaming the
 vocabulary (§2) therefore
 requires updating the e2e scenario in the same commit or `npm run test:browser` goes red —
-which, because [cloudflare.yml](../.github/workflows/cloudflare.yml) runs `npm test` before
-deploying, is a deploy blocker.
+which is a deploy blocker, because `npm run release` runs both suites and refuses to push
+when either fails (the workflow itself runs no tests; see [DEPLOY.md](DEPLOY.md)).
 
 Recommendation: **change the i18n values, leave the keys and CSS classes**. It keeps the
 diff to the seven message files plus the e2e text assertions, and avoids churning
