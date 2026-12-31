@@ -56,12 +56,20 @@ function fromBase58(text) {
  * and therefore what makes the store private to this app rather than shared
  * with every app on the node (freenet/store/src/lib.rs).
  */
-export function containerContractId(pathname = location.pathname) {
+export function containerContractId(pathname = globalThis.location?.pathname ?? '') {
   const match = /^\/v1\/contract\/web\/([1-9A-HJ-NP-Za-km-z]{32,64})\//.exec(pathname);
   if (!match) return null;
   const bytes = fromBase58(match[1]);
   return bytes?.length === 32 ? bytes : null;
 }
 
-/** True when this page is a Freenet web container. */
-export const inFreenetContainer = (pathname = location.pathname) => containerContractId(pathname) !== null;
+/**
+ * True when this page is a Freenet web container.
+ *
+ * Asked by modules that run under `node --test` as well as in a browser —
+ * which is why the path is read through `globalThis` and defaults to nothing
+ * rather than reading `location` outright. Outside a browser the answer is no,
+ * and it is an answer rather than a `ReferenceError`.
+ */
+export const inFreenetContainer = (pathname = globalThis.location?.pathname ?? '') =>
+  containerContractId(pathname) !== null;

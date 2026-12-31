@@ -129,16 +129,17 @@ const DEFERRED_PREFIX = 'assets/video-encoder-';
  * Prefixes of files no installed copy of the web build ever needs.
  *
  * Everything Freenet — the store (src/core/freenet-kv.js,
- * src/core/freenet-backend.js) and the contract rendezvous
- * (src/net/freenet-signaling.js and what it imports) — is loaded only when the
- * page is served by a Freenet node as a web container, and that build has no
+ * src/core/freenet-backend.js), the contract rendezvous
+ * (src/net/freenet-signaling.js and what it imports) and the update watch
+ * (src/freenet-update.js) — is loaded only when the page is served by a
+ * Freenet node as a web container, and that build has no
  * service worker at all: the sandbox refuses to register one
  * (docs/FREENET.md §2.1). So unlike the video encoder, which is *deferred*
  * because it might be wanted later, this is simply not part of the web app: a
  * quarter of a megabyte that would otherwise be downloaded at install by
  * everyone, to be used by no one.
  */
-const NOT_PRECACHED_PREFIXES = ['assets/freenet-store-', 'assets/freenet-signaling-'];
+const NOT_PRECACHED_PREFIXES = ['assets/freenet-store-', 'assets/freenet-signaling-', 'assets/freenet-update-'];
 
 /** Files in dist/ that the service worker must not precache as part of a build. */
 const NOT_PRECACHED = new Set([

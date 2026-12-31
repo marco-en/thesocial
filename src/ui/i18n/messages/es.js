@@ -502,6 +502,32 @@ export const messages = {
   'network.viaYourRoom': 'por tu sala',
   'network.viaRoom': 'por la sala de {name}',
 
+  'network.freenet': 'Freenet',
+  'network.freenetDesc':
+    'Encontrar pares a través de contratos en la red Freenet en lugar de rastreadores públicos. La red averigua por qué salas se interesa este nodo, nunca tus mensajes.',
+  'network.roomsFreenetDesc':
+    'Encontrar a las personas que sigues: entrar en un contrato por cada una de ellas (y por ti), donde se reúne todo el que tiene sus mensajes. Cada sala es un contrato propio, y uno distinto cada media hora.',
+  'network.node': 'Nodo Freenet',
+  'network.freenetOff': 'La búsqueda por Freenet está desactivada.',
+  'network.sourceFreenet': 'Freenet',
+  'network.authorRoomsFreenetDesc':
+    'Contratos de Freenet donde se reúne quien tiene los mensajes de alguien. «Conectados» cuenta los pares a los que estás unido y que los tienen.',
+  'network.pushInFreenet':
+    'Aquí no hay notificaciones en la pantalla de bloqueo: una página servida por un nodo Freenet no puede registrar el worker en segundo plano que necesitan. Todo lo de arriba sigue funcionando.',
+  'network.inFreenet': 'Funcionando en Freenet',
+  'network.inFreenetDesc': 'Un nodo Freenet está sirviendo esta copia de The Social, y eso cambia tres cosas.',
+  'network.inFreenetStore':
+    'Tu identidad, tus mensajes y tus imágenes se guardan en el nodo y no en este navegador: una página servida así no puede guardar nada propio.',
+  'network.inFreenetPeers':
+    'Los pares se encuentran por contratos en la red y no por rastreadores públicos: la única infraestructura que esta aplicación tiene que pedir prestada.',
+  'network.inFreenetUpdate':
+    'Una versión nueva llega sola: esta página observa su propio contrato y se recarga cuando se publica una, salvo que estés a mitad de algo.',
+  'network.inFreenetMissing': 'Aquí faltan dos cosas:',
+  'network.inFreenetNoPush':
+    'Sin notificaciones en la pantalla de bloqueo: necesitan un worker en segundo plano, que una página servida así no puede registrar.',
+  'network.inFreenetNoCamera':
+    'Sin grabación con la cámara: la zona de aislamiento la rechaza. Un vídeo grabado en otro sitio sí se puede publicar.',
+
   'network.thisDevice': 'Este dispositivo',
   'network.storedMessages': {
     one: '{messages} de {count} persona guardados en este navegador.',

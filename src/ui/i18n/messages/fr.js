@@ -510,6 +510,32 @@ export const messages = {
   'network.viaYourRoom': 'via votre salon',
   'network.viaRoom': 'via le salon de {name}',
 
+  'network.freenet': 'Freenet',
+  'network.freenetDesc':
+    'Trouver des pairs via des contrats du réseau Freenet plutôt que via des trackers publics. Le réseau apprend à quels salons ce nœud s’intéresse, jamais vos messages.',
+  'network.roomsFreenetDesc':
+    'Trouver les personnes que vous suivez : rejoindre un contrat pour chacune d’elles (et pour vous), où se retrouvent tous ceux qui ont leurs messages. Chaque salon est un contrat à part, et un autre toutes les demi-heures.',
+  'network.node': 'Nœud Freenet',
+  'network.freenetOff': 'La recherche via Freenet est désactivée.',
+  'network.sourceFreenet': 'Freenet',
+  'network.authorRoomsFreenetDesc':
+    'Contrats Freenet où se retrouvent les personnes qui ont les messages de quelqu’un. « Connectés » compte les pairs auxquels vous êtes relié et qui les ont.',
+  'network.pushInFreenet':
+    'Pas de notifications sur l’écran verrouillé ici : une page servie par un nœud Freenet ne peut pas enregistrer le worker en arrière-plan qu’elles demandent. Tout le reste ci-dessus fonctionne.',
+  'network.inFreenet': 'Exécuté sur Freenet',
+  'network.inFreenetDesc': 'Un nœud Freenet sert cette copie de The Social, ce qui change trois choses.',
+  'network.inFreenetStore':
+    'Votre identité, vos messages et vos images sont conservés dans le nœud et non dans ce navigateur : une page servie ainsi n’a pas le droit de conserver quoi que ce soit.',
+  'network.inFreenetPeers':
+    'Les pairs sont trouvés via des contrats du réseau plutôt que via des trackers publics — la seule infrastructure que cette application doit sinon emprunter.',
+  'network.inFreenetUpdate':
+    'Une nouvelle version arrive d’elle-même : cette page surveille son propre contrat et se recharge quand il en paraît une, sauf si vous êtes en train de faire quelque chose.',
+  'network.inFreenetMissing': 'Deux choses manquent ici :',
+  'network.inFreenetNoPush':
+    'Pas de notifications sur l’écran verrouillé : elles demandent un worker en arrière-plan, qu’une page servie ainsi ne peut pas enregistrer.',
+  'network.inFreenetNoCamera':
+    'Pas d’enregistrement avec la caméra : le bac à sable la refuse. Une vidéo filmée ailleurs reste publiable.',
+
   'network.thisDevice': 'Cet appareil',
   'network.storedMessages': {
     one: '{messages} de {count} personne stockés dans ce navigateur.',

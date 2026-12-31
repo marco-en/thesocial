@@ -473,6 +473,31 @@ export const messages = {
   'network.viaYourRoom': 'あなたのルームから',
   'network.viaRoom': '{name} のルームから',
 
+  'network.freenet': 'Freenet',
+  'network.freenetDesc':
+    '公開トラッカーの代わりに、Freenet ネットワークのコントラクトでピアを探します。ネットワークに分かるのは、このノードがどのルームに関心があるかだけで、投稿の中身は分かりません。',
+  'network.roomsFreenetDesc':
+    'フォローしている人を見つけます。各人（とあなた自身）のコントラクトに入り、その投稿を持っている人が集まります。ルームはそれぞれ別のコントラクトで、30 分ごとに別のものになります。',
+  'network.node': 'Freenet ノード',
+  'network.freenetOff': 'Freenet での探索はオフです。',
+  'network.sourceFreenet': 'Freenet',
+  'network.authorRoomsFreenetDesc':
+    'ある人の投稿を持っている人たちが、これらの Freenet コントラクトで出会います。「接続済み」は、実際につながっていて投稿を持っているピアの数です。',
+  'network.pushInFreenet':
+    'ここではロック画面の通知は使えません。Freenet ノードが配信しているページは、通知に必要なバックグラウンドワーカーを登録できないためです。上のほかの機能はそのまま使えます。',
+  'network.inFreenet': 'Freenet 上で動作中',
+  'network.inFreenetDesc': 'この The Social は Freenet ノードが配信しています。そのため 3 つの点が変わります。',
+  'network.inFreenetStore':
+    'あなたの身元・投稿・画像は、このブラウザーではなくノードの中に保存されます。この方法で配信されるページは、自分では何も保存できないためです。',
+  'network.inFreenetPeers':
+    'ピアは公開トラッカーではなく、ネットワークのコントラクトを通じて見つかります。このアプリが本来ひとつだけ借りなければならない設備が、これで要らなくなります。',
+  'network.inFreenetUpdate':
+    '新しい版はひとりでに届きます。このページは自分のコントラクトを見張っていて、新しい版が公開されると——何か作業中でなければ——読み込み直します。',
+  'network.inFreenetMissing': 'ここでは 2 つのことができません。',
+  'network.inFreenetNoPush':
+    'ロック画面の通知はありません。バックグラウンドワーカーが必要ですが、この方法で配信されるページは登録できません。',
+  'network.inFreenetNoCamera': 'カメラでの録画はできません。サンドボックスが拒否します。別の場所で撮った動画なら投稿できます。',
+
   'network.thisDevice': 'この端末',
   'network.storedMessages': { other: 'このブラウザーには {count} 人の{messages}があります。' },
   'network.messages': { other: '投稿 {count} 件' },

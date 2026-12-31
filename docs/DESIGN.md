@@ -67,6 +67,8 @@ plain ES modules with no dependencies, loaded directly by Node and by the browse
 | [src/session.js](../src/session.js) | Whose turn it is to run the profile: taking it over from another tab, standing down for one, taking it back (§9) |
 | [src/profile-lock.js](../src/profile-lock.js) | The lock a turn is held with, and the handover between tabs (§9) |
 | [src/bootstrap.js](../src/bootstrap.js) | Support checks, storage, identity, networking — and taking it all apart again |
+| [src/new-build.js](../src/new-build.js) | When a new build may take over a running page: taken at once unless somebody has already touched it, capped per tab |
+| [src/freenet-update.js](../src/freenet-update.js) | The Freenet build's update path, where there is no service worker: the page watches its own contract and reloads when a new version is being served ([FREENET.md](FREENET.md) §7.3) |
 | [src/ui/](../src/ui/) | The interface: React + Material UI (§2.2) |
 | [src/core/encoding.js](../src/core/encoding.js) | base64url, UTF-8, canonical JSON, random ids, bounded decompression |
 | [src/core/support.js](../src/core/support.js) | Whether this runtime will let the app keep anything: opening a database to find out, because every browser has an `indexedDB` and some refuse to open one (§9) |
@@ -131,7 +133,7 @@ plain ES modules with no dependencies, loaded directly by Node and by the browse
 | [src/ui/state/](../src/ui/state/) | Hooks over the services: `useServices`, `useViews` (derived data), `useNetworkState`, `usePublish`, `useToast`, `useWantAuthor` (ask for a log a placeholder is waiting for), `useEntry`/`useName`/`useSeedFromLink` (a post that came in a link), `useChats`/`useConversation` (conversations) and `useAttachmentUrl` (fetch and decrypt a DM's picture), `useNotices` (the rows, the bell's count and the read mark), `useEmitterVersion` (any core emitter → re-render), `usePersistentState` |
 | [src/ui/lib/](../src/ui/lib/) | Client-side image resizing (worker included), sizes and formats, sharing a link to a post, formatting helpers (`splitText`: the URLs and the mentions in a post's or a message's text, [NOTIFICATIONS.md](NOTIFICATIONS.md) §3.3) — and writing a video (§4.6): `video-record.js` the camera, `video-import.js` the encoder (the one dependency, behind a dynamic import), `mp4.js` the fragment boundaries, `video-sizes.js` the rules, `video-poster.js` the still and the decode check, `videos.js` the manifest and the signed body |
 | [src/ui/components/](../src/ui/components/) | Shared pieces: post card and its reply/rewisp/like/share buttons, feed and post lists, quote cards and placeholders, composer (posts, replies and quotes, in a card or a dialog), sharing a link to a post, profile form, devices and linking, backup and restore, avatars, follow and message buttons, text with its links and the people it names (`RichText`, shared by post cards and message bubbles), message bubbles and the conversation box, groups (making one, who is in it, adding, renaming, leaving), mute and block, notification rows, status dots, copy/code boxes |
-| [src/ui/pages/](../src/ui/pages/) | One component per section; the network section is split into cards |
+| [src/ui/pages/](../src/ui/pages/) | One component per section; the network section is split into cards — including `FreenetCard.jsx`, which appears only where a Freenet node is serving the app and says what is different and what is missing there ([FREENET.md](FREENET.md) §6 Phase 3) |
 
 Conventions:
 
@@ -246,6 +248,13 @@ enforces it: the app can't know whether a newer version of the log exists.
 Implemented in `src/core/devices.js` (which logs belong to whom), `src/core/views.js`
 (grouping by person) and `src/net/pairing.js` (linking); the UI is the Devices card
 of the profile section, and "Link to an existing account" on the welcome form.
+
+This works inside a Freenet container as well, which was not expected: a delegate's
+secrets do not sync between devices, so [FREENET.md](FREENET.md) listed device linking
+as absent there. It is not, because linking never moves a secret — it makes a new
+device key and copies the logs over a connection the two devices make themselves, and
+there that connection comes from a contract like any other. Measured at about four
+seconds, by `test/e2e/freenet-rendezvous.js`.
 
 **Why copying the key is not enough.** A log has a single writer (§4). Two devices
 holding the same signing key will, sooner or later, each write the next `seq` while
@@ -1066,6 +1075,12 @@ poster included — until Show.
 *Built, both paths. It is the only part of this document that depends on a dependency, and
 the support figures below were checked in December 2026 and will move. What building it
 found, against what this section predicted, is at the end (§4.6.1).*
+
+Recording needs a camera, and one runtime has none to give: inside a Freenet container
+`getUserMedia` fails with "Invalid security origin", because the frame's origin is opaque.
+The composer offers no record button there ([FREENET.md](FREENET.md) §6 Phase 3) — a clip
+filmed elsewhere and imported still posts, which is the half of this section that needs no
+camera.
 
 Video is re-encoded on the device, for the two reasons images are (§4.2): re-muxing rebuilds
 the container, so GPS position, device serial and capture time do not survive it, and

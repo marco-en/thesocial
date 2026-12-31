@@ -9,6 +9,12 @@
 // so a stranger's like is in the app under "Everyone" but lights nothing up
 // until somebody asks for it (§4.5).
 //
+// Inside a Freenet container the last two switches are not there at all. A
+// page served by a node may not register a service worker, so there is no way
+// to be woken and nothing the switch could do — and a switch that explains
+// itself by failing is worse than one that is not offered (docs/FREENET.md §6
+// Phase 3). What takes their place is a line saying so.
+//
 // The third is the one with a real cost, and it is the reason this card has an
 // explanation in it at all. Turning it on puts somebody else's push service in
 // the path of your social activity, and hands the people you follow a key that
@@ -60,22 +66,6 @@ export function NoticesCard() {
   };
 
   const inApp = settings.noticesInApp !== false;
-  // Why the push switch cannot be used, when it cannot: three different
-  // answers, each of which the person can do something different about — and
-  // none of which is an error, because a refusing or missing push service is
-  // one disabled feature (§5.2).
-  const why = push.needsInstall
-    ? 'network.pushInstall'
-    : !push.supported || push.state === 'unavailable'
-      ? 'network.pushNoService'
-      : push.state === 'denied'
-        ? 'network.pushDenied'
-        : null;
-  // Refused notifications are the one of the three the person can undo without
-  // reloading: the copy says "allow them, then try again", so the switch stays
-  // pressable and tries again. The other two cannot change while this page is
-  // open, so the switch goes quiet rather than inviting a tap that does nothing.
-  const unusable = push.needsInstall || !push.supported || push.state === 'unavailable';
 
   return (
     <Section title={t('network.notices')} className="notices-settings">
@@ -97,6 +87,43 @@ export function NoticesCard() {
       />
       <Divider />
 
+      {push.inFreenet ? (
+        <Typography variant="body2" color="text.secondary" className="push-in-freenet" sx={{ py: 1.5 }}>
+          {t('network.pushInFreenet')}
+        </Typography>
+      ) : (
+        <PushToggles push={push} t={t} />
+      )}
+    </Section>
+  );
+}
+
+/**
+ * The two switches that need a push service, and the explanation that comes
+ * before them. A component of its own so the card above can leave it out
+ * entirely where there is no such service — a hook cannot be called
+ * conditionally, and "offer nothing" has to mean rendering nothing.
+ */
+function PushToggles({ push, t }) {
+  // Why the push switch cannot be used, when it cannot: three different
+  // answers, each of which the person can do something different about — and
+  // none of which is an error, because a refusing or missing push service is
+  // one disabled feature (§5.2).
+  const why = push.needsInstall
+    ? 'network.pushInstall'
+    : !push.supported || push.state === 'unavailable'
+      ? 'network.pushNoService'
+      : push.state === 'denied'
+        ? 'network.pushDenied'
+        : null;
+  // Refused notifications are the one of the three the person can undo without
+  // reloading: the copy says "allow them, then try again", so the switch stays
+  // pressable and tries again. The other two cannot change while this page is
+  // open, so the switch goes quiet rather than inviting a tap that does nothing.
+  const unusable = push.needsInstall || !push.supported || push.state === 'unavailable';
+
+  return (
+    <>
       {/* §5.9, before anything is asked for and not after. */}
       <Typography variant="body2" color="text.secondary" className="push-explain" sx={{ pt: 1.5 }}>
         {t('network.pushExplain')}
@@ -123,6 +150,6 @@ export function NoticesCard() {
         disabled={!push.on}
         onChange={(on) => push.setDetail(on ? 'who' : 'any')}
       />
-    </Section>
+    </>
   );
 }

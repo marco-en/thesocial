@@ -7,8 +7,11 @@ Status: study · Last updated: 2026-12-31
   ([freenet/store/](../freenet/store/), [freenet-backend.js](../src/core/freenet-backend.js))
 · §6 **Phase 2 is done**: it finds its peers there too, through contracts rather
   than trackers ([freenet-signaling.js](../src/net/freenet-signaling.js))
+· §6 **Phase 3 is done**: the build offers nothing it cannot do there, says what
+  it cannot, and takes a new version of itself without a service worker
+  ([freenet-update.js](../src/freenet-update.js), §7.2, §7.3)
 · §9 what that store can hold, measured ([freenet/kvprobe/](../freenet/kvprobe/))
-· §10 the bugs that were in the way, three of them the same bug
+· §10 the bugs that were in the way, four of them the same bug
 · §11 how a room forgets, and why that could not be a TTL
 
 Whether The Social can also be published on the [Freenet](https://freenet.org/)
@@ -23,7 +26,11 @@ Both now exist, and both are wired in. The app starts inside a Freenet
 container, makes an identity, posts, and finds both still there after a reload —
 kept in a delegate running in the node instead of in IndexedDB (§6 Phase 1, §9).
 It finds its peers there too: two copies of the app in a container meet through
-a contract and talk over WebRTC, with no tracker in reach (§6 Phase 2, §11).
+a contract and talk over WebRTC, with no tracker in reach (§6 Phase 2, §11) —
+and a second device links to one of them the same way, which this document had
+twice said was impossible (§3.B). What is left of the sandbox's refusals is two
+features, both named where they are missing, and a page that keeps itself up to
+date by watching its own contract (§6 Phase 3).
 
 So the compromise DESIGN.md §1 calls unavoidable is not moved to Freenet, it is
 removed — and not only inside the sandbox. Any browser that can reach a node can
@@ -113,6 +120,8 @@ node and run in headless Chrome inside the real shell:
 | **WebSocket to any other host** | **refused by the bridge** | tracker signaling ([tracker-signaling.js](../src/net/tracker-signaling.js)) |
 | **`fetch` to any other host** | **blocked by CSP** | `trackers.json`, push endpoints |
 | **`getUserMedia`** | **denied** — "Invalid security origin" | recording video from the camera |
+| `document.featurePolicy.allowsFeature('camera')` | **false** — so Chromium says no before the call does | which is what the composer asks ([video-record.js](../src/ui/lib/video-record.js)) |
+| `PushManager`, `Notification` | **present, and useless**: `Notification.permission` is already `denied` and there is no worker to receive a push | the switch Phase 3 stopped offering ([NoticesCard.jsx](../src/ui/pages/network/NoticesCard.jsx)) |
 
 To repeat it: start a node that touches nothing — `freenet local --ws-api-port
 7510 --config-dir <dir> --data-dir <dir> --log-dir <dir>` — then `fdev website
@@ -168,10 +177,20 @@ why that is the better answer.
 
 Delegate secrets are stored encrypted on the device, which is the right home for
 them. **They do not sync between devices**
-([freenet-core#3050](https://github.com/freenet/freenet-core/issues/3050)), so
-device linking ([pairing.js](../src/net/pairing.js)) stays a gap — but for a
-local replica that is the correct behaviour, not a limitation: local storage is
-supposed to be local.
+([freenet-core#3050](https://github.com/freenet/freenet-core/issues/3050)) — and
+for a local replica that is the correct behaviour, not a limitation: local
+storage is supposed to be local.
+
+This document concluded from that, twice, that **device linking** was absent in a
+Freenet build. It is not, and Phase 3 measured it: linking
+([pairing.js](../src/net/pairing.js)) never moves a secret. The new device makes
+its own device key, the main device signs a `device` message for it, and the logs
+are copied over a connection the two devices make between themselves — a
+connection that inside a container comes from a contract, like every other. Two
+tabs of one container link in about four seconds
+([test/e2e/freenet-rendezvous.js](../test/e2e/freenet-rendezvous.js)). What
+#3050 actually prevents is two devices *sharing one delegate store*, which is
+something the app never wanted.
 
 **Discovery.** This is the part that is better on Freenet than off it. DESIGN.md
 §1 calls tracker signaling "the one unavoidable compromise" — public
@@ -242,11 +261,11 @@ What I would do now, in order, none of it wasted if the answer later is no:
    contract, so nothing has to become permanent. Storage is built and the app
    runs on it (§6, Phase 1).
 
-What is left is no longer a question of whether: discovery still goes through a
-tracker (Phase 2), the build still ships things the sandbox cannot use
-(Phase 3), and the signing key has nowhere agreed to live (Phase 4). And one
-thing remains unmeasured throughout — how any of this behaves between two nodes
-on the real network, rather than one local one (§7.6).
+What is left is Phase 4: the signing key has nowhere agreed to live, and the
+release is still a command somebody runs (§7.5). Discovery through contracts is
+Phase 2's and the shell is Phase 3's, both done. And one thing remains
+unmeasured throughout — how any of this behaves between two nodes on the real
+network, rather than one local one (§7.6).
 
 ## 5. Step 3, done: the rendezvous works
 
@@ -463,36 +482,89 @@ copies of the whole app inside a container until each lists the other as a peer
 tracker is reachable and two opaque origins cannot even reach each other over
 `BroadcastChannel`. It takes about a second.
 
-### Phase 3 — the shell
+### Phase 3 — the shell — **done**
 
-**8. A second build target — started, under Phase 1.** `npm run build:freenet`
-exists and does the three things that could not wait: it leaves out the app's own
-Content-Security-Policy (Phase 1 step 6 — without it the app cannot reach the
-node at all), it builds the two contracts beside the site (`npm run
-build:contracts`: the store delegate and the rendezvous), and it writes no
-service worker (the sandbox refuses to register one, and the worker plugin
-writes into `dist/`, so building for Freenet would otherwise rewrite the *web*
-build's worker). `base: './'` was already set for everyone. What is left is the
-trimming: no Web Push, no camera capture, and the parts of the interface that
-offer them. None of it blocks the app from running — the service worker now
-declines quietly in a sandbox (§10) and Web Push simply never arms — so this is
-about not shipping what cannot work, rather than about making it work.
+**8. A second build target, and what it must not offer. — Done.** `npm run
+build:freenet` does the three things that could not wait (Phase 1): it leaves out
+the app's own Content-Security-Policy, it builds the two contracts beside the
+site, and it writes no service worker. What Phase 3 added is the trimming — and
+the trimming turned out to be about the *interface*, not the bundle:
 
-**9. The update affordance.** No service worker means the existing "a new
-version is ready" path is gone. It has a direct replacement — see §7.3.
+- **No lock-screen notifications.** `PushManager` and `Notification` are both
+  present in the container and `'serviceWorker' in navigator` is true, so the
+  feature test said yes and the app offered the switch. Pressing it asks for a
+  permission the frame has already refused — `Notification.permission` is
+  `denied` before anything is asked, measured — and the answer the card has for
+  that is "this browser is refusing notifications. Allow them for this site,
+  then try again", said to somebody who was never asked and has nothing to
+  allow. `pushSupport()` now answers
+  "not here" by *where the page is served from*, and the card drops both push
+  switches rather than disabling them — one sentence takes their place
+  ([NoticesCard.jsx](../src/ui/pages/network/NoticesCard.jsx)).
+- **No recording from the camera.** Already absent, as it happens: the composer
+  asks the permissions policy first, and in the container `camera` is denied, so
+  the button was never drawn — the same rule the push switch follows
+  ([NOTIFICATIONS.md](NOTIFICATIONS.md) §5.2: a feature that cannot work is one
+  disabled feature, never an error anybody reads), written there for sites whose
+  headers forbid the camera. That is a Chromium answer, though, and a browser
+  that exposes no policy API is taken at its word — so the question is now asked
+  directly as well ([video-record.js](../src/ui/lib/video-record.js)).
+  `getUserMedia` there fails with "Invalid security origin", measured.
+- **The bundle is not trimmed**, deliberately. Between them, push (five modules)
+  and the recorder (two) are some 77 kB of source, most of it comment, against an
+  archive of 680 kB of minified and compressed output — and both are entangled
+  with code the build does need: a wake key is a message in a conversation, and a
+  recorded clip is prepared by the same encoder an imported one is. Dropping them
+  needs a build-time flag, which would then have to be kept in step with the
+  runtime check that decides what the interface offers; two answers to one
+  question, to shave a fraction off an archive. What matters is that nothing is
+  *offered* that cannot work, and that is now true by test.
 
-**10. Say what is missing, in the interface.** Also one thing that is *present*
-and unnamed: a peer introduced by a contract shows the raw word `freenet` on its
-badge, because the source labels are translated and this source has no label yet
-([StatusCards.jsx](../src/ui/pages/network/StatusCards.jsx)). The e2e asserts on
-that raw word, so whoever adds the label will be told to update it. The
-"internet" switch also still describes trackers, which inside a container is not
-what it does. Then: no lock-screen notifications, no camera recording, and —
-until
-[freenet-core#3050](https://github.com/freenet/freenet-core/issues/3050) —
-**no device linking**, because delegate secrets do not sync between devices.
-That last one is not a degraded feature, it is an absent one, and the Freenet
-build should say so rather than offer a pairing screen that cannot work.
+**9. The update affordance. — Done.** No service worker means the web build's
+update path is gone, and §7.3's measurement said what replaces it: a page can
+watch its own contract. [freenet-update.js](../src/freenet-update.js) does,
+[main.jsx](../src/main.jsx) starts it inside a container and nowhere else, and
+the rule for *when* a running page may be replaced is now one module both
+mechanisms import ([new-build.js](../src/new-build.js)) rather than two copies of
+the same paragraph.
+
+It is not as simple as "reload on the notification", and the reason is §7.2: the
+contract's state is new about half a minute before the node serves the new files.
+A page that reloads at once gets the build it already had, reads the new version
+out of the contract on the way up, and concludes it is current — the update is
+not late, it is lost. So the notification starts a wait, and the page reloads
+when the `index.html` the node serves it stops being the one it is running.
+[test/e2e/freenet-update.js](../test/e2e/freenet-update.js) publishes twice under
+a running tab: the tab takes the new build on its own in about 31 s, a tab
+somebody has touched stays on the old one, and the next load gets it.
+
+**10. Say what is missing, in the interface. — Done.** A card that appears only
+where a node is serving the app
+([FreenetCard.jsx](../src/ui/pages/network/FreenetCard.jsx)): three things that
+are different — the data is in the node, the peers came from contracts, a new
+version arrives by itself — and the two that are missing, each with its reason.
+Around it, the words that were wrong there are now right:
+
+- a peer introduced by a contract reads "Freenet" rather than the raw source word
+  `freenet`, in all seven languages
+  ([StatusCards.jsx](../src/ui/pages/network/StatusCards.jsx));
+- the discovery switch, its description, the author-rooms description, the
+  "nothing is connected" line and the status card's own title follow the
+  mechanism, because inside a container "public WebTorrent trackers" describes
+  something that is not switched off but unreachable
+  ([DiscoveryCard.jsx](../src/ui/pages/network/DiscoveryCard.jsx)). The switch
+  reads what `network.js` dispatches on, so it cannot describe one thing and do
+  another;
+- and one warning is now *not* shown: WebKit's seven-day sweep of
+  script-writeable storage cannot reach a container's data, because there is
+  none — it is in the node. A reader on an iPhone was being told their posts
+  were at risk in a store that does not hold them
+  ([storage-risk.js](../src/ui/lib/storage-risk.js)).
+
+**Device linking is not in the list**, and that is the finding of this phase: it
+was expected to be absent (§3.B) and it works. See §3.B for why the inference was
+wrong; the e2e now links a second device inside a container so that it stays
+true.
 
 ### Phase 4 — publishing
 
@@ -688,28 +760,41 @@ Measured by publishing v2 under a running tab:
 
 | | Result |
 |---|---|
-| A tab that is already open | **stays on v1** — still v1 after 17s |
-| A tab opened after the publish | **v2 immediately** |
-| The open tab, after a reload | **v2** |
+| A tab that is already open | **stays on v1** until something reloads it (§7.3) |
+| The contract's state | **v2 at once** — the version in the metadata changes as `fdev` returns, and every subscriber is notified |
+| The files the node serves | **v1 for another ~26 s**, then v2 |
+| A tab opened in those 26 s | **v1** — the old app, from a node whose contract already says v2 |
+| The open tab, after a reload past the lag | **v2** |
 | Browser caching | none — the node sends `cache-control: no-store` |
 
-The good news is the part that is *absent*. [DEPLOY.md](DEPLOY.md) devotes a
-section to the edge: `wrangler deploy` replaces the Worker version but a colo
+The third and fourth rows are a correction of this section's first version, which
+said a tab opened after the publish got v2 immediately. It does not. **The state
+and the files are two sides of the node and they are not in step**: measured by
+marking `index.html` with a build name, publishing, and then asking the node for
+that document every two seconds — the new one appeared 26 s after `fdev website
+update` returned, while a subscriber had been notified of the new version
+straight away. Once is not a distribution, but the direction is not in doubt, and
+anything built on "the notification means the files are new" is built on sand
+(§7.3 was, until it was tested).
+
+The good news is the part that is still *absent*. [DEPLOY.md](DEPLOY.md) devotes
+a section to the edge: `wrangler deploy` replaces the Worker version but a colo
 still holding the previous `index.html` serves the previous app, so refreshing
 alternates between old and new and the delay "reads as undefined rather than as
-a duration". **None of that exists here.** There is no cache and no colo; the
-page is served by the node on the same machine, from the state it holds. A load
-gets the current version or it gets nothing.
+a duration". **None of that exists here.** There is no cache and no colo, and the
+lag above is not an inconsistency: the node serves one version at a time, from
+the same machine, and a load gets a whole app rather than a mixture of two.
 
 What replaces it is a different and much more tractable problem: an open tab
 never notices on its own, because there is no service worker to notice for it.
 
 ### 7.3 Telling an open tab that a new version exists
 
-A page **can watch its own contract.** Measured: a page parses its contract key
-out of its own URL, subscribes to it, and is notified when a new version is
-published, receiving the new container state — from which it reads
-`metadata.version` and compares it with its own.
+A page **can watch its own contract**, and now does
+([freenet-update.js](../src/freenet-update.js), §6 Phase 3 step 9). It parses its
+contract key out of its own URL, subscribes, and is notified when a new version
+is published, receiving the new container state — from which it reads
+`metadata.version` and compares it with the one it started on.
 
 ```
 my contract: 2V8s2V9i3VDXcdsw8RNzWVzShT739qAUBwGefjiiXt8H
@@ -720,14 +805,35 @@ NOTIFICATION #1: 19622 bytes → version 1798627693
 ```
 
 So the "a new version is ready — reload" affordance that [sw.js](../src/sw.js)
-provides today has a direct replacement that needs no service worker, and it is
-*better informed*: today the worker finds out when it next checks, whereas here
-the node pushes the moment the version changes.
+provides on the web has a replacement that needs no service worker, and the part
+that tells a page *that there is* a new version is better informed than the
+worker: the node pushes the moment the version changes, where the worker finds
+out when it next checks.
 
-One cost to note: the notification carries the **whole** container state, not a
-delta, so every deploy pushes the entire archive (~571 KB for this app) to every
-open page. That is over loopback, so it is cheap — but it is the same reason a
-Freenet build should keep the bundle small.
+**What the notification does not mean is that the new app is being served** —
+§7.2's 26 seconds. The page therefore treats it as a signal to start looking: it
+keeps the `index.html` the node served it, asks for that document every three
+seconds once a higher version appears, and reloads when the answer changes.
+`index.html` names every hashed asset of a build, so "the document changed" is
+exactly "a different build is being served", and a publish that leaves it
+identical is a publish a reload would not change either — after two hundred asks
+the page stops asking. Measured end to end: **31 s** from `fdev website update`
+to the tab running the new build, unasked
+([test/e2e/freenet-update.js](../test/e2e/freenet-update.js)).
+
+When the page reloads is one rule, shared with the service worker and kept in one
+module ([new-build.js](../src/new-build.js)): *a new build is taken the moment it
+is ready, unless the person has already touched this page*. Touched, the build
+waits — and in a container waiting costs nothing, because there is no cache to go
+stale: the next load fetches whatever the node is serving.
+
+Two costs to note. The notification carries the **whole** container state, not a
+delta, so every deploy pushes the entire archive (~680 kB for this app) to every
+open page; that is over loopback, so it is cheap, but it is the same reason a
+Freenet build should keep the bundle small. And the watch is a **second socket**
+to the node, beside the store's and the rendezvous's — three sockets to a process
+on the same machine, which is the cheaper half of the trade against coupling
+three unrelated features to each other's reconnects.
 
 ### 7.4 Rolling back
 
@@ -838,10 +944,11 @@ contract behind it was refused outright. So a delegate can police its own
 callers, and [freenet/store](../freenet/store/src/lib.rs) does. A delegate that
 holds an identity and does not is a delegate that shares it.
 
-## 10. The bugs in the way — three of them the same bug
+## 10. The bugs in the way — four of them the same bug
 
-Getting the app to start inside the container turned up three failures. Each was
-found by running it, none would have been found by reading, and all three are one
+Getting the app to start inside the container turned up three failures, and a
+fourth of the same kind arrived two phases later (below). Each was found by
+running it, none would have been found by reading, and all of them are one
 mistake:
 
 > A capability was tested for by looking for it, where looking succeeds and
@@ -902,6 +1009,26 @@ there. The build refused to finish and named both files. The fix was to stop
 naming that chunk: left alone, the dynamic import in `network.js` gets a chunk
 named after its own module, which the precache rules already match, and a shared
 module pinned outside it stays outside it.
+
+### A sixth: the same default parameter, in new code, a day later
+
+Phase 3's update watch reloads a page only if nothing would be lost, and that
+rule reads `sessionStorage` to cap the swaps per tab. Extracting it into
+[new-build.js](../src/new-build.js) it was written
+`allowReload(storage = globalThis.sessionStorage)` — **row two of the table
+above, verbatim**, in a module written by somebody who had just read that row.
+The exception came out of the notification handler, the page stayed on the old
+build, and nothing anywhere said so; the end-to-end test is what caught it, and
+only because it asserts on the build the tab is *running* rather than on the
+watch's own report of itself.
+
+Two conclusions, both cheap. The fix is to use
+[web-storage.js](../src/core/web-storage.js), which exists for exactly this and
+is now what the rule calls — a default parameter is safe when the default is a
+function that reads the property inside its own `try`. And a rule whose failure
+is silent needs a test that looks at the world rather than at the rule: this one
+now has a unit test that redefines `globalThis.sessionStorage` as a throwing
+getter, which fails on the old code and passes on the new.
 
 ---
 

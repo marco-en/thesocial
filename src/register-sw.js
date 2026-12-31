@@ -18,18 +18,16 @@
 // app the worker is serving is the old `index.html` out of the old build's
 // cache — so there is no way to notice either.
 //
-// So the page drives the swap, and it does it on one rule:
+// So the page drives the swap, and it does it on one rule — the one in
+// src/new-build.js, which the Freenet build's update watch obeys too and which
+// says why:
 //
 //   A new build is taken the moment it is ready, unless the person has already
 //   touched this page.
 //
-// Untouched, a reload costs nothing: nothing has been typed, nothing is open,
-// and the app comes back on the same hash route. Touched, a reload costs a
-// draft — Composer keeps its text, its picked mentions and its attached images
-// in memory for the page's lifetime (src/ui/state/usePersistentState.js), so
-// reloading under somebody mid-post throws away work they can't get back.
-// There the new build keeps waiting, and the next load takes it: by then the
-// worker is already installed, so that load swaps within milliseconds.
+// Under somebody who is using the page the new build keeps waiting, and the
+// next load takes it: by then the worker is already installed, so that load
+// swaps within milliseconds.
 //
 // That rule is also what makes it safe to activate a new worker early at all.
 // The worker's own note explains why claiming a *running* page is wrong — the
@@ -38,6 +36,11 @@
 // ask for a chunk that no longer exists anywhere. Here the claim and the reload
 // are the same gesture: the page is replaced the instant the cache under it is,
 // and it never asks build B for anything build A had.
+
+import { allowReload, untouched, watchForInteraction } from './new-build.js';
+
+/** True once this page has decided to go, so a second event does not reload twice. */
+let reloading = false;
 
 /** How often a long-lived page asks whether there is a new build. */
 const CHECK_EVERY = 30 * 60 * 1000;
@@ -68,47 +71,6 @@ function serviceWorkerContainer() {
 }
 
 /**
- * A reload loop would be invisible and total — the app would never finish
- * starting — so the swap is capped per tab rather than trusted. Two in a
- * minute is more than any real deploy needs and far less than a loop.
- */
-const GUARD_KEY = 'the-social/sw-reloads';
-const GUARD_WINDOW = 60_000;
-const GUARD_LIMIT = 2;
-
-/** False once the person has done something a reload would throw away. */
-let untouched = true;
-let reloading = false;
-
-function watchForInteraction() {
-  const touched = () => {
-    untouched = false;
-  };
-  // Capture, so a handler that stops propagation does not also stop this; once,
-  // because the first one is the whole answer. Scrolling is deliberately not in
-  // the list: a lost scroll position is not lost work.
-  for (const type of ['pointerdown', 'keydown', 'touchstart']) {
-    window.addEventListener(type, touched, { capture: true, once: true, passive: true });
-  }
-}
-
-/** Whether this tab may swap builds again, recording the attempt if it may. */
-function allowReload() {
-  try {
-    const now = Date.now();
-    const recent = JSON.parse(sessionStorage.getItem(GUARD_KEY) ?? '[]')
-      .filter((at) => typeof at === 'number' && now - at < GUARD_WINDOW);
-    if (recent.length >= GUARD_LIMIT) return false;
-    sessionStorage.setItem(GUARD_KEY, JSON.stringify([...recent, now]));
-    return true;
-  } catch {
-    // No sessionStorage (a locked-down private window): the guard is a safety
-    // net, not the mechanism, so its absence must not stop updates.
-    return true;
-  }
-}
-
-/**
  * Take the build that is waiting, if there is one and this is a moment to take
  * it. The worker answers `skip-waiting` by activating; activating claims the
  * clients the old worker controlled; that fires `controllerchange`, and the
@@ -120,7 +82,7 @@ function adopt(registration) {
   // Nothing is controlling this page, so nothing is holding it on an old build:
   // this is a first install, which must not reload anybody.
   if (!serviceWorkerContainer()?.controller) return;
-  if (!untouched) return;
+  if (!untouched()) return;
   if (!allowReload()) return;
   waiting.postMessage('skip-waiting');
 }

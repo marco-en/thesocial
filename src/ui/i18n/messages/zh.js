@@ -458,6 +458,30 @@ export const messages = {
   'network.viaYourRoom': '来自你的房间',
   'network.viaRoom': '来自 {name} 的房间',
 
+  'network.freenet': 'Freenet',
+  'network.freenetDesc':
+    '通过 Freenet 网络中的合约寻找对端，而不是公共 tracker。网络只会知道这个节点对哪些房间感兴趣，看不到你的消息。',
+  'network.roomsFreenetDesc':
+    '找到你关注的人：为每个人（以及你自己）加入一个合约，拥有他们消息的人都会聚在那里。每个房间都是一个独立的合约，而且每半小时换一个。',
+  'network.node': 'Freenet 节点',
+  'network.freenetOff': '通过 Freenet 寻找对端已关闭。',
+  'network.sourceFreenet': 'Freenet',
+  'network.authorRoomsFreenetDesc':
+    '拥有某人消息的人在这些 Freenet 合约里相遇。“已连接”统计的是你已连上、且拥有这些消息的对端。',
+  'network.pushInFreenet':
+    '这里没有锁屏通知：由 Freenet 节点提供的页面无法注册通知所需的后台 worker。上面其他功能照常可用。',
+  'network.inFreenet': '正在 Freenet 上运行',
+  'network.inFreenetDesc': '这份 The Social 由一个 Freenet 节点提供，因此有三处不同。',
+  'network.inFreenetStore':
+    '你的身份、消息和图片保存在节点里，而不是这个浏览器里：以这种方式提供的页面不被允许自己保存任何东西。',
+  'network.inFreenetPeers':
+    '对端是通过网络中的合约找到的，而不是公共 tracker——那是这个应用原本唯一要借用的基础设施。',
+  'network.inFreenetUpdate':
+    '新版本会自己到来：这个页面会盯着自己的合约，一旦有新版本发布就重新加载——除非你正在做什么。',
+  'network.inFreenetMissing': '这里少了两样东西：',
+  'network.inFreenetNoPush': '没有锁屏通知：它们需要后台 worker，而以这种方式提供的页面无法注册。',
+  'network.inFreenetNoCamera': '不能用摄像头录制：沙箱拒绝它。在别处拍好的视频仍然可以发布。',
+
   'network.thisDevice': '本设备',
   'network.storedMessages': { other: '本浏览器存有来自 {count} 人的 {messages}。' },
   'network.messages': { other: '{count} 条消息' },

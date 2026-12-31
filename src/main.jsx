@@ -12,6 +12,7 @@
 import { createRoot } from 'react-dom/client';
 import { startSession } from './session.js';
 import { registerServiceWorker } from './register-sw.js';
+import { containerContractId } from './core/freenet-container.js';
 import { loadI18n } from './ui/i18n/index.jsx';
 import { Root } from './ui/Root.jsx';
 
@@ -30,6 +31,19 @@ try {
   registerServiceWorker();
 } catch (error) {
   console.warn('service worker not registered:', error);
+}
+
+// The same job, for the build that has no service worker to do it: inside a
+// Freenet container the page watches its own contract and reloads when a new
+// version is published (src/freenet-update.js, docs/FREENET.md §7.3).
+// Dynamic, because that module carries Freenet's WebSocket SDK and no ordinary
+// web install should download it; and given the contract id rather than
+// reading it, so that nothing but bootstrap() depends on where it comes from.
+const contractId = containerContractId();
+if (contractId) {
+  import('./freenet-update.js')
+    .then(({ watchForNewVersion }) => watchForNewVersion({ contractId }))
+    .catch((error) => console.warn('the update watch did not start:', error));
 }
 
 let i18n = null;

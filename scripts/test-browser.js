@@ -6,8 +6,10 @@
 //      its data in a delegate instead of IndexedDB (skipped without the toolchain)
 //   5. test/e2e/freenet-rendezvous.js — two copies of it in there finding each
 //      other through a contract, with no tracker in reach (likewise skipped)
-//   6. test/e2e/update.js — a deploy under a running app, and the reload that takes it
-//   7. test/e2e/offline-start.js — the same app again, with the server stopped
+//   6. test/e2e/freenet-update.js — a deploy to a node under a running tab in
+//      there, which has no service worker to notice it (likewise skipped)
+//   7. test/e2e/update.js — a deploy under a running app, and the reload that takes it
+//   8. test/e2e/offline-start.js — the same app again, with the server stopped
 // A mock WebTorrent tracker runs locally; no real tracker is contacted.
 //
 //   npm run test:browser [-- --screenshots <dir>]     (CHROME_PATH to pick a binary)
@@ -24,6 +26,7 @@ import { runOfflineStart } from '../test/e2e/offline-start.js';
 import { runNoStorage } from '../test/e2e/no-storage.js';
 import { runFreenetStorage } from '../test/e2e/freenet-storage.js';
 import { runFreenetRendezvous } from '../test/e2e/freenet-rendezvous.js';
+import { runFreenetUpdate } from '../test/e2e/freenet-update.js';
 
 const UNIT_TIMEOUT_MS = 120_000;
 
@@ -96,6 +99,12 @@ async function main() {
 
     console.log('\n— the Freenet rendezvous');
     results.push(...(await runFreenetRendezvous({ chrome, note: (line) => console.log(`  ${line}`) })));
+
+    // Publishes its own copy of the Freenet build to a node of its own, twice:
+    // it is a deploy, so like the web one below it must not edit a build
+    // another scenario is reading.
+    console.log('\n— the Freenet update');
+    results.push(...(await runFreenetUpdate({ chrome, note: (line) => console.log(`  ${line}`) })));
 
     // Its own copy of dist/ on a server of its own, because it edits the files
     // under a running browser — which is what a deploy is.

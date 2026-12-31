@@ -503,6 +503,32 @@ export const messages = {
   'network.viaYourRoom': 'dalla tua stanza',
   'network.viaRoom': 'dalla stanza di {name}',
 
+  'network.freenet': 'Freenet',
+  'network.freenetDesc':
+    'Trova peer tramite contratti nella rete Freenet invece che tramite tracker pubblici. La rete scopre a quali stanze si interessa questo nodo, mai i tuoi messaggi.',
+  'network.roomsFreenetDesc':
+    'Trova le persone che segui: entra in un contratto per ognuna di loro (e per te), dove si incontra chi ha i loro messaggi. Ogni stanza è un contratto a sé, diverso ogni mezz’ora.',
+  'network.node': 'Nodo Freenet',
+  'network.freenetOff': 'La ricerca tramite Freenet è disattivata.',
+  'network.sourceFreenet': 'Freenet',
+  'network.authorRoomsFreenetDesc':
+    'Contratti Freenet dove si incontra chi ha i messaggi di qualcuno. «Collegati» conta i peer a cui sei unito che li hanno.',
+  'network.pushInFreenet':
+    'Qui le notifiche sulla schermata di blocco non sono disponibili: una pagina servita da un nodo Freenet non può registrare il worker in background che richiedono. Tutto il resto qui sopra funziona.',
+  'network.inFreenet': 'In esecuzione su Freenet',
+  'network.inFreenetDesc': 'Questa copia di The Social è servita da un nodo Freenet, e questo cambia tre cose.',
+  'network.inFreenetStore':
+    'La tua identità, i tuoi messaggi e le tue immagini stanno nel nodo invece che in questo browser: una pagina servita così non può conservare nulla di proprio.',
+  'network.inFreenetPeers':
+    'I peer si trovano tramite contratti nella rete invece che tramite tracker pubblici — l’unica infrastruttura che questa applicazione altrimenti deve farsi prestare.',
+  'network.inFreenetUpdate':
+    'Una nuova versione arriva da sola: questa pagina osserva il proprio contratto e si ricarica quando ne viene pubblicata una, a meno che tu non stia facendo qualcosa.',
+  'network.inFreenetMissing': 'Qui mancano due cose:',
+  'network.inFreenetNoPush':
+    'Niente notifiche sulla schermata di blocco: richiedono un worker in background, che una pagina servita così non può registrare.',
+  'network.inFreenetNoCamera':
+    'Niente registrazione dalla fotocamera: la sandbox la rifiuta. Un video girato altrove si può comunque pubblicare.',
+
   'network.thisDevice': 'Questo dispositivo',
   'network.storedMessages': {
     one: '{messages} da {count} persona memorizzati in questo browser.',

@@ -378,6 +378,11 @@ Three things decide it, none of them a guess:
   somebody safe, where being wrong the other way tells an iPad nothing.
 - **Whether this copy is installed**, from `display-mode: standalone` or
   `navigator.standalone` — the same question [`push.jsx`](../src/ui/state/push.jsx) asks.
+  A page a Freenet node is serving counts as installed here, which is literally true of
+  what the word means in this module: the sweep cannot reach that copy's data, because the
+  browser is not holding any — it is in a delegate inside the node
+  ([FREENET.md](FREENET.md) §6). Otherwise the app would warn a reader on an iPhone about
+  posts at risk in a store that does not hold them.
 - **Whether there is anything to lose**, from the card's own count of what this person
   wrote. A reader who signed up ten minutes ago and posted nothing is never shown any of
   this; warning them would be warning them about an empty database.

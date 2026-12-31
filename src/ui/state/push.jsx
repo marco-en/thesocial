@@ -22,6 +22,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { fromB64url } from '../../core/encoding.js';
+import { inFreenetContainer } from '../../core/freenet-container.js';
 import { generateVapidKeys } from '../../core/push.js';
 import { WAKE_KEY_RENEW_MS, WAKE_KEY_TTL_MS, wakePayloadOf } from '../../core/wake.js';
 import { useServices } from './services.jsx';
@@ -49,12 +50,23 @@ async function workerRegistration() {
 }
 
 /**
- * What this browser can do, asked once. Three answers, not two: "yes", "no",
- * and "not until this is installed" — which is the iOS case and the only one
- * worth explaining, because it is the one the person can do something about.
+ * What this browser can do, asked once. Four answers, not two: "yes", "no",
+ * "not until this is installed" — the iOS case, and the only one the person
+ * can do something about — and "not here", which is Freenet.
+ *
+ * The Freenet answer is a fact about the page, not about the browser, and it
+ * has to be asked for separately because the browser's own answer is wrong:
+ * inside a container `PushManager` and `Notification` are both present and
+ * `'serviceWorker' in navigator` is true, while *reading*
+ * `navigator.serviceWorker` throws "Service worker is disabled because the
+ * context is sandboxed" (measured; it is the same shape as the storage probe
+ * in core/support.js). Left to the feature test, the app would offer the
+ * switch, ask for a permission the frame answers with `denied`, and report
+ * "this browser is refusing notifications" to somebody who was never asked.
  */
 export function pushSupport() {
   if (typeof navigator === 'undefined' || typeof window === 'undefined') return { supported: false, needsInstall: false };
+  if (inFreenetContainer()) return { supported: false, needsInstall: false, inFreenet: true };
   const api = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   // iPhones and iPads, including the iPad that reports itself as a Mac: a
   // touch-capable "Mac" is an iPad (navigator.platform is a lie there, and
@@ -70,7 +82,7 @@ export function PushProvider({ children }) {
   const views = useViews();
   const { open } = useChats();
   const { t } = useI18n();
-  const [{ supported, needsInstall }] = useState(pushSupport);
+  const [{ supported, needsInstall, inFreenet = false }] = useState(pushSupport);
   const [on, setOn] = useState(() => settings.pushWake === true);
   const [detail, setDetailState] = useState(() => (settings.pushDetail === 'any' ? 'any' : 'who'));
   const [state, setState] = useState('idle'); // 'idle' | 'working' | 'denied' | 'unavailable'
@@ -227,14 +239,14 @@ export function PushProvider({ children }) {
   }, [on, recipients, push, chats, subscribe, pass]);
 
   const value = useMemo(
-    () => ({ supported, needsInstall, on, state, detail, turnOn, turnOff, setDetail }),
-    [supported, needsInstall, on, state, detail, turnOn, turnOff, setDetail],
+    () => ({ supported, needsInstall, inFreenet, on, state, detail, turnOn, turnOff, setDetail }),
+    [supported, needsInstall, inFreenet, on, state, detail, turnOn, turnOff, setDetail],
   );
   return <PushContext.Provider value={value}>{children}</PushContext.Provider>;
 }
 
 /**
- * @returns {{ supported, needsInstall, on, state, detail, turnOn, turnOff, setDetail }}
+ * @returns {{ supported, needsInstall, inFreenet, on, state, detail, turnOn, turnOff, setDetail }}
  */
 export function usePush() {
   const value = useContext(PushContext);

@@ -23,6 +23,7 @@
 // hands the joined file to <video>, which decodes what the same browser family
 // just wrote.
 
+import { inFreenetContainer } from '../../core/freenet-container.js';
 import { LIMITS, VIDEO_TYPES } from '../../core/feed.js';
 import { VideoError, VIDEO_RULES, groupChunks } from './video-sizes.js';
 
@@ -92,9 +93,20 @@ function allowedByPolicy(feature) {
  * only where this is true, so a site whose headers forbid the camera is simply
  * a site without that button, rather than one with a button that can only
  * produce an error (§5.2 — the feature that is missing is the one missing).
+ *
+ * Inside a Freenet container the answer is no, and it is asked here rather
+ * than left to the policy: the frame has an opaque origin, where
+ * `getUserMedia` rejects with "SecurityError: Invalid security origin"
+ * (measured). Chromium's own policy does say no there —
+ * `allowsFeature('camera')` is false — but a browser that exposes no policy
+ * API is taken at its word by the line above, and would then show a button
+ * whose only possible outcome is that error.
  */
 export const canUseCamera = () =>
-  typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia) && allowedByPolicy('camera');
+  typeof navigator !== 'undefined' &&
+  !inFreenetContainer() &&
+  Boolean(navigator.mediaDevices?.getUserMedia) &&
+  allowedByPolicy('camera');
 
 /**
  * The camera and microphone, at the size §4.6 asks for.

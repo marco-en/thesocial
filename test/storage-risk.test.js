@@ -86,7 +86,10 @@ test('dismissing the quiet note does not silence the loud one', () => {
 test('the environment is read without throwing where a browser is missing bits', () => {
   assert.deepEqual(environmentOf({}, {}), { userAgent: '', maxTouchPoints: 0, installed: false });
   // Defaults read the real globals, which in Node are a navigator with a user
-  // agent of its own and no window at all: it must answer rather than throw.
+  // agent of its own, no window at all and no `location`: it must answer
+  // rather than throw. The last of those is why core/freenet-container.js
+  // reads the path through `globalThis` — a page a node serves counts as
+  // installed here, and asking cost a ReferenceError until it did.
   const here = environmentOf();
   assert.equal(typeof here.userAgent, 'string');
   assert.equal(here.installed, false);

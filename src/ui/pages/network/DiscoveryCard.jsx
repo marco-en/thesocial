@@ -1,4 +1,13 @@
 // Switches for the ways of finding peers. Choices are saved with the profile.
+//
+// The first switch is one question — find peers over the network, or don't —
+// and two mechanisms: trackers on the web, contracts where a Freenet node is
+// serving the app (network.js `enableInternet`). The wording follows the
+// mechanism, because "find peers through public WebTorrent trackers" inside a
+// container describes something that is not merely off but unreachable
+// (docs/FREENET.md §6 Phase 3). `freenetAvailable` is the same question
+// network.js dispatches on, so the switch cannot describe one thing and do
+// another.
 
 import { Fragment } from 'react';
 import Box from '@mui/material/Box';
@@ -13,20 +22,20 @@ import { Section } from '../../components/common.jsx';
 export function DiscoveryCard() {
   const t = useT();
   const { network, rooms, settings, saveSettings } = useServices();
-  const { internetEnabled, localEnabled, roomsEnabled } = useNetworkState();
+  const { internetEnabled, localEnabled, roomsEnabled, throughContracts } = useNetworkState();
 
   const toggles = [
     {
       key: 'internet',
-      title: 'network.internet',
-      description: 'network.internetDesc',
+      title: throughContracts ? 'network.freenet' : 'network.internet',
+      description: throughContracts ? 'network.freenetDesc' : 'network.internetDesc',
       on: internetEnabled,
       apply: (on) => (on ? network.enableInternet() : network.disableInternet()),
     },
     {
       key: 'rooms',
       title: 'network.rooms',
-      description: 'network.roomsDesc',
+      description: throughContracts ? 'network.roomsFreenetDesc' : 'network.roomsDesc',
       on: roomsEnabled,
       apply: (on) => rooms?.setEnabled(on),
     },

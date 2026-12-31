@@ -21,6 +21,8 @@
 // lose. A reader who signed up ten minutes ago and wrote nothing would be
 // asked to worry about an empty database.
 
+import { inFreenetContainer } from '../../core/freenet-container.js';
+
 /** The dismissal is remembered under this key, per level (see `dismissalFor`). */
 export const DISMISSED_KEY = 'wisp/storage-risk-dismissed';
 
@@ -74,12 +76,22 @@ export function storageRisk({ userAgent = '', maxTouchPoints = 0, installed = fa
   return backupCurrent ? 'covered' : 'exposed';
 }
 
-/** Read what `storageRisk` needs from the browser it is running in. */
+/**
+ * Read what `storageRisk` needs from the browser it is running in.
+ *
+ * A page a Freenet node is serving counts as `installed`, which is this
+ * module's word for "the sweep cannot reach this copy". It is literally true
+ * here: the app's data is in a delegate inside the node and not in any
+ * script-writeable store of the browser's, so ITP's seven days have nothing to
+ * take (docs/FREENET.md §6 Phase 1). Warning somebody on an iPhone about data
+ * that is not where the warning says it is would be the kind of untruth Phase 3
+ * is about.
+ */
 export function environmentOf(nav = globalThis.navigator, win = globalThis.window) {
   return {
     userAgent: nav?.userAgent ?? '',
     maxTouchPoints: nav?.maxTouchPoints ?? 0,
-    installed: isInstalled(nav, win),
+    installed: isInstalled(nav, win) || inFreenetContainer(),
   };
 }
 

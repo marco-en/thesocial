@@ -534,6 +534,37 @@ export const messages = {
   'network.viaYourRoom': 'via your room',
   'network.viaRoom': 'via {name}’s room',
 
+  // ------------------------------------------------- network: on Freenet
+  // The Freenet wording of the lines above, for a copy of the app a node is
+  // serving: there the trackers are not switched off but out of reach, and a
+  // room is a contract (docs/FREENET.md §6 Phase 3). Together rather than
+  // beside each original, because they answer one question — where this copy
+  // of the app is running.
+  'network.freenet': 'Freenet',
+  'network.freenetDesc':
+    'Find peers through contracts in the Freenet network instead of public trackers. The network learns which rooms this node is interested in, never your posts.',
+  'network.roomsFreenetDesc':
+    'Find the people you follow: join a contract for each of them (and for yourself), where everyone who has their posts meets. A room is a contract of its own, and a different one every half hour.',
+  'network.node': 'Freenet node',
+  'network.freenetOff': 'Freenet discovery is off.',
+  'network.sourceFreenet': 'Freenet',
+  'network.authorRoomsFreenetDesc':
+    'Freenet contracts where the people who have someone’s posts meet. “Connected” counts peers you are linked to that have them.',
+  'network.pushInFreenet':
+    'Lock-screen notifications are not available here: a page served by a Freenet node may not register the background worker they need. Everything above still works.',
+  'network.inFreenet': 'Running on Freenet',
+  'network.inFreenetDesc': 'A Freenet node is serving this copy of The Social, which changes three things.',
+  'network.inFreenetStore':
+    'Your identity, your posts and your images are kept in the node rather than in this browser: a page served this way is not allowed to store anything of its own.',
+  'network.inFreenetPeers':
+    'Peers are found through contracts in the network rather than public trackers — the one piece of infrastructure this app otherwise has to borrow.',
+  'network.inFreenetUpdate':
+    'A new version arrives on its own: this page watches its own contract and reloads when one is published, unless you are in the middle of something.',
+  'network.inFreenetMissing': 'Two things are missing here:',
+  'network.inFreenetNoPush':
+    'No lock-screen notifications: they need a background worker, which a page served this way may not register.',
+  'network.inFreenetNoCamera': 'No recording from the camera: the sandbox refuses it. A clip filmed elsewhere can still be posted.',
+
   'network.thisDevice': 'This device',
   'network.storedMessages': {
     one: '{messages} from {count} person stored in this browser.',

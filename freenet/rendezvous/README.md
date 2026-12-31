@@ -7,6 +7,9 @@ ours in between. `./build.sh` builds it and runs the proof.
 The app does this for real since docs/FREENET.md §6 Phase 2: this contract is
 what a Freenet build of The Social finds its peers through, and the client that
 drives it is [src/net/freenet-signaling.js](../../src/net/freenet-signaling.js).
+Every room goes through it, including a pairing room — so linking a second
+device works in a container too, which docs/FREENET.md had concluded it could
+not (§3.B).
 What is still *proof* here is the page under `web/` and the two-browser run —
 kept because it is the smallest thing that demonstrates the claim, and because
 it exercises the contract without the app around it.
