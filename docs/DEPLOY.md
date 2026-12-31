@@ -109,9 +109,8 @@ an older commit publishes an older build, which installs the same way.
 The same app can also be published to a [Freenet](https://freenet.org/) node as
 a web container, at an address derived from a signing key rather than from a
 domain name — a second front door, reachable when `thesocial.website` is not.
-Everything for it is built and tested, and nothing has been published yet
-([FREENET.md](FREENET.md); §7.6 says what to do first, and why the order
-matters).
+It is live, at contract
+`CkqBAtowq3pd9dFPYCxWtQ7qozKrTNmvFXDAJmP7j5bi` ([FREENET.md](FREENET.md) §7.7).
 
 It is a separate, deliberate step and cannot be part of the pipeline above:
 publishing needs a running node, and it needs the signing key, which is exactly

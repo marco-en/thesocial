@@ -1,6 +1,8 @@
 # The Social on Freenet
 
-Status: built, nothing published yet · Last updated: 2026-12-31
+Status: published · Last updated: 2026-12-31
+· the app is live on Freenet at contract
+  `CkqBAtowq3pd9dFPYCxWtQ7qozKrTNmvFXDAJmP7j5bi` (§7.7)
 · §5 the rendezvous is built and proven ([freenet/rendezvous/](../freenet/rendezvous/README.md))
 · §6 Phase 0 is done: step 1 shipped, step 2 withdrawn (§6.2)
 · §6 **Phase 1 is done**: the app runs on Freenet and keeps its data in the node
@@ -814,7 +816,7 @@ Measured by publishing v2 under a running tab:
 
 | | Result |
 |---|---|
-| A site's **first** publish | served **at once** — 0.8 s, because there is no previous archive to go on serving ([test/e2e/freenet-release.js](../test/e2e/freenet-release.js)) |
+| A site's **first** publish | **~27 s** on this node, like an update — though 0.8 s on a throwaway node started seconds earlier ([test/e2e/freenet-release.js](../test/e2e/freenet-release.js)) |
 | A tab that is already open | **stays on v1** until something reloads it (§7.3) |
 | The contract's state | **v2 at once** — the version in the metadata changes as `fdev` returns, and every subscriber is notified |
 | The files the node serves | **v1 for another ~26 s**, then v2 |
@@ -832,12 +834,17 @@ straight away. Once is not a distribution, but the direction is not in doubt, an
 anything built on "the notification means the files are new" is built on sand
 (§7.3 was, until it was tested).
 
-The lag belongs to an *update*, not to publishing: on a node that holds nothing
-for the site yet, the files are there before a second has passed. Which fits —
-what takes the time is replacing an archive the node is already serving, not
-having one to serve. Both numbers come from the same check, the release command
-asking the node for its `index.html` until the answer is the document it just
-published (§6 Phase 4).
+The first-publish row is a correction of a correction, and worth keeping as
+one. On a throwaway `freenet local` node, started seconds before, a first
+publish was served in **0.8 s**, and the obvious inference was drawn here: that
+the lag is the cost of *replacing* an archive the node is already serving, and
+that publishing a site for the first time has nothing to replace. Then the real
+first publish — to this machine's node, running in network mode and up for
+days — took **27 s**, which is the update figure. So the inference was wrong:
+whatever the delay is, it is not about having a previous archive, and a fresh
+local node is not a small version of a working one. Both numbers come from the
+same check, the release command asking the node for its `index.html` until the
+answer is the document it just published (§6 Phase 4).
 
 The good news is the part that is still *absent*. [DEPLOY.md](DEPLOY.md) devotes
 a section to the edge: `wrangler deploy` replaces the Worker version but a colo
@@ -954,19 +961,28 @@ remoteness is not (§7.6).
 
 ### 7.6 The one thing not yet measured
 
-All of the above was measured against a **local** node. How long a published
-update takes to reach other peers' nodes on the real network is unknown, and it
-is the remaining question for deployment — as it is for the rendezvous (§5). A
-site whose updates take hours to propagate is still usable; a rendezvous whose
-offers do is not. Both want the same measurement, and it is the natural next
-thing to do after a second node is in the picture.
+Everything above except §7.7 was measured against a **local** node, and §7.7
+against this machine's own — which is to say against one node either way. How
+long a published update takes to reach *other* peers' nodes on the real network
+is unknown, and it is the remaining question for deployment — as it is for the
+rendezvous (§5). A site whose updates take hours to propagate is still usable; a
+rendezvous whose offers do is not. Both want the same measurement, and it is the
+natural next thing to do now that a second node has something to fetch.
 
-That, and the release itself: with all four phases done nothing has actually
-been published. There is no `the-social` key on this machine yet, and making
-one is the first irreversible act in the whole sequence — the address it fixes
-is the address for ever (§8.1). So the order is: read §8.1, `fdev website init
-the-social`, back the file up, check the backup with `--verify-key`, and only
-then `npm run release:freenet`.
+### 7.7 The first release
+
+Published on 2026-12-31, from this machine's node in network mode:
+
+| | |
+|---|---|
+| Address | `CkqBAtowq3pd9dFPYCxWtQ7qozKrTNmvFXDAJmP7j5bi` — for ever; derived from the key, not the content (§7.1) |
+| Version | 1798704380 |
+| Commit | [`e78fb7c`](https://github.com/marco-en/thesocial/commit/e78fb7c) on `origin/main` |
+| Served after | 27 s, which is the measurement §7.2 had to be corrected by |
+| Checked | the app starts in the container, shows the welcome form, reports `e78fb7c` in its footer, and throws nothing |
+
+`freenet/releases.json` carries this and every release after it. The key for it
+is `the-social`, and §8.1 is what to do about that file before anything else.
 
 ## 8. Notes
 
