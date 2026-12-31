@@ -3,8 +3,11 @@ dist/
 seed/seed.env
 .DS_Store
 .vscode/
+# A build product, loaded only inside a container; nothing outside it cares.
 public/store.wasm
-public/rendezvous.wasm
+# public/rendezvous.wasm is deliberately NOT ignored: its exact bytes are the
+# address of every room, so it is a pinned release artifact every build has to
+# ship identically (scripts/build-contracts.sh, docs/FREENET.md §12).
 dist-freenet/
 # What the last Freenet release published, and the release before it: the pair a
 # rollback is made from (scripts/freenet-release.js, docs/FREENET.md §7.4).

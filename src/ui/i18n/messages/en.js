@@ -546,6 +546,15 @@ export const messages = {
   'network.roomsFreenetDesc':
     'Find the people you follow: join a contract for each of them (and for yourself), where everyone who has their posts meets. A room is a contract of its own, and a different one every half hour.',
   'network.node': 'Freenet node',
+  // Where both are in reach at once: the web, with a node found on this machine
+  // (src/net/freenet-node.js). One network, two doors — docs/FREENET.md §12.
+  'network.trackersAndNode': 'Trackers and node',
+  'network.internetAndFreenetDesc': 
+    'Find peers through public WebTorrent trackers and through the Freenet node on this computer — both at once, so the people each of them introduces are one network and not two.',
+  'network.roomsBothDesc': 
+    'Find the people you follow: join a room for each of them (and for yourself), where everyone who has their posts meets — as a tracker room and as a Freenet contract, so you meet the people in both. Trackers learn whose posts your IP address is interested in.',
+  'network.authorRoomsBothDesc': 
+    'Tracker rooms and Freenet contracts where the people who have someone’s posts meet. “Connected” counts peers you are linked to that have them.',
   'network.freenetOff': 'Freenet discovery is off.',
   'network.sourceFreenet': 'Freenet',
   'network.authorRoomsFreenetDesc':

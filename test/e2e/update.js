@@ -91,7 +91,7 @@ export async function runUpdate({ chrome }) {
   await publish(dir, 'a');
 
   const server = await startServer({ port: 0, root: dir });
-  const url = `http://127.0.0.1:${server.address().port}/?profile=update&lang=en`;
+  const url = `http://127.0.0.1:${server.address().port}/?profile=update&lang=en&node=off`;
   let page;
 
   try {

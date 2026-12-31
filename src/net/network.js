@@ -7,6 +7,28 @@
 // tracker's job without a tracker. Each presents join/leave/stop and a 'peer'
 // event, and nothing below this module knows which one introduced a peer.
 //
+// **They run together, not instead of each other** (docs/FREENET.md §12). A
+// mechanism is a door into a room, not a network of its own: a peer met through
+// a contract and a peer met through a tracker are added to the same swarm, ask
+// each other for the same logs, and gossip what they have to everyone they are
+// connected to. So a device that can open both doors is a bridge, and one such
+// device is enough to make the tracker population and the Freenet population
+// one network.
+//
+// Two doors onto the same peer cost nothing: a remote reached through a tracker
+// *and* through a contract announces the same author id in its hello, and the
+// swarm already drops the second connection to a remote it is holding, with a
+// tie-break both sides compute the same way (swarm.js). Neither mechanism knows
+// the other's name for a peer, and neither needs to.
+//
+// It was not always so. Until this was fixed `enableInternet()` picked *one*
+// mechanism — contracts where the app had them, trackers everywhere else — and
+// since only a container ever had them, Freenet readers and web readers were
+// two separate social networks running the same code: they could not see each
+// other's posts, and a device on one could not be linked to an identity on the
+// other, because a pairing room is a direct meeting and gossip cannot stand in
+// for it. That is the one thing this module must not go back to.
+//
 // Tracker topics are the global room and per-author rooms (DESIGN.md §6):
 // `author:<id>` holds the author and everyone replicating their log. Each room
 // dials until it has enough peers serving it (the global room counts every
@@ -59,6 +81,10 @@ export class Network extends Emitter {
   #tracker = null;
   #freenet = null;
   #freenetWasm = null;
+  #freenetHost;
+  #freenetOptions;
+  #useTrackers;
+  #makePeer;
 
   /**
    * @param {object}   options
@@ -73,6 +99,16 @@ export class Network extends Emitter {
    * @param {string[]} [options.trackers]        WebTorrent tracker URLs
    * @param {object}   [options.trackerOptions]  passed to TrackerSignaling (tests)
    * @param {Uint8Array} [options.rendezvousWasm]  the rendezvous contract, where Freenet is reachable
+   * @param {string}   [options.freenetHost]     the node's authority; defaults to the page's
+   * @param {object}   [options.freenetOptions]  passed to FreenetSignaling (tests)
+   * @param {boolean}  [options.useTrackers]     false inside a container, where a socket to a
+   *                                             tracker is refused by the shell rather than merely
+   *                                             unwanted (docs/FREENET.md §2)
+   * @param {Function} [options.makePeer]       (options) => Peer. Node has no RTCPeerConnection,
+   *                                             so this is what lets this module be tested at all
+   *                                             — and it had no test when it was deciding that
+   *                                             Freenet and the trackers were alternatives
+   *                                             (docs/FREENET.md §12)
    */
   constructor({
     swarm,
@@ -86,6 +122,10 @@ export class Network extends Emitter {
     trackers = DEFAULT_TRACKERS,
     trackerOptions = {},
     rendezvousWasm = null,
+    freenetHost = globalThis.location?.host,
+    freenetOptions = {},
+    useTrackers = true,
+    makePeer = (options) => new Peer(options),
   }) {
     super();
     this.#swarm = swarm;
@@ -99,6 +139,29 @@ export class Network extends Emitter {
     this.#trackers = trackers;
     this.#trackerOptions = trackerOptions;
     this.#freenetWasm = rendezvousWasm;
+    this.#freenetHost = freenetHost;
+    this.#freenetOptions = freenetOptions;
+    this.#useTrackers = useTrackers;
+    this.#makePeer = makePeer;
+  }
+
+  /**
+   * Hand over the rendezvous contract after construction, and say whether
+   * discovery through it should start now.
+   *
+   * The web build does not know at construction time whether there is a node
+   * to talk to — it finds out by asking one, which takes a moment and must not
+   * hold up the first paint (bootstrap.js). So the contract arrives late, and
+   * this is how. Inside a container it is passed to the constructor instead,
+   * because there the node is a certainty.
+   *
+   * @returns {Promise<boolean>} whether Freenet discovery is now running
+   */
+  async useRendezvous(wasm, { enable = false } = {}) {
+    if (!wasm || this.#freenetWasm) return this.freenetEnabled;
+    this.#freenetWasm = wasm;
+    this.emit('status');
+    return enable ? this.enableFreenet() : false;
   }
 
   /**
@@ -208,16 +271,25 @@ export class Network extends Emitter {
     return this.#local !== null;
   }
 
-  /** Whether peers are being looked for over the network, by whichever means. */
+  /** Whether peers are being looked for over the network, by any means. */
   get internetEnabled() {
     return this.#tracker !== null || this.#freenet !== null;
+  }
+
+  get trackersEnabled() {
+    return this.#tracker !== null;
   }
 
   get freenetEnabled() {
     return this.#freenet !== null;
   }
 
-  /** Whether this build carries the contract Freenet discovery needs. */
+  /** Whether a socket to a tracker is possible here at all (no, in a container). */
+  get trackersUsable() {
+    return this.#useTrackers;
+  }
+
+  /** Whether a rendezvous contract is in hand, so Freenet discovery can be switched on. */
   get freenetAvailable() {
     return this.#freenetWasm !== null;
   }
@@ -234,31 +306,55 @@ export class Network extends Emitter {
   }
 
   /**
-   * Per-tracker connection state: [{ url, state, error }]. With discovery
-   * through contracts it is the one connection to the node, in the same shape —
-   * what the interface is reporting is "the thing peers are being found
-   * through", and naming it is Phase 3's (docs/FREENET.md §6).
+   * Everything peers are being looked for through, one row each:
+   * [{ url, state, error }] — the trackers, then the node.
+   *
+   * One list rather than two, because the question the interface is asking is
+   * "what is this app connected to", and since both mechanisms can be running
+   * the honest answer can name both. A mechanism that is not possible here
+   * contributes no rows: inside a container there are no tracker rows, and
+   * with no node found there is no node row.
    */
   trackerStatus() {
-    if (this.#freenetWasm) return this.freenetStatus();
-    return this.#tracker?.status() ?? this.#trackers.map((url) => ({ url, state: 'off', error: null }));
+    const trackers = this.#useTrackers
+      ? (this.#tracker?.status() ?? this.#trackers.map((url) => ({ url, state: 'off', error: null })))
+      : [];
+    return [...trackers, ...this.freenetStatus()];
   }
 
-  // ------------------------------------------------------------ internet (WebTorrent trackers)
+  // ------------------------------------------------------------ over the network
 
   /**
-   * Find peers over the network. One question, two answers: through Freenet
-   * contracts where this build has them, and through the trackers everywhere
-   * else.
+   * Find peers over the network, by every means this build can reach.
    *
-   * The dispatch is here rather than at the caller because "find peers over the
-   * network" is the choice a person makes, and the mechanism is not. Inside a
-   * container the trackers are not a worse option but an impossible one — the
-   * shell refuses every socket but the node's — so offering the switch and then
-   * starting something that cannot work would be a switch that lies.
+   * One question — "find peers over the network, or don't" — and as many
+   * mechanisms as are available to answer it: the trackers wherever a socket to
+   * one is permitted, and a Freenet node wherever one is there to talk to.
+   * Both, when both. The mechanism is not a choice the person makes, and it is
+   * not an either/or: see the header for what happened when it was.
    */
-  enableInternet() {
-    if (this.#freenetWasm) return this.enableFreenet();
+  async enableInternet() {
+    if (this.#useTrackers) this.enableTrackers();
+    if (this.#freenetWasm) await this.enableFreenet();
+    this.emit('status');
+  }
+
+  /** Stop looking over the network, by either means. */
+  disableInternet() {
+    this.disableTrackers();
+    this.disableFreenet();
+  }
+
+  // ------------------------------------------------------------ WebTorrent trackers
+
+  /**
+   * Find peers through the WebTorrent trackers.
+   *
+   * Inside a container this is never called: there a tracker is not a worse
+   * option but an impossible one, since the shell refuses every outbound socket
+   * but the node's (docs/FREENET.md §2).
+   */
+  enableTrackers() {
     if (this.#tracker) return;
     this.#tracker = new TrackerSignaling({
       ...this.#trackerOptions,
@@ -279,8 +375,7 @@ export class Network extends Emitter {
     this.emit('status');
   }
 
-  disableInternet() {
-    if (this.#freenetWasm) return this.disableFreenet();
+  disableTrackers() {
     if (!this.#tracker) return;
     this.#tracker.stop();
     this.#tracker = null;
@@ -291,7 +386,12 @@ export class Network extends Emitter {
 
   /**
    * Find peers through Freenet contracts (docs/FREENET.md §5): the tracker's
-   * job, done by the network the app is being served from.
+   * job, done by a Freenet node — the one serving the app inside a container,
+   * or the one running on this machine on the open web.
+   *
+   * Additive. Switching this on takes nothing away from the trackers, and that
+   * is the whole point: a peer in both places is what joins the two
+   * populations into one network.
    *
    * Async only because the signing identity is generated here — a fresh key
    * per session, not the profile's (see freenet-signaling.js). Returns false
@@ -312,6 +412,8 @@ export class Network extends Emitter {
       makeRoom: this.#makeRoom,
       separate: isPairingTopic,
       namespace: this.#namespace,
+      host: this.#freenetHost,
+      ...this.#freenetOptions,
     });
     this.#freenet.on('peer', (peer, topic) => this.#adopt(peer, 'freenet', topic));
     this.#freenet.on('status', () => this.emit('status'));
@@ -331,7 +433,11 @@ export class Network extends Emitter {
 
   /** The node connection's state: [{ url, state, error }], as trackerStatus() is shaped. */
   freenetStatus() {
-    return this.#freenet?.status() ?? [];
+    if (this.#freenet) return this.#freenet.status();
+    // A node was found and then discovery was switched off: say so, rather
+    // than letting the row vanish as though no node had ever answered.
+    if (this.#freenetWasm) return [{ url: `ws://${this.#freenetHost ?? 'localhost'}/v1/contract/command`, state: 'off', error: null }];
+    return [];
   }
 
   // ------------------------------------------------------------ tabs (BroadcastChannel)
@@ -398,13 +504,12 @@ export class Network extends Emitter {
 
   stop() {
     this.disableInternet();
-    this.disableFreenet();
     this.disableLocal();
     for (const peer of [...this.#pending]) peer.close();
   }
 
   #createPeer({ initiator, connectTimeout }) {
-    return new Peer({
+    return this.#makePeer({
       initiator,
       iceServers: this.#iceServers,
       iceTransportPolicy: this.#iceTransportPolicy,

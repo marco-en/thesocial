@@ -464,6 +464,13 @@ export const messages = {
   'network.roomsFreenetDesc':
     '找到你关注的人：为每个人（以及你自己）加入一个合约，拥有他们消息的人都会聚在那里。每个房间都是一个独立的合约，而且每半小时换一个。',
   'network.node': 'Freenet 节点',
+  'network.trackersAndNode': 'Tracker 与节点',
+  'network.internetAndFreenetDesc': 
+    '同时通过公共 WebTorrent tracker 和这台电脑上的 Freenet 节点寻找对端。两者一起用，各自引荐的人就属于同一个网络，而不是两个。',
+  'network.roomsBothDesc': 
+    '找到你关注的人：为每个人（以及你自己）加入一个房间，拥有他们消息的人都会聚在那里——既作为 tracker 房间，也作为 Freenet 合约，所以两边的人你都能遇到。tracker 会知道你的 IP 地址对谁的消息感兴趣。',
+  'network.authorRoomsBothDesc': 
+    '拥有某人消息的人，在这些 tracker 房间和 Freenet 合约里相遇。“已连接”统计的是你已连上、且拥有这些消息的对端。',
   'network.freenetOff': '通过 Freenet 寻找对端已关闭。',
   'network.sourceFreenet': 'Freenet',
   'network.authorRoomsFreenetDesc':

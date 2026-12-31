@@ -136,6 +136,33 @@ been pushed since it. What each refusal is for is FREENET.md §6 Phase
 Nothing about the web deploy changes, and the two are versioned apart:
 `freenet/releases.json` records what went to Freenet and when.
 
+### The two deployments are one network, with one condition
+
+They were not, and the fix is [FREENET.md](FREENET.md) §12: a reader on Freenet
+and a reader on the web used to be two populations that never met. Now every
+copy of the app uses every way of finding peers it can reach, so the two sides
+are one network as soon as anybody is in both.
+
+Being in both has a measured condition. A Freenet node refuses its client API to
+any origin that is not loopback, so **a page on `https://thesocial.website`
+cannot talk to a node** — it is tracker-only, whatever the reader is running
+(§12.5). The copies that bridge are the container itself and any copy served from
+the machine the node runs on (`npm run preview`, `npm run serve`, a local
+checkout). Until Freenet allows another origin, that is the width of the bridge.
+
+The deployed site therefore never looks for a node, and that is deliberate: the
+probe is gated on the page's own origin, so the public site opens no socket to
+any visitor's `127.0.0.1` (§12.4).
+
+One thing this adds to the web deploy, and it is why `npm run build` now ships a
+file it used to leave out: **`public/rendezvous.wasm` is committed**. A room's
+address is derived from that contract's exact bytes, so two copies of the app
+built from two compilations of it address different rooms and meet nobody. It is
+a pinned release artifact — `freenet/rendezvous/pinned.sha256` holds the digest
+and `scripts/build-contracts.sh` refuses to overwrite the committed copy with a
+rebuild that differs (§12.6). CI needs no Rust toolchain for it: the bytes are in
+the repository, and `vite build` copies them.
+
 ## One-time setup
 
 Done once, by hand, outside this repository. Until all of it is in place a push

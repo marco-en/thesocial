@@ -6,12 +6,15 @@
 //      its data in a delegate instead of IndexedDB (skipped without the toolchain)
 //   5. test/e2e/freenet-rendezvous.js — two copies of it in there finding each
 //      other through a contract, with no tracker in reach (likewise skipped)
-//   6. test/e2e/freenet-update.js — a deploy to a node under a running tab in
+//   6. test/e2e/freenet-bridge.js — a copy inside Freenet and a copy on the open
+//      web meeting through one node: the two halves as one network, including a
+//      device linked across the boundary (likewise skipped)
+//   7. test/e2e/freenet-update.js — a deploy to a node under a running tab in
 //      there, which has no service worker to notice it (likewise skipped)
-//   7. test/e2e/freenet-release.js — the release command itself, publishing to a
+//   8. test/e2e/freenet-release.js — the release command itself, publishing to a
 //      node of its own: the only phase here with no browser in it (likewise skipped)
-//   8. test/e2e/update.js — a deploy under a running app, and the reload that takes it
-//   9. test/e2e/offline-start.js — the same app again, with the server stopped
+//   9. test/e2e/update.js — a deploy under a running app, and the reload that takes it
+//  10. test/e2e/offline-start.js — the same app again, with the server stopped
 // A mock WebTorrent tracker runs locally; no real tracker is contacted.
 //
 //   npm run test:browser [-- --screenshots <dir>]     (CHROME_PATH to pick a binary)
@@ -28,6 +31,7 @@ import { runOfflineStart } from '../test/e2e/offline-start.js';
 import { runNoStorage } from '../test/e2e/no-storage.js';
 import { runFreenetStorage } from '../test/e2e/freenet-storage.js';
 import { runFreenetRendezvous } from '../test/e2e/freenet-rendezvous.js';
+import { runFreenetBridge } from '../test/e2e/freenet-bridge.js';
 import { runFreenetUpdate } from '../test/e2e/freenet-update.js';
 import { runFreenetRelease } from '../test/e2e/freenet-release.js';
 
@@ -93,7 +97,7 @@ async function main() {
     // Before the deploy phases, which edit dist/ under the browser: this one
     // wants the build the scenario just used.
     console.log('\n— storage refused');
-    results.push(...(await runNoStorage({ chrome, url: `${base}${appPath}/?profile=nostorage` })));
+    results.push(...(await runNoStorage({ chrome, url: `${base}${appPath}/?profile=nostorage&node=off` })));
 
     // Also before the deploy phases: it publishes dist/ to a Freenet node, so it
     // wants the same build the scenario used rather than one edited underneath it.
@@ -102,6 +106,12 @@ async function main() {
 
     console.log('\n— the Freenet rendezvous');
     results.push(...(await runFreenetRendezvous({ chrome, note: (line) => console.log(`  ${line}`) })));
+
+    // The boundary itself: one node, a container copy and an ordinary web copy
+    // served from this machine, and the question of whether they are one
+    // network. They were not (docs/FREENET.md §12).
+    console.log('\n— the Freenet bridge');
+    results.push(...(await runFreenetBridge({ chrome, trackerUrl: tracker.url, note: (line) => console.log(`  ${line}`) })));
 
     // Publishes its own copy of the Freenet build to a node of its own, twice:
     // it is a deploy, so like the web one below it must not edit a build
@@ -126,7 +136,7 @@ async function main() {
     console.log('\n— offline start');
     server.close();
     server.closeAllConnections();
-    results.push(...(await runOfflineStart({ chrome, url: `${base}${appPath}/?profile=offline&lang=en` })));
+    results.push(...(await runOfflineStart({ chrome, url: `${base}${appPath}/?profile=offline&lang=en&node=off` })));
 
     for (const r of results) console.log(r.ok ? `✔ ${r.name} (${r.ms} ms)` : `✘ ${r.name}\n    ${r.error}`);
     const failed = results.filter((r) => !r.ok).length;

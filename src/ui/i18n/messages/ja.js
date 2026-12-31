@@ -479,6 +479,13 @@ export const messages = {
   'network.roomsFreenetDesc':
     'フォローしている人を見つけます。各人（とあなた自身）のコントラクトに入り、その投稿を持っている人が集まります。ルームはそれぞれ別のコントラクトで、30 分ごとに別のものになります。',
   'network.node': 'Freenet ノード',
+  'network.trackersAndNode': 'トラッカーとノード',
+  'network.internetAndFreenetDesc': 
+    '公開 WebTorrent トラッカーと、このコンピューターの Freenet ノードの両方でピアを探します。両方を同時に使うので、それぞれが引き合わせる人たちが二つではなく一つのネットワークになります。',
+  'network.roomsBothDesc': 
+    'フォローしている人を見つけます。各人（とあなた自身）のルームに入り、その投稿を持っている人が集まります。トラッカーのルームとしても Freenet のコントラクトとしても入るので、どちらの人にも出会えます。トラッカーには、あなたの IP アドレスが誰の投稿に関心があるかが分かります。',
+  'network.authorRoomsBothDesc': 
+    'ある人の投稿を持っている人たちが集まる、トラッカーのルームと Freenet のコントラクトです。「接続済み」は、実際につながっていて投稿を持っているピアの数です。',
   'network.freenetOff': 'Freenet での探索はオフです。',
   'network.sourceFreenet': 'Freenet',
   'network.authorRoomsFreenetDesc':

@@ -508,6 +508,13 @@ export const messages = {
   'network.roomsFreenetDesc':
     'Encontrar a las personas que sigues: entrar en un contrato por cada una de ellas (y por ti), donde se reúne todo el que tiene sus mensajes. Cada sala es un contrato propio, y uno distinto cada media hora.',
   'network.node': 'Nodo Freenet',
+  'network.trackersAndNode': 'Rastreadores y nodo',
+  'network.internetAndFreenetDesc': 
+    'Encontrar pares a través de rastreadores públicos de WebTorrent y a través del nodo Freenet de este ordenador: ambos a la vez, de modo que las personas que presenta cada uno formen una sola red y no dos.',
+  'network.roomsBothDesc': 
+    'Encontrar a las personas que sigues: entrar en una sala por cada una de ellas (y por ti), donde se reúne todo el que tiene sus mensajes, como sala de rastreador y como contrato de Freenet, así conoces a la gente de ambas. Los rastreadores averiguan por los mensajes de quién se interesa tu dirección IP.',
+  'network.authorRoomsBothDesc': 
+    'Salas de rastreador y contratos de Freenet donde se reúne quien tiene los mensajes de alguien. «Conectados» cuenta los pares a los que estás unido y que los tienen.',
   'network.freenetOff': 'La búsqueda por Freenet está desactivada.',
   'network.sourceFreenet': 'Freenet',
   'network.authorRoomsFreenetDesc':

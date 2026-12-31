@@ -101,8 +101,14 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
   const shot = async (page, name) => screenshotDir && page.screenshot(path.join(screenshotDir, `${name}.png`));
   // lang=en: the steps below look for English wording, so the interface must
   // not follow the language of whichever machine runs the tests.
+  //
+  // node=off: and discovery must not follow whether the machine happens to be
+  // running a Freenet node. The web build looks for one and uses it when it
+  // finds one (src/net/freenet-node.js, docs/FREENET.md §12), which is right in
+  // the app and wrong in a test — these steps are about the tracker the suite
+  // started itself, and a developer's own node would put real peers in them.
   const appUrl = (profile) =>
-    `${base}/?profile=${profile}&lang=en&trackers=${encodeURIComponent(trackerUrl)}`;
+    `${base}/?profile=${profile}&lang=en&node=off&trackers=${encodeURIComponent(trackerUrl)}`;
 
   let alice, alice2, alicePhone, bob, carol, daveUi, aliceId, bobId, groupId;
   try {
@@ -1014,7 +1020,7 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
     // mirrors the interface: that needs the second Emotion cache, which
     // rewrites the physical CSS properties Material UI emits.
     await step('the language menu switches the interface, remembers it, and mirrors Arabic', async () => {
-      const page = await chrome.openPage(`${base}/?profile=langcheck&lang=en&trackers=${encodeURIComponent(trackerUrl)}`);
+      const page = await chrome.openPage(`${base}/?profile=langcheck&lang=en&node=off&trackers=${encodeURIComponent(trackerUrl)}`);
       try {
         const u = ui(page);
         await page.waitFor(`document.querySelector('.welcome input[name=name]')`, { message: 'welcome form in English' });
@@ -1051,7 +1057,7 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
 
         // The choice is remembered for the next visit, with no ?lang= to help.
         assert.equal(await page.evaluate(`localStorage.getItem('wisp/lang')`), 'ar');
-        await page.evaluate(`location.href = ${js(`${base}/?profile=langcheck&trackers=${encodeURIComponent(trackerUrl)}`)}`);
+        await page.evaluate(`location.href = ${js(`${base}/?profile=langcheck&node=off&trackers=${encodeURIComponent(trackerUrl)}`)}`);
         await page.waitFor(`document.documentElement.dir === 'rtl' && document.querySelector('.welcome')`, {
           message: 'still Arabic after a reload',
         });
@@ -1077,7 +1083,7 @@ export async function runAppScenario({ chrome, base, trackerUrl, screenshotDir =
     await step('a WebKit tab with something to lose is told its data expires, and can wave it away', async () => {
       const iphone =
         'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1';
-      const page = await chrome.openPage(`${base}/?profile=safaricheck&lang=en&trackers=${encodeURIComponent(trackerUrl)}`, {
+      const page = await chrome.openPage(`${base}/?profile=safaricheck&lang=en&node=off&trackers=${encodeURIComponent(trackerUrl)}`, {
         before: `Object.defineProperty(navigator, 'userAgent', { get: () => ${js(iphone)} });`,
       });
       try {

@@ -15,6 +15,7 @@
 import { isSupported } from './core/crypto.js';
 import { storageProblem } from './core/support.js';
 import { containerContractId, inFreenetContainer } from './core/freenet-container.js';
+import { DEFAULT_NODE_HOST, canReachNode, findNode } from './net/freenet-node.js';
 import { IdbBackend } from './core/idb-backend.js';
 import { loadOrCreateIdentity } from './core/identity.js';
 import { Store } from './core/store.js';
@@ -99,6 +100,30 @@ function trackersFrom(param) {
     }
   });
   return urls.length ? urls : null;
+}
+
+/**
+ * Where to look for a Freenet node: the `?node=` override, or the default.
+ *
+ * `?node=off` looks for none, which is what a test suite wants — a probe that
+ * finds whatever node the developer happens to be running would make the web
+ * build's tests depend on the machine they run on. `?node=host:port` points it
+ * somewhere else, which is how the end-to-end suite points it at a node it
+ * started itself.
+ *
+ * Null, whatever the parameter says, on an origin a node would refuse
+ * (`canReachNode`).
+ */
+export function nodeHostFrom(params = new URLSearchParams(location.search), hostname = globalThis.location?.hostname ?? '') {
+  const value = params.get('node');
+  // A page the node would refuse asks nothing, whatever the parameter says: see
+  // `canReachNode`. This is checked before the override rather than after, so
+  // that a stray `?node=` in a link cannot make a public page start probing
+  // somebody's loopback.
+  if (!canReachNode(hostname)) return null;
+  if (value === null || value === '') return DEFAULT_NODE_HOST;
+  if (value === 'off') return null;
+  return /^[A-Za-z0-9.-]+:\d{1,5}$/.test(value) ? value : DEFAULT_NODE_HOST;
 }
 
 /**
@@ -193,16 +218,18 @@ async function openBackend(profileName) {
 }
 
 /**
- * The rendezvous contract this build addresses rooms with, or null where there
- * is no node to address them through.
+ * The rendezvous contract rooms are addressed by, or null if it is not there.
  *
- * It ships beside the app, as the store delegate does, because a room's address
- * is derived from the contract's exact bytes: a peer that compiled the contract
- * itself, with a different toolchain, derives a different room and meets
- * nobody (src/net/freenet-room.js).
+ * It ships beside the app — in *every* build, not only the container one,
+ * because a room's address is derived from the contract's exact bytes: a peer
+ * that compiled the contract itself, with a different toolchain, derives a
+ * different room and meets nobody (src/net/freenet-room.js). Two builds of this
+ * app serving two different rendezvous.wasm would be two networks again, by the
+ * same arithmetic, which is why `public/rendezvous.wasm` is a committed,
+ * pinned release artifact rather than something each build compiles
+ * (scripts/build-contracts.sh).
  */
 async function rendezvousContract() {
-  if (!inFreenetContainer()) return null;
   try {
     const response = await fetch('./rendezvous.wasm');
     if (!response.ok) return null;
@@ -294,11 +321,20 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
   }).start();
   navigator.connection?.addEventListener?.('change', () => media.refresh());
 
+  // Inside a container the node is what served the page, so the contract is
+  // loaded now and the trackers are left out — there a socket to one is refused
+  // by the shell, not merely unwanted. On the open web it is the other way
+  // round: the trackers are certain, the node is a maybe, and finding out is
+  // left to the `findNode` call below so that it cannot delay the first paint.
+  const container = inFreenetContainer();
+  const nodeHost = container ? location.host : nodeHostFrom(params);
   const network = new Network({
     swarm,
     namespace: NAMESPACE,
     trackers: fixedTrackers ?? trackerBook.active(),
-    rendezvousWasm: await rendezvousContract(),
+    rendezvousWasm: container ? await rendezvousContract() : null,
+    freenetHost: nodeHost ?? DEFAULT_NODE_HOST,
+    useTrackers: !container,
     ...turnConfig(settings.turn),
   });
   if (trackerBook) {
@@ -354,12 +390,36 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
   const followConversations = () => rooms.converse(chats.partners());
   chats.on('change', followConversations);
   followConversations();
-  // One question either way — find peers over the network, or don't. Which
-  // mechanism answers it is network.js's business: inside a container the
-  // trackers are not merely a compromise but unreachable, so there it is the
-  // contracts (docs/FREENET.md §5, §6 Phase 2).
+  // One question — find peers over the network, or don't. How many mechanisms
+  // answer it is network.js's business, and it uses every one it can reach
+  // (docs/FREENET.md §5, §12).
   if (settings.internet) await network.enableInternet();
   if (settings.local) network.enableLocal();
+
+  // Where a node could be reached, keep asking whether one has appeared on this
+  // machine, and start using it when one has. A reader with a node is a bridge
+  // between the people the trackers introduce and the people contracts
+  // introduce; without such a bridge those are two networks (docs/FREENET.md
+  // §12).
+  //
+  // `nodeHostFrom` is null in two cases, and neither asks: inside a container,
+  // where the node is already in hand, and on a page served from anywhere but
+  // this machine, which a node refuses outright (§12.5) and which has no
+  // business opening sockets to a reader's loopback.
+  const stopLookingForNode =
+    container || !nodeHost
+      ? null
+      : findNode({
+          host: nodeHost,
+          onFound: async () => {
+            const wasm = await rendezvousContract();
+            // No contract to address rooms with — an old deploy, or a build
+            // that did not ship it. The trackers carry on; nothing is worse
+            // than before.
+            if (!wasm) return;
+            await network.useRendezvous(wasm, { enable: settings.internet !== false });
+          },
+        });
 
   // ---------------------------------------------------------- taking it apart
   //
@@ -389,6 +449,7 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
     // nothing feeds the scans being stopped below. Peers also see us go at
     // once — left to the browser, our connections would linger at their end
     // until WebRTC gives up on them (~15 s).
+    stopLookingForNode?.();
     network.stop();
     swarm.close();
     trackerBook?.stop({ save: write }); // saves what it learned

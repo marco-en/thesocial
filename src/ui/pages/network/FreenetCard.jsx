@@ -17,8 +17,11 @@
 // nothing, because there is nothing to say.
 //
 // Rendered only in a container, which is also why the question is asked here
-// and not taken from the network state: `freenetAvailable` means "discovery
-// goes through contracts", and this is "the node is serving this page".
+// and not taken from the network state: `freenetAvailable` means "a contract is
+// in hand, so rooms can be addressed through a node", which is true of any web
+// page that found one (docs/FREENET.md §12), and this card is about the
+// narrower thing — the node is serving this page, so the storage, the updates
+// and the missing features are its.
 
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';

@@ -208,11 +208,22 @@ different compiler, derives a *different* room and meets nobody. Peers must ship
 byte-identical contract code. That is why `test/fixtures/contract.wasm` is
 committed next to the id it hashes to: the key test is only meaningful if both
 halves of the pair are fixed. For a real deployment the contract is a build
-artifact to publish and pin, not something each client compiles — which is now
-checked rather than remembered: every release records the hash of the
-`rendezvous.wasm` it went out with, and `npm run release:freenet` refuses a
-release whose contract differs from the last one's unless it is told to move
-every room on purpose (docs/FREENET.md §6 Phase 4).
+artifact to publish and pin, not something each client compiles.
+
+That is no longer advice, it is enforced in three places. **`public/rendezvous.wasm`
+is committed** and `freenet/rendezvous/pinned.sha256` holds its digest;
+`scripts/build-contracts.sh` refuses to overwrite the committed copy with a
+rebuild whose bytes differ, since a toolchain difference alone is enough to cause
+that and means nothing changed; and every release records the hash it went out
+with, so `npm run release:freenet` refuses a release whose contract differs from
+the last one's unless it is told to move every room on purpose (docs/FREENET.md
+§6 Phase 4, §12.6).
+
+The reason it is enforced now and was advice before: the contract used to be
+loaded only inside a container, so its bytes were a detail of one build. Every
+copy of the app may now use it — the open-web build talks to a node when it finds
+one — so those bytes are the protocol, and two builds disagreeing about them is
+the network splitting in two (docs/FREENET.md §12).
 
 **This was proven with two browsers against one node.** That exercises the
 contract, the subscription, the signatures and the whole WebRTC handshake, which

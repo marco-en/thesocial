@@ -20,11 +20,19 @@ export function useNetworkState() {
     identifiedPeers: peers.filter((p) => p.remote).length,
     internetEnabled: network.internetEnabled,
     /**
-     * Whether "over the network" means Freenet contracts rather than trackers.
-     * What the switch says has to follow what it does (network.js
-     * `enableInternet`), and the status cards name what they are showing.
+     * Whether contracts are the *only* way out — true in a container, where a
+     * tracker is unreachable rather than switched off. The wording of the
+     * switch and of the status cards follows this, because "find peers through
+     * public WebTorrent trackers" describes nothing that can happen there.
      */
-    throughContracts: network.freenetAvailable,
+    throughContracts: network.freenetAvailable && !network.trackersUsable,
+    /**
+     * Whether a node is in the picture at all, trackers or no trackers. On the
+     * open web this turns true the moment a node is found on this machine
+     * (src/net/freenet-node.js) — and then both mechanisms are running, which
+     * is the point: one network, two doors (docs/FREENET.md §12).
+     */
+    withFreenet: network.freenetAvailable,
     localEnabled: network.localEnabled,
     roomsEnabled: Boolean(rooms?.enabled),
     /** Whether rooms are actively looking for the people we follow and view. */

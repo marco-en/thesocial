@@ -1,13 +1,17 @@
 // Switches for the ways of finding peers. Choices are saved with the profile.
 //
 // The first switch is one question — find peers over the network, or don't —
-// and two mechanisms: trackers on the web, contracts where a Freenet node is
-// serving the app (network.js `enableInternet`). The wording follows the
-// mechanism, because "find peers through public WebTorrent trackers" inside a
-// container describes something that is not merely off but unreachable
-// (docs/FREENET.md §6 Phase 3). `freenetAvailable` is the same question
-// network.js dispatches on, so the switch cannot describe one thing and do
-// another.
+// answered by however many mechanisms are within reach: the trackers, a Freenet
+// node, or both at once (network.js `enableInternet`). Three wordings, because
+// the switch may not describe one thing and do another:
+//
+//   trackers only   the ordinary web, with no node on this machine
+//   both            the web, with a node found (src/net/freenet-node.js)
+//   contracts only  inside a container, where a tracker is not switched off but
+//                   unreachable (docs/FREENET.md §2, §6 Phase 3)
+//
+// The third is why the wording is conditional at all; the second is why it has
+// three branches rather than two.
 
 import { Fragment } from 'react';
 import Box from '@mui/material/Box';
@@ -22,20 +26,25 @@ import { Section } from '../../components/common.jsx';
 export function DiscoveryCard() {
   const t = useT();
   const { network, rooms, settings, saveSettings } = useServices();
-  const { internetEnabled, localEnabled, roomsEnabled, throughContracts } = useNetworkState();
+  const { internetEnabled, localEnabled, roomsEnabled, throughContracts, withFreenet } = useNetworkState();
+  const both = withFreenet && !throughContracts;
 
   const toggles = [
     {
       key: 'internet',
       title: throughContracts ? 'network.freenet' : 'network.internet',
-      description: throughContracts ? 'network.freenetDesc' : 'network.internetDesc',
+      description: throughContracts
+        ? 'network.freenetDesc'
+        : both
+          ? 'network.internetAndFreenetDesc'
+          : 'network.internetDesc',
       on: internetEnabled,
       apply: (on) => (on ? network.enableInternet() : network.disableInternet()),
     },
     {
       key: 'rooms',
       title: 'network.rooms',
-      description: throughContracts ? 'network.roomsFreenetDesc' : 'network.roomsDesc',
+      description: throughContracts ? 'network.roomsFreenetDesc' : both ? 'network.roomsBothDesc' : 'network.roomsDesc',
       on: roomsEnabled,
       apply: (on) => rooms?.setEnabled(on),
     },

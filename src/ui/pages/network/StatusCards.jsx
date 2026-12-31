@@ -1,12 +1,14 @@
-// Live status: the trackers (or the node), author rooms, peers, and what this
+// Live status: the trackers and the node, author rooms, peers, and what this
 // device stores.
 //
-// The first card names whatever peers are actually being found through: four
-// public trackers on the web, and one socket to a Freenet node where that is
-// what is serving the app (network.js `trackerStatus`). Same shape, same dot,
-// different word — the card is answering "what is this app connected to", and
-// the honest answer inside a container is not "trackers"
-// (docs/FREENET.md §6 Phase 3).
+// The first card names whatever peers are actually being found through, one row
+// each (network.js `trackerStatus`): four public trackers on the web, a socket
+// to a Freenet node where there is one, and both at once on a web page that
+// found a node on this machine — which is the ordinary case for anyone running
+// one, and the thing that makes the trackers' peers and Freenet's peers one
+// network (docs/FREENET.md §12). Same shape, same dot; only the title changes,
+// because the card is answering "what is this app connected to" and inside a
+// container the honest answer is not "trackers" (§6 Phase 3).
 
 import Chip from '@mui/material/Chip';
 import List from '@mui/material/List';
@@ -78,9 +80,10 @@ const Badge = ({ label }) => <Chip className="badge" label={label} size="small" 
 
 export function TrackersCard() {
   const t = useT();
-  const { internetEnabled, trackers, throughContracts } = useNetworkState();
+  const { internetEnabled, trackers, throughContracts, withFreenet } = useNetworkState();
+  const title = throughContracts ? 'network.node' : withFreenet ? 'network.trackersAndNode' : 'network.trackers';
   return (
-    <Section title={t(throughContracts ? 'network.node' : 'network.trackers')}>
+    <Section title={t(title)}>
       {internetEnabled ? (
         <StatusList className="trackers">
           {trackers.map((tracker) => (
@@ -107,7 +110,7 @@ export function RoomsCard() {
   const me = useMe();
   const views = useViews();
   const { rooms: roomsService } = useServices();
-  const { rooms, roomsEnabled, internetEnabled, roomReason, throughContracts } = useNetworkState();
+  const { rooms, roomsEnabled, internetEnabled, roomReason, throughContracts, withFreenet } = useNetworkState();
   if (!roomsService) return null;
 
   const sorted = [...rooms].sort((a, b) => (a.author === me ? 0 : 1) - (b.author === me ? 0 : 1));
@@ -145,7 +148,13 @@ export function RoomsCard() {
   return (
     <Section title={t('network.authorRooms', { count: rooms.length })}>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        {t(throughContracts ? 'network.authorRoomsFreenetDesc' : 'network.authorRoomsDesc')}
+        {t(
+          throughContracts
+            ? 'network.authorRoomsFreenetDesc'
+            : withFreenet
+              ? 'network.authorRoomsBothDesc'
+              : 'network.authorRoomsDesc',
+        )}
       </Typography>
       {content}
     </Section>

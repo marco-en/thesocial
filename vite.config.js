@@ -149,9 +149,11 @@ const NOT_PRECACHED = new Set([
   // The link preview card: 57 kB that only a crawler ever asks for. Precaching
   // it would make every install pay for a picture the app itself never shows.
   'social-preview.png',
-  // The two contracts, for the same reason as the chunk above: the Freenet
-  // build's storage and its rendezvous, fetched by a node and by nothing else
-  // (npm run build:contracts, which is not part of npm run build).
+  // The two contracts, for the same reason as the chunk above: a quarter of a
+  // megabyte that most installs never use. `rendezvous.wasm` now ships in the
+  // web build too — the open-web app fetches it if it finds a node on this
+  // machine (src/net/freenet-node.js) — but it is fetched *then*, by the few
+  // who have one, rather than at install by everyone.
   'store.wasm',
   'rendezvous.wasm',
 ]);

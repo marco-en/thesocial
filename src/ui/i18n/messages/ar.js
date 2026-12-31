@@ -625,6 +625,13 @@ export const messages = {
   'network.roomsFreenetDesc':
     'للعثور على مَن تتابعهم: ندخل عقدًا لكل واحد منهم (ولك أنت)، ويلتقي فيه مَن لديهم منشوراته. وكل غرفة عقد قائم بذاته، ويتغيّر كل نصف ساعة.',
   'network.node': 'عقدة Freenet',
+  'network.trackersAndNode': 'المُتعقِّبات والعقدة',
+  'network.internetAndFreenetDesc': 
+    'نبحث عن النظراء عبر مُتعقِّبات WebTorrent العامة وعبر عقدة Freenet على هذا الحاسوب، كليهما معًا، فيصير مَن يعرّفنا بهم كلٌّ منهما شبكةً واحدة لا شبكتين.',
+  'network.roomsBothDesc': 
+    'للعثور على مَن تتابعهم: ندخل غرفة لكل واحد منهم (ولك أنت)، ويلتقي فيها مَن لديهم منشوراته، بوصفها غرفة مُتعقِّب وعقد Freenet معًا، فتلتقي بأهل الجهتين. وتعرف المُتعقِّبات منشورات مَن يهمّ عنوان IP الخاص بك.',
+  'network.authorRoomsBothDesc': 
+    'غرف المُتعقِّبات وعقود Freenet التي يلتقي فيها مَن لديهم منشورات شخص ما. و«متصل» تعني النظراء الذين وصلنا إليهم فعلاً ولديهم تلك المنشورات.',
   'network.freenetOff': 'البحث عبر Freenet مُعطَّل.',
   'network.sourceFreenet': 'Freenet',
   'network.authorRoomsFreenetDesc':

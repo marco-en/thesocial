@@ -27,9 +27,18 @@ and ICE candidates) before a connection exists. We use public infrastructure we 
 run (WebTorrent trackers) plus fully serverless fallbacks (§5).
 
 Unavoidable except where a peer runs a [Freenet](https://freenet.org/) node: there the
-introduction happens in a Freenet contract instead, with no tracker and nothing of ours
-in between ([FREENET.md](FREENET.md) §5, §6 Phase 2). That is how a Freenet build of the
-app finds peers, and it works on the open web too for anyone with a node.
+introduction can happen in a Freenet contract, with no tracker and nothing of ours in
+between ([FREENET.md](FREENET.md) §5, §6 Phase 2). That is how a Freenet build of the app
+finds peers, and on the open web it happens **as well as** the trackers for anyone whose
+browser can reach a node.
+
+As well as, not instead of, and that word is the whole of
+[FREENET.md](FREENET.md) §12. Discovery mechanisms compose: a peer opens every door it
+can reach, and peers met through different doors are one swarm. For a while they did not
+compose — the app picked one mechanism, so a reader on Freenet and a reader on the web
+were two populations that never met — which is the worst defect this project has shipped
+and is worth reading about before touching
+[src/net/network.js](../src/net/network.js).
 
 ## 2. Architecture
 
@@ -116,10 +125,11 @@ plain ES modules with no dependencies, loaded directly by Node and by the browse
 | [src/net/local-signaling.js](../src/net/local-signaling.js) | Discovery between tabs of one browser (BroadcastChannel) |
 | [src/net/freenet-signaling.js](../src/net/freenet-signaling.js) | Discovery through Freenet contracts: the tracker's job, done by the network ([FREENET.md](FREENET.md) §6 Phase 2) |
 | [src/net/freenet-room.js](../src/net/freenet-room.js) | Which contract a topic's room is, and the epoch that makes it expire ([FREENET.md](FREENET.md) §11) |
+| [src/net/freenet-node.js](../src/net/freenet-node.js) | Whether there is a Freenet node on this machine to talk to, asked until there is ([FREENET.md](FREENET.md) §12.4) |
 | [src/net/freenet-envelope.js](../src/net/freenet-envelope.js) | What a peer puts in a room: the signed bytes and the CBOR the contract reads |
 | [src/net/manual-signaling.js](../src/net/manual-signaling.js) | Invite codes: compressed session descriptions to copy/paste |
 | [src/net/turn.js](../src/net/turn.js) | A relay (TURN) the person supplies: extra ICE servers, or relay-only (§5) |
-| [src/net/network.js](../src/net/network.js) | Wires discovery to the swarm; connection limit; global, per-author and pairing rooms, eviction; invite flow |
+| [src/net/network.js](../src/net/network.js) | Wires discovery to the swarm; runs every mechanism available at once ([FREENET.md](FREENET.md) §12); connection limit; global, per-author and pairing rooms, eviction; invite flow |
 | [src/net/pairing.js](../src/net/pairing.js) | Linking a new device: one-time codes, the encrypted pairing exchange, removal (§3.2) |
 | [src/net/rooms.js](../src/net/rooms.js) | Which author rooms to be in: own, viewed, followed, referenced by a post we hold, recently viewed; budget and grace period (§6) |
 
@@ -1250,7 +1260,7 @@ which mechanism produced a connection.
 | Mechanism | How | Requires | Visibility |
 |-----------|-----|----------|------------|
 | **WebTorrent trackers** (default) | Announce on a shared info-hash; the tracker relays SDP offers/answers between peers in the same swarm | Public `wss://` trackers, from a list each client keeps up to date (§5.1) | Tracker sees IPs, SDPs and which info-hashes you join; never content |
-| **Freenet contracts** | One contract instance is one room; peers put signed offers and answers in it and subscribe to it | A Freenet node the browser can reach (always, inside a Freenet build) | The network sees who is in a room, as a tracker swarm does; no named server sees anything |
+| **Freenet contracts** | One contract instance is one room; peers put signed offers and answers in it and subscribe to it | A Freenet node the browser can reach: always inside a Freenet build, and on the open web when one is found on the machine and the page's origin is loopback ([FREENET.md](FREENET.md) §12.5) | The network sees who is in a room, as a tracker swarm does; no named server sees anything |
 | **Manual invite** | Copy/paste (or QR) a compressed offer code, then an answer code | Any side channel | Fully serverless |
 | **BroadcastChannel** | Tabs of the same browser discover each other | Nothing | Dev/testing |
 
@@ -1265,7 +1275,7 @@ which mechanism produced a connection.
 - **Offers only where someone is**: the tracker's announce reply carries the room size (`complete + incomplete`, which counts us). The first announce in a room goes out without offers; offers follow, right away, only if the reply shows somebody else there. Empty rooms never spend an `RTCPeerConnection`. At most 30 unanswered offers exist at once.
 - **Announce cadence**: every 30 s while a room wants peers; afterwards the tracker's `interval`, clamped to 30–120 s. The global room makes 3 offers per announce until we have 8 connections.
 - **Connect timeout**: a tracker whose socket hasn't opened after 15 s is given up on and retried with backoff (2 s doubling to 60 s). A firewall that drops packets would otherwise leave it "connecting" for minutes.
-- **Through a Freenet contract**, where a node is reachable ([src/net/freenet-signaling.js](../src/net/freenet-signaling.js), [FREENET.md](FREENET.md) §6 Phase 2). The topic is the same `global` or `author:<id>`; the room is the contract instance whose *parameters* are `blake3("the-social/rendezvous/v1/" + epoch + "/" + namespace + "/" + topic)`, so two peers derive the same room from a topic without being told it — what an info-hash does for a tracker swarm, which is why this can replace one. Envelopes are signed with a key generated per session, not the profile's: a room already says which author it is about, and a long-lived signing key would tie every room a device joins together, which is exactly what a random tracker peer id avoids. Rooms expire by rotating every half hour rather than by a TTL, for reasons worth reading before changing it ([FREENET.md](FREENET.md) §11). Inside a Freenet build this *replaces* the trackers, which are not merely undesirable there but unreachable.
+- **Through a Freenet contract**, where a node is reachable ([src/net/freenet-signaling.js](../src/net/freenet-signaling.js), [FREENET.md](FREENET.md) §6 Phase 2). The topic is the same `global` or `author:<id>`; the room is the contract instance whose *parameters* are `blake3("the-social/rendezvous/v1/" + epoch + "/" + namespace + "/" + topic)`, so two peers derive the same room from a topic without being told it — what an info-hash does for a tracker swarm, which is why this can replace one. Envelopes are signed with a key generated per session, not the profile's: a room already says which author it is about, and a long-lived signing key would tie every room a device joins together, which is exactly what a random tracker peer id avoids. Rooms expire by rotating every half hour rather than by a TTL, for reasons worth reading before changing it ([FREENET.md](FREENET.md) §11). Inside a Freenet build this is the *only* mechanism, because there the trackers are not merely undesirable but unreachable; everywhere else it runs alongside them, and a peer that has both is what keeps the two populations one network ([FREENET.md](FREENET.md) §12).
 
 ### 5.1 The tracker list
 

@@ -108,9 +108,11 @@ and it carries no data between peers. The Social also falls back to invite codes
 and paste, which need no infrastructure whatsoever: two people and a chat window are enough
 to join the network.
 
-And for anyone running a [Freenet](https://freenet.org/) node, the compromise goes away
-entirely: the introduction happens in a Freenet contract, so no tracker is involved at all
-([docs/FREENET.md](docs/FREENET.md)).
+And for anyone running a [Freenet](https://freenet.org/) node, the compromise can go away
+entirely: the introduction happens in a Freenet contract, so no tracker is involved at all.
+The app uses both ways of finding peers at once wherever it can reach both, which is what
+keeps the readers on Freenet and the readers on the web one network rather than two
+([docs/FREENET.md](docs/FREENET.md) §12).
 
 ## Try it
 

@@ -516,6 +516,13 @@ export const messages = {
   'network.roomsFreenetDesc':
     'Trouver les personnes que vous suivez : rejoindre un contrat pour chacune d’elles (et pour vous), où se retrouvent tous ceux qui ont leurs messages. Chaque salon est un contrat à part, et un autre toutes les demi-heures.',
   'network.node': 'Nœud Freenet',
+  'network.trackersAndNode': 'Trackers et nœud',
+  'network.internetAndFreenetDesc': 
+    'Trouver des pairs via les trackers WebTorrent publics et via le nœud Freenet de cet ordinateur — les deux à la fois, pour que les personnes présentées par l’un et par l’autre forment un seul réseau et non deux.',
+  'network.roomsBothDesc': 
+    'Trouver les personnes que vous suivez : rejoindre un salon pour chacune d’elles (et pour vous), où se retrouvent tous ceux qui ont leurs messages — à la fois comme salon de tracker et comme contrat Freenet, afin de rencontrer les gens des deux côtés. Les trackers apprennent de quels messages votre adresse IP s’intéresse.',
+  'network.authorRoomsBothDesc': 
+    'Salons de tracker et contrats Freenet où se retrouvent les personnes qui ont les messages de quelqu’un. « Connectés » compte les pairs auxquels vous êtes relié et qui les ont.',
   'network.freenetOff': 'La recherche via Freenet est désactivée.',
   'network.sourceFreenet': 'Freenet',
   'network.authorRoomsFreenetDesc':

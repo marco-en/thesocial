@@ -19,6 +19,9 @@ Status: published · Last updated: 2026-12-31
 · §9 what that store can hold, measured ([freenet/kvprobe/](../freenet/kvprobe/))
 · §10 the bugs that were in the way, four of them the same bug
 · §11 how a room forgets, and why that could not be a TTL
+· §12 **the app was two networks, and is now one** — the worst mistake in this
+  implementation, found by using it rather than by a test, and what a node will
+  and will not accept from a page (measured)
 
 Whether The Social can also be published on the [Freenet](https://freenet.org/)
 network, and what it would take. The short answer: publishing the built site is a
@@ -40,8 +43,12 @@ date by watching its own contract (§6 Phase 3). Publishing it is one command,
 which refuses the four mistakes that cannot be undone (§6 Phase 4).
 
 So the compromise DESIGN.md §1 calls unavoidable is not moved to Freenet, it is
-removed — and not only inside the sandbox. Any browser that can reach a node can
-use the same two modules on the open web.
+removed — and not only inside the sandbox. Any browser that can reach a node uses
+the same two modules on the open web, **alongside** the trackers rather than
+instead of them. That last word was wrong for a while, and wrong in the code:
+until §12 the app picked one mechanism or the other and so ran as two
+disconnected social networks. §12 is the correction, and §12.5 is the measured
+limit on how far it reaches.
 
 Everything below was measured against Freenet 1.0.2 running on this machine, not
 read off a docs page. §2 says how to repeat it.
@@ -1236,3 +1243,237 @@ therefore about 1.2 MB rather than the 600 kB the payload arithmetic suggests
 (`a_full_room_stays_under_its_ceiling`). Halving it means CBOR byte strings on
 both sides of the wire, which is a change to the format rather than to a
 constant, and was left for a release that can afford to change a room's address.
+
+---
+
+## 12. One network, not two
+
+This is the correction of the worst mistake in this document's implementation,
+and it was not found by a test. It was found by trying to use the thing: a
+reader set out to link their Freenet copy of the app to the account they already
+had on the web, typed the code the Freenet copy gave them into
+`https://thesocial.website`, and waited. Nothing happened — from where they sat,
+indefinitely. The wait is in fact ten minutes
+(`PAIRING_TIMEOUT_MS`), after which the message is *"No device answered. Check
+the code, and that both devices are online."* Both devices were online. The code
+was right. The message was wrong, and ten minutes of silence in front of a wrong
+message is how a design error gets reported as a hang.
+
+### 12.1 What was actually wrong
+
+Both copies joined the pairing room. The room is derived from the code —
+`pair:` plus a hash of it ([pairing.js](../src/net/pairing.js)) — so both had
+derived the same name for it. They joined **different rooms with that name**:
+the Freenet copy joined it as a contract, the web copy announced it to four
+WebTorrent trackers, and those two places have nothing to do with each other.
+
+One line did it, in [network.js](../src/net/network.js):
+
+```js
+enableInternet() {
+  if (this.#freenetWasm) return this.enableFreenet();   // ← contracts *instead of* trackers
+  …start the trackers
+}
+```
+
+and one more, in [bootstrap.js](../src/bootstrap.js), which decided who got a
+contract at all:
+
+```js
+async function rendezvousContract() {
+  if (!inFreenetContainer()) return null;               // ← only a container, ever
+```
+
+Put together: a container build found peers through contracts and never through
+trackers; every other build found peers through trackers and never through
+contracts; and no build did both. **The app was two social networks running the
+same code.** Not two transports, not two kinds of peer — two populations that
+could not see each other's posts, could not follow each other, could not hold a
+conversation, and could not link a device across. Whoever opened it on Freenet
+joined an empty copy of the network with the same name as the one their friends
+were in.
+
+Device linking is where it surfaced, and it surfaced there because linking is the
+one thing gossip cannot paper over. Replication is transitive: a post reaches
+anyone the swarm is connected to, by any route, through anyone. A pairing room is
+not — the two devices have to make a connection *to each other*, which means
+being introduced in the same room by the same mechanism. So linking failed
+loudly while the partition itself failed silently, and the silent half was the
+larger bug.
+
+### 12.2 Why nothing caught it
+
+[tracker-signaling.js](../src/net/tracker-signaling.js) has a test suite, and it
+passes. [freenet-signaling.js](../src/net/freenet-signaling.js) has a test suite
+and an end-to-end scenario, and they pass. Both mechanisms were right. The error
+was in the module that chooses between them, and **that module had no test at
+all** — Node has no `RTCPeerConnection`, so `Network` was treated as untestable
+and skipped, and the one decision nobody could see was the one decision nobody
+had checked.
+
+It now has one ([test/network.test.js](../test/network.test.js)), reached by a
+single injected peer factory. Putting the old dispatch back — measured, not
+assumed — turns three of its ten tests red, and the bridge test fails by waiting
+eight seconds for a second peer that never comes, which is the original symptom
+in miniature.
+
+### 12.3 What it is now
+
+A mechanism is a **door into a room, not a network of its own**. Every peer opens
+every door it can reach:
+
+| where the app runs | trackers | contracts |
+|---|---|---|
+| ordinary web page, no node on the machine | yes | — |
+| ordinary web page, node found | **yes** | **yes** |
+| inside a Freenet container | no — the shell refuses the socket (§2) | yes |
+
+A peer in the middle row is a **bridge**, and one bridge is all a network needs:
+a peer met through a contract and a peer met through a tracker are added to the
+same swarm, asked for the same logs, and told apart by nothing below
+`network.js`. Meeting the *same* peer through both doors costs nothing either —
+the hello carries an author id, and
+[swarm.js](../src/net/swarm.js) already closes the second connection to a remote
+it is holding, with a tie-break both ends compute identically. Neither mechanism
+knows the other's name for a peer, and neither needs to. `enableInternet()` now starts everything available and
+`disableInternet()` stops all of it, so the switch that says "find peers over the
+network" is one question with as many answers as there are doors.
+
+Inside a container the trackers are not merely switched off but unreachable, so
+they are never started there: `useTrackers: false` says so once, in
+`bootstrap.js`, instead of being inferred from the presence of a contract.
+
+### 12.4 Finding the node, and why by asking
+
+The open web does not know whether there is a node until it asks. So it asks:
+[freenet-node.js](../src/net/freenet-node.js) opens a WebSocket to
+`ws://127.0.0.1:7509/v1/contract/command`, and a handshake that completes means
+there is something to talk to. Nothing leaves the machine — loopback answers or
+nothing does.
+
+A probe, rather than simply starting the signaling and letting it retry, because
+`FreenetSignaling` reconnects for ever with a backoff. For a node that was there
+and went away that is right; for a node that was never there it would be a
+reconnect loop shipped to everybody. So the cheap question is asked first, and
+the machinery is started only on a yes.
+
+The question is asked again every minute until it is answered, and then never
+again. Starting your node *after* opening the app is the ordinary case — you
+read a post and remember it isn't running — and nobody should have to know that
+a reload is what makes the app notice.
+
+**Only a page served from this machine asks at all.** A node refuses the client
+API to any origin but loopback (§12.5), so a page on `https://thesocial.website`
+could not use one however many are running — and a page that opens a socket to a
+reader's `127.0.0.1` every minute for no possible benefit is doing what localhost
+port-scanning looks like. In an app whose argument is that it carries nobody's
+traffic, that is not a trade worth making for nothing. `canReachNode()` is the
+check, the measurement is its reason, and it is applied *before* the `?node=`
+override so that a stray copy of one in a shared link cannot turn it on.
+
+`?node=off` asks nothing, `?node=host:port` asks elsewhere. Both exist for the
+test suites: a web scenario that probed port 7509 would find whatever node the
+developer happened to be running and put real peers in a test.
+
+### 12.5 What a node accepts from a page — measured
+
+The bridge only exists if a node will talk to a page it did not itself serve.
+Measured against Freenet 1.0.2 on this machine, with a WebSocket upgrade to
+`/v1/contract/command` differing only in the `Origin` header:
+
+| `Origin` | answer |
+|---|---|
+| *(none)* | 101 |
+| `http://localhost:4173` | 101 |
+| `http://127.0.0.1:7509` | 101 |
+| `https://127.0.0.1:4173` | 101 |
+| `http://example.com` | **403** |
+| `https://thesocial.website` | **403** |
+| `null` | **403** |
+
+So the client API is loopback-origin only. `--allowed-host thesocial.website`
+does **not** change it — tried on a throwaway node, still 403 — because that flag
+governs the `Host` header, and the refusal here is about the `Origin`.
+
+**No auth token is needed.** Driving `FreenetSignaling` itself from plain Node
+against a throwaway node, with the empty token the app always sends, the socket
+opened, the room contract was created and read, and `occupancy()` returned 0
+rather than `null`. The token the container's shim injects is a convenience of
+that sandbox, not a requirement of the API.
+
+Two consequences, and the second is the awkward one:
+
+1. A copy of the app served from this machine — `npm run preview`, `npm run
+   serve`, a self-hosted copy, anything on `127.0.0.1` or `localhost` — can
+   bridge, and that is now proven end to end (§12.7).
+2. **A page on `https://thesocial.website` cannot reach a node**, however many
+   nodes the reader is running. Freenet refuses the origin, and nothing in this
+   repository can change that. So that page does not ask: the probe is gated on
+   the origin (§12.4), which also keeps the public site from touching anybody's
+   loopback.
+
+So the reader who reported the bug still cannot link their Freenet copy directly
+to the identity in their `thesocial.website` storage, and the reason is no longer
+this app's design — it is a 403 from the node. What is fixed is the design error
+behind it: the two populations are one network wherever a bridge exists, and a
+bridge is now possible at all. Widening it the rest of the way needs either an
+origin allowance in Freenet, or a copy of the app served from the machine the
+node runs on.
+
+### 12.6 The bytes of the contract are the address
+
+A room's instance id is `blake3(blake3(rendezvous.wasm) ‖ room)`
+([freenet-room.js](../src/net/freenet-room.js)). Two builds of the app shipping
+two different builds of that contract therefore address **different rooms** and
+meet nobody — the same partition as before, arrived at by arithmetic instead of
+by a dispatch. While only containers used it this was a detail of one build.
+Now that every copy may use it, it is the protocol.
+
+So `public/rendezvous.wasm` is a **committed, pinned release artifact**, not
+something each build compiles. `freenet/rendezvous/pinned.sha256` records the
+published bytes, and
+[build-contracts.sh](../scripts/build-contracts.sh) refuses to overwrite the
+committed copy with a rebuild that differs, naming what would happen if it did.
+A Rust toolchain is not expected to be byte-reproducible across versions, so a
+mismatch usually means nothing changed and the committed copy is authoritative.
+A real change to the contract is `MOVE_ROOMS=1 npm run build:contracts`, which
+rewrites the pin and is a protocol change: every room moves, and peers on the
+older build are unreachable until they update. `npm run release:freenet` already
+refuses such a release without `--move-rooms`.
+
+`store.wasm` stays a gitignored build product. Nothing outside a container reads
+it, and no address depends on it.
+
+### 12.7 What is proven, and where
+
+| | |
+|---|---|
+| both doors open at once, and neither switch lies | [test/network.test.js](../test/network.test.js) |
+| a tracker peer and a contract peer land in one swarm | same file — the bridge test |
+| a pairing room is looked in through every mechanism | same file |
+| the probe answers in every way a socket can fail, and keeps asking | [test/freenet-node.test.js](../test/freenet-node.test.js) |
+| a container copy and a web copy meet through one node, read each other's posts, and **link a device across the boundary** | [test/e2e/freenet-bridge.js](../test/e2e/freenet-bridge.js) |
+
+The last one is the reported bug, run in the direction it was reported: a code
+shown by a copy inside Freenet, typed into a copy outside it. Two origins, two
+storage backends, two builds, one node.
+
+### 12.8 What is still not one network
+
+Honest limits, so the next reader does not have to find them the way this one
+was found:
+
+- **The public site cannot bridge.** §12.5. A reader on
+  `https://thesocial.website` with a node running is still tracker-only, and the
+  app does not even look, because looking could not work.
+- **Discovery is bridged, not merged.** A web reader with no node and a Freenet
+  reader still never meet *directly*. Their posts reach each other only through
+  someone who is in both — and if nobody is, the two halves drift apart again
+  with nothing in the interface to say so.
+- **An origin is still an identity.** Storage is per-origin, so the same person
+  on `https://thesocial.website` and inside a container is two accounts with two
+  databases however well the network is joined. Linking a device or restoring a
+  backup is what makes them one person; being on one network is not.
+- **Nothing measures the bridge's width.** How many readers run a node is
+  unknown and unmeasurable from here, and the whole of §12.3 rests on there
+  being at least one.
