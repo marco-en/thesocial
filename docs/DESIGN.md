@@ -69,6 +69,7 @@ plain ES modules with no dependencies, loaded directly by Node and by the browse
 | [src/bootstrap.js](../src/bootstrap.js) | Support checks, storage, identity, networking — and taking it all apart again |
 | [src/new-build.js](../src/new-build.js) | When a new build may take over a running page: taken at once unless somebody has already touched it, capped per tab |
 | [src/freenet-update.js](../src/freenet-update.js) | The Freenet build's update path, where there is no service worker: the page watches its own contract and reloads when a new version is being served ([FREENET.md](FREENET.md) §7.3) |
+| [scripts/freenet-release.js](../scripts/freenet-release.js) | Publishing that build: what a release refuses, waits for and records, since it cannot run in CI ([FREENET.md](FREENET.md) §6 Phase 4, [DEPLOY.md](DEPLOY.md)) |
 | [src/ui/](../src/ui/) | The interface: React + Material UI (§2.2) |
 | [src/core/encoding.js](../src/core/encoding.js) | base64url, UTF-8, canonical JSON, random ids, bounded decompression |
 | [src/core/support.js](../src/core/support.js) | Whether this runtime will let the app keep anything: opening a database to find out, because every browser has an `indexedDB` and some refuse to open one (§9) |

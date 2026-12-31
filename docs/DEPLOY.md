@@ -104,6 +104,35 @@ that should have caught it.
 Nothing about this changes a rollback: `npm run build && npx wrangler deploy` on
 an older commit publishes an older build, which installs the same way.
 
+## The other deployment: Freenet
+
+The same app can also be published to a [Freenet](https://freenet.org/) node as
+a web container, at an address derived from a signing key rather than from a
+domain name — a second front door, reachable when `thesocial.website` is not.
+Everything for it is built and tested, and nothing has been published yet
+([FREENET.md](FREENET.md); §7.6 says what to do first, and why the order
+matters).
+
+It is a separate, deliberate step and cannot be part of the pipeline above:
+publishing needs a running node, and it needs the signing key, which is exactly
+the thing that must not live in a CI secret. So it runs from a machine that has
+both:
+
+```sh
+npm run release:freenet                 # test, build, publish, wait, record
+npm run release:freenet -- --check      # what is live there; writes nothing
+```
+
+The command is the pipeline — it runs the tests, builds, refuses anything that
+would publish bytes that cannot be withdrawn from an address that cannot be
+replaced, publishes, and then waits until the node is actually serving the build
+rather than merely holding it. What each refusal is for is FREENET.md §6 Phase
+4; where the key lives and how to check a backup of it is §8.1; the rollback is
+§7.4.
+
+Nothing about the web deploy changes, and the two are versioned apart:
+`freenet/releases.json` records what went to Freenet and when.
+
 ## One-time setup
 
 Done once, by hand, outside this repository. Until all of it is in place a push

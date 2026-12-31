@@ -14,6 +14,7 @@
     "build": "vite build",
     "build:contracts": "sh scripts/build-contracts.sh",
     "build:freenet": "sh scripts/build-contracts.sh && FREENET=1 vite build --outDir dist-freenet",
+    "release:freenet": "node scripts/freenet-release.js",
     "preview": "vite preview",
     "serve": "node scripts/serve.js",
     "icons": "node scripts/make-icons.js",

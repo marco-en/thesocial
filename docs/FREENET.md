@@ -1,6 +1,6 @@
 # The Social on Freenet
 
-Status: study · Last updated: 2026-12-31
+Status: built, nothing published yet · Last updated: 2026-12-31
 · §5 the rendezvous is built and proven ([freenet/rendezvous/](../freenet/rendezvous/README.md))
 · §6 Phase 0 is done: step 1 shipped, step 2 withdrawn (§6.2)
 · §6 **Phase 1 is done**: the app runs on Freenet and keeps its data in the node
@@ -10,6 +10,10 @@ Status: study · Last updated: 2026-12-31
 · §6 **Phase 3 is done**: the build offers nothing it cannot do there, says what
   it cannot, and takes a new version of itself without a service worker
   ([freenet-update.js](../src/freenet-update.js), §7.2, §7.3)
+· §6 **Phase 4 is done**: the signing key has somewhere to live and a way to
+  check a backup of it, and the release is a program that refuses the mistakes
+  that cannot be undone ([freenet-release.js](../scripts/freenet-release.js),
+  §7.5, §8.1)
 · §9 what that store can hold, measured ([freenet/kvprobe/](../freenet/kvprobe/))
 · §10 the bugs that were in the way, four of them the same bug
 · §11 how a room forgets, and why that could not be a TTL
@@ -30,7 +34,8 @@ a contract and talk over WebRTC, with no tracker in reach (§6 Phase 2, §11) �
 and a second device links to one of them the same way, which this document had
 twice said was impossible (§3.B). What is left of the sandbox's refusals is two
 features, both named where they are missing, and a page that keeps itself up to
-date by watching its own contract (§6 Phase 3).
+date by watching its own contract (§6 Phase 3). Publishing it is one command,
+which refuses the four mistakes that cannot be undone (§6 Phase 4).
 
 So the compromise DESIGN.md §1 calls unavoidable is not moved to Freenet, it is
 removed — and not only inside the sandbox. Any browser that can reach a node can
@@ -261,11 +266,12 @@ What I would do now, in order, none of it wasted if the answer later is no:
    contract, so nothing has to become permanent. Storage is built and the app
    runs on it (§6, Phase 1).
 
-What is left is Phase 4: the signing key has nowhere agreed to live, and the
-release is still a command somebody runs (§7.5). Discovery through contracts is
-Phase 2's and the shell is Phase 3's, both done. And one thing remains
-unmeasured throughout — how any of this behaves between two nodes on the real
-network, rather than one local one (§7.6).
+Phase 4 is done as well: the signing key has somewhere to live, with the
+custody facts measured rather than assumed (§8.1), and the release is a program
+that will not publish the wrong bytes to an address nobody can replace (§7.5).
+Discovery through contracts is Phase 2's and the shell is Phase 3's, both done.
+One thing remains unmeasured throughout — how any of this behaves between two
+nodes on the real network, rather than one local one (§7.6).
 
 ## 5. Step 3, done: the rendezvous works
 
@@ -566,9 +572,53 @@ was expected to be absent (§3.B) and it works. See §3.B for why the inference 
 wrong; the e2e now links a second device inside a container so that it stays
 true.
 
-### Phase 4 — publishing
+### Phase 4 — publishing — **done**
 
-**11. Key custody, then the pipeline.** §7.
+**11. Key custody, then the pipeline. — Done**, and they turned out to be one
+thing: [scripts/freenet-release.js](../scripts/freenet-release.js), run as
+`npm run release:freenet`, resting on the custody facts §8.1 now measures
+instead of assuming.
+
+The release cannot run in CI and never will. Publishing needs a running node and
+the signing key, and the key is precisely the thing that must not live in a CI
+secret: there is no revoking it, and no moving the address away from whoever
+takes it (§7.1). So everything the web release gets from a workflow file
+([DEPLOY.md](DEPLOY.md)) had to go somewhere, and it went into the command.
+
+Before it publishes anything, it refuses:
+
+| It refuses | Because that mistake has no undo |
+|---|---|
+| while a signing key is anywhere git can see | a push publishes it, and nothing can be taken back or moved |
+| a working tree with uncommitted changes (`--allow-dirty` overrides, and the record then says so) | a release is identified by its commit; a build from a dirty tree is identified by nothing |
+| a directory that is not a Freenet build | the web build carries its own `Content-Security-Policy`, which refuses the scripts the node injects into that frame — so the page can never reach its node. `fdev` would publish it happily (§10) |
+| a rebuilt `rendezvous.wasm` (`--move-rooms` to mean it) | a room *is* that contract's bytes, so a rebuild moves every room, and the people in one then meet nobody but others on that release (§7.1, §11) |
+| a build whose tests fail | the web build reaches the edge only if the tests pass; this is the same rule, in the only place it can live here |
+| to create a key, ever | `fdev website init` writes the only copy there will ever be. That is a thing to do once, deliberately, having read §8.1 — not something a release does on your behalf |
+
+After it publishes comes the step §7.2's 26 seconds make necessary: it asks the
+node for the `index.html` it is serving, every three seconds, until that is the
+document just published — and only then reports the release. A command that
+returned on the publish would be reporting something that is not yet true, which
+is the mistake §7.3 had already made once.
+
+Then it keeps the pair a rollback is made from, `dist-freenet-published/` and
+`dist-freenet-previous/` (§7.4), and appends to `freenet/releases.json`, which
+is committed. The publish happens on one person's machine, so the history is the
+only place an answer to "which version is on Freenet" can live where anybody
+else can read it — and the record carries the hashes of both contracts, which is
+what makes the rendezvous check above possible at all.
+
+`npm run release:freenet -- --check` answers the same question from the outside,
+writes nothing, and is the thing to run before a release and after one.
+
+All of it is exercised rather than trusted: the decisions in
+[test/freenet-release.test.js](../test/freenet-release.test.js), and the program
+itself — the one a person actually types — against a throwaway node, key and
+checkout in [test/e2e/freenet-release.js](../test/e2e/freenet-release.js), which
+publishes, updates through `--node-url`, has a web build refused, and rolls back
+to a build the node then serves. A publishing tool exercised only when it is
+needed is a publishing tool that is broken when it is needed.
 
 ### 6.1 The question that had to be answered first — answered
 
@@ -740,7 +790,9 @@ Four facts that shape everything else:
 - **The signing key is the only way to update.** Lose it and the site is frozen
   at its last version forever, at an address you cannot replace. It belongs in a
   password manager, not in this repository. On macOS `fdev` writes it to
-  `~/Library/Application Support/freenet/website-keys/<name>.toml`.
+  `~/Library/Application Support/freenet/website-keys/<name>.toml`, and that
+  path is not configurable — §8.1 measures what the file is, what moves it, and
+  how to check that a backup of it would still work.
 - **The version is a Unix timestamp** (`u32`) and must be *strictly greater* than
   the live one. Two publishes inside the same second collide and the second is
   refused — relevant to a retry loop, not to a human.
@@ -760,6 +812,7 @@ Measured by publishing v2 under a running tab:
 
 | | Result |
 |---|---|
+| A site's **first** publish | served **at once** — 0.8 s, because there is no previous archive to go on serving ([test/e2e/freenet-release.js](../test/e2e/freenet-release.js)) |
 | A tab that is already open | **stays on v1** until something reloads it (§7.3) |
 | The contract's state | **v2 at once** — the version in the metadata changes as `fdev` returns, and every subscriber is notified |
 | The files the node serves | **v1 for another ~26 s**, then v2 |
@@ -776,6 +829,13 @@ update` returned, while a subscriber had been notified of the new version
 straight away. Once is not a distribution, but the direction is not in doubt, and
 anything built on "the notification means the files are new" is built on sand
 (§7.3 was, until it was tested).
+
+The lag belongs to an *update*, not to publishing: on a node that holds nothing
+for the site yet, the files are there before a second has passed. Which fits —
+what takes the time is replacing an archive the node is already serving, not
+having one to serve. Both numbers come from the same check, the release command
+asking the node for its `index.html` until the answer is the document it just
+published (§6 Phase 4).
 
 The good news is the part that is still *absent*. [DEPLOY.md](DEPLOY.md) devotes
 a section to the edge: `wrangler deploy` replaces the Worker version but a colo
@@ -841,27 +901,45 @@ The version number cannot go backwards, but the **content** can: republish the
 previous build under a new, higher version. Measured working. So a rollback is
 
 ```sh
-fdev website update dist-freenet-previous/ --key the-social
+npm run release:freenet -- --dist dist-freenet-previous --no-build --no-test
 ```
 
-which is the same shape as `npx wrangler deploy` of an older build, and worth
-keeping the previous `dist-freenet/` around for.
+which is the same shape as `npx wrangler deploy` of an older build. Keeping the
+previous build around is no longer something to remember: every release leaves
+`dist-freenet-published/` (what is live) and `dist-freenet-previous/` (what it
+replaced) behind it, from a snapshot taken before either directory moves —
+because in a rollback the directory being published is one of the two about to
+be rotated, which is the sort of thing that is obvious once and never again.
+[test/e2e/freenet-release.js](../test/e2e/freenet-release.js) does exactly this
+and then asks the node what it is serving.
 
-### 7.5 What the release process becomes
+### 7.5 What the release process is
 
-Today a push to `main` is the deploy: Actions runs the tests, builds, and
-`wrangler deploy` ([DEPLOY.md](DEPLOY.md)). Freenet cannot join that pipeline as
-it stands, for two reasons: publishing needs a **running node**, and it needs the
-**signing key**, which is exactly the thing that must not live in CI. So:
+Today a push to `main` is the web deploy: Actions runs the tests, builds, and
+`wrangler deploy` ([DEPLOY.md](DEPLOY.md)). Freenet cannot join that pipeline,
+for two reasons that are not going away: publishing needs a **running node**,
+and it needs the **signing key**, which is exactly the thing that must not live
+in CI. So it is a second, deliberate step from a machine that runs a node and
+holds the key:
 
-- The web release stays as it is, unchanged.
-- The Freenet release is a second, deliberate step from a machine that runs a
-  node and holds the key — by hand, or on a self-hosted runner if that machine
-  is yours. `fdev --node-url ws://…/v1/contract/command?encodingProtocol=native`
-  can publish through a remote node, which moves the node requirement without
-  moving the key requirement.
-- The two builds are different artifacts and should be versioned as such, so
-  "which version is on Freenet" is answerable without guessing.
+```sh
+npm run release:freenet                 # test, build, publish, wait, record
+npm run release:freenet -- --check      # what is live; writes nothing
+```
+
+The web release is untouched by any of it. What the command refuses to do, and
+why each refusal is there, is §6 Phase 4; what it records is
+`freenet/releases.json`, which is what makes "which version is on Freenet"
+answerable without guessing — the two builds are different artifacts and are now
+versioned as such.
+
+A node that is not this machine's can be published through:
+`--node-url ws://host:port/<secret>/v1/contract/command?encodingProtocol=native`
+moves the node requirement without moving the key requirement, which is what a
+self-hosted runner would need. The release passes it to `fdev` and then checks
+what *that* node serves, deriving the HTTP side from the same URL. Measured
+through the flag against a local node, so the plumbing is tested and the
+remoteness is not (§7.6).
 
 ### 7.6 The one thing not yet measured
 
@@ -872,12 +950,58 @@ site whose updates take hours to propagate is still usable; a rendezvous whose
 offers do is not. Both want the same measurement, and it is the natural next
 thing to do after a second node is in the picture.
 
+That, and the release itself: with all four phases done nothing has actually
+been published. There is no `the-social` key on this machine yet, and making
+one is the first irreversible act in the whole sequence — the address it fixes
+is the address for ever (§8.1). So the order is: read §8.1, `fdev website init
+the-social`, back the file up, check the backup with `--verify-key`, and only
+then `npm run release:freenet`.
+
 ## 8. Notes
 
-- `fdev website init <name>` writes the signing key to
-  `~/Library/Application Support/freenet/website-keys/<name>.toml` on macOS.
-  It is the only thing that can ever update the site; it belongs in a password
-  manager, not in this repository.
+### 8.1 Where the signing key lives — measured
+
+`fdev website init <name>` writes it to
+`~/Library/Application Support/freenet/website-keys/<name>.toml` on macOS —
+measured here; its own help says `~/.config/freenet/website-keys/`, which is
+where it writes on a platform this was not tried on.
+
+It is the only thing that can ever update the site, there is no revoking it, and
+there is no moving the address away from whoever holds it — so it belongs in a
+password manager and never in this repository, which the release refuses to run
+while one is here (§6 Phase 4).
+
+Four things about that file, each measured rather than inferred, because custody
+advice that is wrong is worse than none:
+
+- **The path is not configurable.** `CONFIG_DIR` and `XDG_CONFIG_HOME` are both
+  ignored for it — `fdev website init` with either set still wrote to the path
+  above. Only `HOME` moves it. So "keep the key somewhere else" is not an
+  option; keeping it *also* somewhere else is.
+- **The file is the whole key.** Published a site with the original, then
+  updated it from a copy of that one file dropped into a `HOME` that had never
+  seen the site: same address, accepted, served. That is the backup, and there
+  is nothing else to back up.
+- **Its name is a local handle, not part of the address.** The same file
+  restored as `restored.toml` signs for the same address. A backup does not have
+  to remember what it was called.
+- **`init` refuses to overwrite.** Running it again on a name that exists is an
+  error naming the file, not a new keypair. The one command that could destroy
+  a site is not a keystroke away from the one that creates it.
+
+Which gives a backup drill, since "is there a backup" is not the question —
+"would that backup update this site" is:
+
+```sh
+npm run release:freenet -- --verify-key ~/path/to/backup.toml
+```
+
+It copies the file into a throwaway `HOME`, asks `fdev` what address it signs
+for there, deletes it again, and compares that with the key in use. Nothing is
+installed and no key material is printed. A file that is not a key says so.
+
+### 8.2 Smaller things
+
 - Set Vite's `base: './'` for a Freenet build. Absolute paths resolve against the
   node's root, not the contract, so `/assets/x.js` 404s while `./assets/x.js`
   works. Hash routing ([App.jsx](../src/ui/App.jsx)) is already right.
@@ -885,7 +1009,7 @@ thing to do after a second node is in the picture.
   a geolocation broker. An app that captures globals early should expect them.
 - `fdev website update` needs a strictly higher version; the contract refuses
   rollbacks. There is no way to unpublish.
-- Reference implementations worth reading before step 3:
+- Reference implementations worth reading:
   [River](https://github.com/freenet/river) (group chat, Rust/Dioxus, with a
   signing delegate) and [Raven](https://github.com/freenet/raven) (microblogging,
   TypeScript, closer to this stack). Raven serialises its reads — the TS client's

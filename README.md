@@ -239,7 +239,9 @@ server, and nobody in it has to be trusted.
   deployed from `main` by
   [.github/workflows/cloudflare.yml](.github/workflows/cloudflare.yml), which publishes
   `dist/` to Cloudflare's edge as static files; nothing of ours runs there, and any other
-  static host would do.
+  static host would do. The same app can also be published to a Freenet
+  node, which cannot be a pipeline — it needs the signing key — and is
+  `npm run release:freenet` instead.
 
 In short: the interface is React + Material UI built with Vite; the core and networking
 layers are plain ES modules with no dependencies at all. That matters for an open source

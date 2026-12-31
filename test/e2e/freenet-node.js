@@ -1,5 +1,6 @@
 // A throwaway Freenet node with the app published to it, for the scenarios that
-// need one (freenet-storage.js, freenet-rendezvous.js).
+// need one (freenet-storage.js, freenet-rendezvous.js, freenet-update.js, and
+// freenet-release.js, which asks for the node without the publish).
 //
 // Its own port, its own config, data and log directories in a temporary folder,
 // all removed afterwards: an installed network node is never touched and
@@ -10,13 +11,15 @@
 // the container URL the app runs at — is the part that has nothing to do with
 // what any one of them is trying to prove.
 
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 import { sleep } from '../../scripts/lib/chrome.js';
+import { addressOf } from '../../scripts/lib/freenet-release.js';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
 
@@ -71,9 +74,12 @@ export async function freenetUnavailable(dist = path.join(ROOT, 'dist-freenet'))
  * @param {number}   options.port      the node's WebSocket API port
  * @param {string}   options.keyName   the throwaway website signing key
  * @param {string}   [options.dist]    what to publish
- * @param {Function} body              ({ url, port }) => Promise
+ * @param {boolean}  [options.publish] false to hand over a node with nothing
+ *                                     published, for a scenario that is about
+ *                                     publishing (freenet-release.js)
+ * @param {Function} body              ({ url, port, address }) => Promise
  */
-export async function withFreenetNode({ port, keyName, dist = path.join(ROOT, 'dist-freenet') }, body) {
+export async function withFreenetNode({ port, keyName, dist = path.join(ROOT, 'dist-freenet'), publish = true }, body) {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'the-social-freenet-'));
   const dirs = { config: path.join(tmp, 'config'), data: path.join(tmp, 'data'), log: path.join(tmp, 'log') };
   for (const d of Object.values(dirs)) await mkdir(d, { recursive: true });
@@ -105,18 +111,24 @@ export async function withFreenetNode({ port, keyName, dist = path.join(ROOT, 'd
     } catch (e) {
       if (!/exists/i.test(String(e))) throw e;
     }
-    const published = await run('fdev', ['-p', String(port), 'website', 'publish', dist, '--key', keyName], { env }).catch(
-      async (e) => {
+    // The address is the key's, not the content's, so it is known before
+    // anything is published and is the same afterwards — which is how a
+    // scenario can be handed a node with nothing on it and still be told where
+    // the site will be.
+    const listing = await run('fdev', ['website', 'list'], { env });
+    const siteKey = addressOf(listing, keyName);
+    if (!siteKey) throw new Error(`fdev does not know a website key named ${keyName}:\n${listing}`);
+
+    if (publish) {
+      await run('fdev', ['-p', String(port), 'website', 'publish', dist, '--key', keyName], { env }).catch(async (e) => {
         if (/already|version/i.test(String(e))) {
           return run('fdev', ['-p', String(port), 'website', 'update', dist, '--key', keyName], { env });
         }
         throw e;
-      },
-    );
-    const siteKey = published.match(/contract\/web\/([1-9A-HJ-NP-Za-km-z]+)/)?.[1];
-    if (!siteKey) throw new Error(`could not read the site key from:\n${published}`);
+      });
+    }
 
-    return await body({ port, url: `http://127.0.0.1:${port}/v1/contract/web/${siteKey}/` });
+    return await body({ port, address: siteKey, url: `http://127.0.0.1:${port}/v1/contract/web/${siteKey}/` });
   } finally {
     node?.kill('SIGTERM');
     await sleep(500);
@@ -140,4 +152,24 @@ export function steps() {
       }
     },
   };
+}
+
+/**
+ * Mark a copy of the build about to be published, so a page can say which
+ * build it is running.
+ *
+ * Every build of the app renders the same and the version lives in the
+ * contract's metadata, where nothing in the document can read it — so without
+ * this a scenario cannot tell a deploy that worked from one that did nothing
+ * (freenet-update.js), and a release cannot tell the files it published from
+ * the ones the node was already serving (freenet-release.js).
+ */
+export async function markBuild(dir, name) {
+  const file = path.join(dir, 'index.html');
+  const html = await readFile(file, 'utf8');
+  const marked = html
+    .replace(/\s*<meta name="build" content="[^"]*" \/>/, '')
+    .replace(/(\s*)<meta charset="utf-8" \/>/, `$1<meta name="build" content="${name}" />$1<meta charset="utf-8" />`);
+  assert.notEqual(marked, html, 'could not mark index.html with a build name');
+  await writeFile(file, marked);
 }

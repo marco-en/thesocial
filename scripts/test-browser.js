@@ -8,8 +8,10 @@
 //      other through a contract, with no tracker in reach (likewise skipped)
 //   6. test/e2e/freenet-update.js — a deploy to a node under a running tab in
 //      there, which has no service worker to notice it (likewise skipped)
-//   7. test/e2e/update.js — a deploy under a running app, and the reload that takes it
-//   8. test/e2e/offline-start.js — the same app again, with the server stopped
+//   7. test/e2e/freenet-release.js — the release command itself, publishing to a
+//      node of its own: the only phase here with no browser in it (likewise skipped)
+//   8. test/e2e/update.js — a deploy under a running app, and the reload that takes it
+//   9. test/e2e/offline-start.js — the same app again, with the server stopped
 // A mock WebTorrent tracker runs locally; no real tracker is contacted.
 //
 //   npm run test:browser [-- --screenshots <dir>]     (CHROME_PATH to pick a binary)
@@ -27,6 +29,7 @@ import { runNoStorage } from '../test/e2e/no-storage.js';
 import { runFreenetStorage } from '../test/e2e/freenet-storage.js';
 import { runFreenetRendezvous } from '../test/e2e/freenet-rendezvous.js';
 import { runFreenetUpdate } from '../test/e2e/freenet-update.js';
+import { runFreenetRelease } from '../test/e2e/freenet-release.js';
 
 const UNIT_TIMEOUT_MS = 120_000;
 
@@ -105,6 +108,12 @@ async function main() {
     // another scenario is reading.
     console.log('\n— the Freenet update');
     results.push(...(await runFreenetUpdate({ chrome, note: (line) => console.log(`  ${line}`) })));
+
+    // The release command, against a node and a checkout of its own. No
+    // browser: what it proves is that publishing works, which is the one thing
+    // nothing else here would notice was broken until the day it was needed.
+    console.log('\n— the Freenet release');
+    results.push(...(await runFreenetRelease({ note: (line) => console.log(`  ${line}`) })));
 
     // Its own copy of dist/ on a server of its own, because it edits the files
     // under a running browser — which is what a deploy is.

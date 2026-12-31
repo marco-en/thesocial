@@ -6,3 +6,7 @@ seed/seed.env
 public/store.wasm
 public/rendezvous.wasm
 dist-freenet/
+# What the last Freenet release published, and the release before it: the pair a
+# rollback is made from (scripts/freenet-release.js, docs/FREENET.md §7.4).
+dist-freenet-published/
+dist-freenet-previous/

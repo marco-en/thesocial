@@ -22,12 +22,12 @@
 // Freenet build are missing.
 
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 import { sleep } from '../../scripts/lib/chrome.js';
-import { COLLECT_ERRORS, ROOT, freenetUnavailable, run, steps, withFreenetNode } from './freenet-node.js';
+import { COLLECT_ERRORS, ROOT, freenetUnavailable, markBuild as mark, run, steps, withFreenetNode } from './freenet-node.js';
 
 const WS_PORT = 7531;
 const KEY_NAME = 'the-social-e2e-update';
@@ -40,21 +40,6 @@ const KEY_NAME = 'the-social-e2e-update';
 const NOTICE_MS = 150_000;
 /** And how long a page that must *not* reload is watched: past the lag above. */
 const STAY_MS = 75_000;
-
-/**
- * Mark the copy about to be published, so the page can say which build it is
- * running. Every build of the app renders the same; the version lives in the
- * contract's metadata, where nothing in the document can read it.
- */
-async function mark(dir, name) {
-  const file = path.join(dir, 'index.html');
-  const html = await readFile(file, 'utf8');
-  const marked = html
-    .replace(/\s*<meta name="build" content="[^"]*" \/>/, '')
-    .replace(/(\s*)<meta charset="utf-8" \/>/, `$1<meta name="build" content="${name}" />$1<meta charset="utf-8" />`);
-  assert.notEqual(marked, html, 'could not mark index.html with a build name');
-  await writeFile(file, marked);
-}
 
 /** Which build the app in this frame came from. */
 const buildIn = (app) => app.evaluate(`document.querySelector('meta[name=build]')?.content ?? null`);
