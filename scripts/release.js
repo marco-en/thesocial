@@ -17,6 +17,10 @@
 //   --remote NAME        where to push (default origin)
 //   --site URL           the deployed site (default https://thesocial.website)
 //   --log DIR            where to write the log (default .release/)
+//   --root DIR           the checkout to release (default this repository): its
+//                        git, its npm scripts, its dist, its release record
+//   --no-freenet-build   publish dist-freenet as it stands (a rollback, or a
+//                        release whose build has already been made)
 //
 // # The log
 //
@@ -43,10 +47,18 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_PORT, keyCopiesIn, lastRecord, readRecords } from './lib/freenet-release.js';
+import { DEFAULT_PORT, RECORDS, keyCopiesIn, lastRecord, readRecords } from './lib/freenet-release.js';
 import { DEFAULTS, release } from './lib/release.js';
 
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+/**
+ * The checkout being released. `--root` moves it, which is what
+ * test/e2e/release.js runs this program against: a release that pushed this
+ * repository and published to the real address every time it was tested would
+ * not be tested. Everything below — git, the npm scripts, dist/, the record —
+ * happens here; only the programs themselves are read from HERE.
+ */
+const REPO = path.resolve(valueOf(process.argv, '--root', HERE));
 /** `fdev` is installed beside the toolchain, which a login shell has on PATH and this may not. */
 const ENV = { ...process.env, PATH: `${process.env.HOME}/.cargo/bin:${process.env.PATH}` };
 
@@ -163,6 +175,10 @@ function options(argv) {
     retry: !flag('--no-retry'),
     waitEdge: !flag('--no-wait-edge'),
     fetch: !flag('--no-fetch'),
+    root: REPO,
+    ...(valueOf(process.argv, '--edge-tries', null) ? { edgeTries: Number(valueOf(process.argv, '--edge-tries', null)) } : {}),
+    ...(valueOf(process.argv, '--edge-every-ms', null) ? { edgeEveryMs: Number(valueOf(process.argv, '--edge-every-ms', null)) } : {}),
+    freenetBuild: !flag('--no-freenet-build'),
     webOnly: flag('--web-only'),
     freenetOnly: flag('--freenet-only'),
     check: flag('--check') || flag('--dry-run'),
@@ -180,12 +196,27 @@ async function nodeAnswering(port) {
   }
 }
 
-/** How far Freenet is behind this checkout, said in words, or null when it is not. */
+/**
+ * How far Freenet is behind this checkout, said in words, or null when it is
+ * not.
+ *
+ * A release writes its own record and commits it, so the commit Freenet is
+ * serving is never HEAD afterwards — it is always one behind, for ever, by
+ * construction. Commits that touch nothing but the ledger therefore do not
+ * count as something to release: without this, every release leaves the
+ * checkout looking as though it had another release due, and `--check` says so
+ * to a person who has just finished one.
+ */
 async function freenetBehind() {
   const last = lastRecord(await readRecords(REPO).catch(() => []));
   if (!last?.commit) return 'nothing has been released there yet.';
   const head = (await quiet('git', ['rev-parse', '--short', 'HEAD'])).trim();
   if (last.commit === head) return null;
+  const changed = (await quiet('git', ['diff', '--name-only', `${last.commit}..HEAD`]))
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (changed.length && changed.every((file) => file === RECORDS)) return null;
   const count = (await quiet('git', ['rev-list', '--count', `${last.commit}..HEAD`])).trim();
   return `serving ${last.commit}${count ? `, ${count} commit(s) behind this one` : ''}.`;
 }
@@ -205,6 +236,9 @@ async function inProgress() {
 const io = {
   say,
   runLive,
+  // Absolute: the other program is read from this repository even when the
+  // checkout being released is somewhere else (--root).
+  freenetRelease: path.join(HERE, 'scripts', 'freenet-release.js'),
   git: (...args) => quiet('git', args),
   onPath: (cmd) => quiet('sh', ['-c', `command -v ${cmd}`]).then((out) => Boolean(out.trim())),
   nodeAnswering,
@@ -218,6 +252,19 @@ const io = {
     try {
       const response = await fetch(url, { cache: 'no-store' });
       return response.ok ? await response.text() : null;
+    } catch {
+      return null;
+    }
+  },
+  /**
+   * GitHub's public API, for whether the deploy workflow of this commit
+   * succeeded. No token: the repository is public, and the one thing a
+   * release must never carry is a credential it does not need.
+   */
+  fetchJson: async (url) => {
+    try {
+      const response = await fetch(url, { cache: 'no-store', headers: { accept: 'application/vnd.github+json' } });
+      return response.ok ? await response.json() : null;
     } catch {
       return null;
     }

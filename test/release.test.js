@@ -19,7 +19,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { buildIdOf, failingSteps, firstRefusal, plan, release } from '../scripts/lib/release.js';
+import { buildIdOf, failingSteps, firstRefusal, githubRepo, plan, release } from '../scripts/lib/release.js';
 
 /**
  * An `io` that records instead of acting.
@@ -42,6 +42,9 @@ function fakeIo({
   liveBuilds = ['dead00'],
   fail = () => false,
   inProgress = null,
+  // null: GitHub cannot be asked at all (the fallback path). Otherwise the
+  // runs its API would answer with.
+  runs = [{ head_sha: 'abc1234head', status: 'completed', conclusion: 'success', name: 'Deploy to Cloudflare' }],
 } = {}) {
   const ran = [];
   const said = [];
@@ -57,6 +60,7 @@ function fakeIo({
     if (line === 'remote get-url origin') return 'git@github.com:marco-en/thesocial.git\n';
     if (line === 'status --porcelain freenet/releases.json') return recordChanged ? ' M freenet/releases.json\n' : '';
     if (line === 'rev-parse --short HEAD') return 'abc1234\n';
+    if (line === 'rev-parse HEAD') return 'abc1234head\n';
     ran.push(`git ${line}`);
     return '';
   };
@@ -82,6 +86,7 @@ function fakeIo({
     keyCopies: async () => keys,
     freenetBehind: async () => freenetBehind,
     inProgress: async () => inProgress,
+    fetchJson: runs === null ? undefined : async () => ({ workflow_runs: runs }),
     fetchText: async () => {
       const id = liveBuilds[Math.min(fetched, liveBuilds.length - 1)];
       fetched += 1;
@@ -182,25 +187,45 @@ test('a failed push leaves Freenet alone', async () => {
 
 // --- the edge, which is how this notices CI went red ------------------------
 
-test('an edge that never serves the build stops the release instead of publishing to Freenet', async () => {
-  const { done, stopped, io } = await run({ liveBuilds: ['dead00'] });
+test('a failed deploy workflow stops the release before Freenet', async () => {
+  const { done, stopped, io } = await run({
+    runs: [{ head_sha: 'abc1234head', status: 'completed', conclusion: 'failure', name: 'Deploy to Cloudflare' }],
+  });
   assert.equal(stopped.step, 'edge');
   assert.deepEqual(done, ['test', 'test:browser', 'build', 'commit', 'push']);
   assert.ok(!io.ran.some((line) => line.includes('freenet-release')), 'publishing a version the web does not have is the thing to avoid');
   assert.match(stopped.remedy, /--freenet-only/, 'it should say how to resume');
-  assert.match(stopped.remedy, /Actions run failed/, 'and where to look first');
 });
 
-test('a build whose id did not change claims nothing, and carries on', async () => {
-  // A test or a document changes no shipped bytes, so vite writes the same id
-  // and the edge is already serving it. Waiting would pass instantly.
-  const { done, stopped, io } = await run({ buildId: 'cafe11', liveBuilds: ['cafe11'] });
+test('a successful workflow is enough, even when the edge keeps the same build id', async () => {
+  // The id the runner builds is not the id built here — measured, the same
+  // commit gave 179f9ac3209f locally and d208fab36d2f from CI — and a change
+  // that ships no new bytes keeps the id anyway. Neither is a failed deploy.
+  const { done, stopped, io } = await run({ buildId: 'cafe11', liveBuilds: ['dead00'], edgeTries: 2 });
+  assert.equal(stopped, null);
+  assert.ok(done.includes('freenet'), 'the release must go on once the workflow has succeeded');
+  assert.match(io.said.join('\n'), /conclusion|success|still serves/);
+});
+
+test('with no GitHub to ask, it falls back to the edge and stops if nothing changes', async () => {
+  const { done, stopped, io } = await run({ runs: null, liveBuilds: ['dead00'], edgeTries: 2 });
+  assert.equal(stopped.step, 'edge');
+  assert.deepEqual(done, ['test', 'test:browser', 'build', 'commit', 'push']);
+  assert.ok(!io.ran.some((line) => line.includes('freenet-release')));
+  assert.match(io.said.join('\n'), /watching the edge/);
+});
+
+test('with no GitHub to ask, a changed build is accepted', async () => {
+  const { stopped, done } = await run({ runs: null, liveBuilds: ['dead00', 'beef01'], edgeTries: 3 });
   assert.equal(stopped, null);
   assert.ok(done.includes('freenet'));
-  assert.ok(
-    io.said.some((line) => /proves nothing about this push/.test(line)),
-    'it should say that the wait proved nothing rather than report a deploy it did not see',
-  );
+});
+
+test('a GitHub remote is recognised in either URL shape', () => {
+  assert.equal(githubRepo('git@github.com:marco-en/thesocial.git'), 'marco-en/thesocial');
+  assert.equal(githubRepo('https://github.com/marco-en/thesocial'), 'marco-en/thesocial');
+  assert.equal(githubRepo('https://gitlab.com/x/y.git'), null);
+  assert.equal(githubRepo(null), null);
 });
 
 test('a build with no id in it stops rather than skipping the wait silently', async () => {

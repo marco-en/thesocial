@@ -11,7 +11,9 @@
 //      device linked across the boundary (likewise skipped)
 //   7. test/e2e/freenet-update.js — a deploy to a node under a running tab in
 //      there, which has no service worker to notice it (likewise skipped)
-//   8. test/e2e/freenet-release.js — the release command itself, publishing to a
+//   8. test/e2e/release.js — `npm run release` end to end: a throwaway
+//      checkout, remote, edge and node, and what each of them holds after.
+//   8b. test/e2e/freenet-release.js — the release command itself, publishing to a
 //      node of its own: the only phase here with no browser in it (likewise skipped)
 //   9. test/e2e/update.js — a deploy under a running app, and the reload that takes it
 //  10. test/e2e/offline-start.js — the same app again, with the server stopped
@@ -34,6 +36,7 @@ import { runFreenetRendezvous } from '../test/e2e/freenet-rendezvous.js';
 import { runFreenetBridge } from '../test/e2e/freenet-bridge.js';
 import { runFreenetUpdate } from '../test/e2e/freenet-update.js';
 import { runFreenetRelease } from '../test/e2e/freenet-release.js';
+import { runRelease } from '../test/e2e/release.js';
 
 const UNIT_TIMEOUT_MS = 120_000;
 
@@ -124,6 +127,13 @@ async function main() {
     // nothing else here would notice was broken until the day it was needed.
     console.log('\n— the Freenet release');
     results.push(...(await runFreenetRelease({ note: (line) => console.log(`  ${line}`) })));
+
+    // The whole release — test, commit, push, wait for the deploy, publish,
+    // record — against a throwaway checkout, remote, edge and node. The parts
+    // of it that had only ever been run against fakes are the parts that
+    // broke on real releases, twice.
+    console.log('\n— the release command');
+    results.push(...(await runRelease({ note: (line) => console.log(`  ${line}`) })));
 
     // Its own copy of dist/ on a server of its own, because it edits the files
     // under a running browser — which is what a deploy is.

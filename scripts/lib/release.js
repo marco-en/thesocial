@@ -116,7 +116,10 @@ export function firstRefusal(state, o) {
       remedy: 'Say what changed: npm run release -- -m "what changed"',
     };
   }
-  if (!state.dirty && state.remote?.state === 'same' && !state.freenetBehind && !o.webOnly && !o.check) {
+  // Not when the Freenet half was asked for by name: publishing the same
+  // commit again with different bytes is what a rollback is (FREENET.md §7.4),
+  // and "nothing to release" would refuse exactly the person who knows better.
+  if (!state.dirty && state.remote?.state === 'same' && !state.freenetBehind && !o.webOnly && !o.check && !o.freenetOnly) {
     return {
       reason: 'Nothing to release: the tree is clean, the commit is pushed, and Freenet is serving it.',
       remedy: 'npm run release:freenet -- --check says what is live there.',
@@ -189,6 +192,8 @@ export const DEFAULTS = {
   remote: 'origin',
   port: 7509,
   key: null,
+  root: null,
+  freenetBuild: true,
   message: null,
   test: true,
   browserTests: true,
@@ -278,7 +283,8 @@ export async function release(io, options = {}) {
         if (!o.buildId) {
           return stop('build', 'There is no build id in dist/sw.js.', 'vite.config.js no longer writes one, so the wait for the edge cannot work. Pass --no-wait-edge to release without it.');
         }
-        say(`this build: ${o.buildId}${o.buildId === state.liveBuild ? '  (the id the edge already serves: this build changes no shipped bytes)' : ''}`);
+        o.liveBefore = state.liveBuild;
+        say(`this build here: ${o.buildId} (the runner builds its own; what is watched for is a change from ${state.liveBuild ?? 'none'})`);
         break;
       }
       case 'commit': {
@@ -294,23 +300,48 @@ export async function release(io, options = {}) {
         break;
       }
       case 'edge': {
-        // Proof the push became a deploy — which is also how this notices that
-        // CI went red, without needing a GitHub token to ask.
+        // Did the push become a deploy? Nothing goes to Freenet until it did:
+        // publishing a version the web does not have is the one thing the
+        // order of these steps exists to prevent.
         //
-        // One honest exception: when the change ships no new bytes (a test or
-        // a document), vite computes the same build id and the edge is already
-        // serving it. Waiting would pass instantly and prove nothing, so it
-        // says so instead of taking the credit.
-        if (o.buildId === state.liveBuild) {
-          say('Already served, because the id did not change. This step proves nothing about this push; the Actions run is where to look.');
-          break;
-        }
-        const served = await waitForEdge(io, o, say);
-        if (!served) {
+        // What this must NOT do is compare the build id of the `npm run build`
+        // above with the one the edge serves. That was the first version of
+        // this step and it could never pass: the deploy is built by the
+        // workflow on its own runner, and the build is not byte-reproducible
+        // across machines — measured, 179f9ac3209f here against d208fab36d2f
+        // from CI for the same commit, with a different `index-*.js` hash. It
+        // sat waiting for an id that was never coming while the site was
+        // already live and correct.
+        //
+        // So the question is put to the authority on it: the workflow run for
+        // this exact commit. The repository is public, so this needs no token
+        // (the one credential this release must never carry is a token, and
+        // the key — FREENET.md §8.1).
+        const sha = (await io.git('rev-parse', 'HEAD')).trim();
+        const repo = githubRepo(state.remote?.url);
+        const run = repo ? await waitForRun(io, o, repo, sha, say) : 'unknown';
+        if (run === 'failed') {
           return stop(
             'edge',
-            `After ${Math.round((o.edgeTries * o.edgeEveryMs) / 1000)}s ${o.site} was still not serving ${o.buildId}.`,
-            'The commit is pushed. Either the Actions run failed — look there first — or Cloudflare is still propagating. Nothing was published to Freenet, deliberately: it would put a version there that the web does not have. Resume with: npm run release -- --freenet-only',
+            `The deploy workflow for ${sha.slice(0, 7)} did not succeed.`,
+            'The commit is pushed but the site was not deployed from it. Fix what the Actions run says, push, and then: npm run release -- --freenet-only',
+          );
+        }
+        if (run === 'ok') {
+          // The edge is watched too, but only to say what it is doing: a
+          // change that ships no new bytes keeps its id, so a wait here can
+          // time out on a perfectly good deploy, and failing on that would be
+          // the same mistake in a new place.
+          const moved = await waitForEdge(io, o, say);
+          say(moved ? 'The edge is serving a new build.' : `The edge still serves ${state.liveBuild ?? 'an unreadable build'}; the workflow succeeded, so either it ships no new bytes or Cloudflare is still propagating.`);
+          break;
+        }
+        say('Could not ask GitHub about the deploy, so watching the edge instead.');
+        if (!(await waitForEdge(io, o, say))) {
+          return stop(
+            'edge',
+            `After ${Math.round((o.edgeTries * o.edgeEveryMs) / 1000)}s ${o.site} was still serving ${state.liveBuild ?? 'an unreadable build'}.`,
+            'The commit is pushed. Nothing was published to Freenet, deliberately: it would put a version there that the web does not have. Check the Actions run, then: npm run release -- --freenet-only',
           );
         }
         break;
@@ -318,9 +349,13 @@ export async function release(io, options = {}) {
       case 'freenet': {
         // Its own tests are skipped because this script has just run them, on
         // this exact commit, and nothing has touched the tree since.
-        const args = ['scripts/freenet-release.js', '--no-test'];
+        const args = [io.freenetRelease ?? 'scripts/freenet-release.js', '--no-test'];
         if (o.port !== DEFAULTS.port) args.push('--port', String(o.port));
         if (o.key) args.push('--key', o.key);
+        // The other program keeps its own idea of which checkout it is
+        // releasing, so a test release has to tell it the same one.
+        if (o.root) args.push('--root', o.root);
+        if (!o.freenetBuild) args.push('--no-build');
         if (!(await io.runLive('node', args)).ok) {
           return stop('freenet', 'The Freenet release refused or failed; it says why above.', 'The web half is live. A refused publish changes nothing on Freenet, so this is safe to run again once the reason is gone: npm run release -- --freenet-only');
         }
@@ -364,20 +399,62 @@ export function failingSteps(output) {
 
 const describeFailures = (names) => (names.length ? names.map((n) => `"${n}"`).join(', ') : 'no step it could name');
 
-/** Poll the site's own service worker until it is this build's. */
+/**
+ * Watch the site's own service worker until the build it names is not the one
+ * that was there before the push.
+ *
+ * A change, not a particular id: what this build id will be on the runner is
+ * not knowable from here (see the step above).
+ */
 async function waitForEdge(io, o, say) {
+  const before = o.liveBefore;
   const started = io.now();
   for (let attempt = 1; attempt <= o.edgeTries; attempt += 1) {
     const live = buildIdOf(await io.fetchText(`${o.site}/sw.js`));
     const seconds = Math.round((io.now() - started) / 1000);
     say(`  ${seconds}s  attempt ${attempt}  live=${live ?? 'unreadable'}`);
-    if (live === o.buildId) {
-      say(`The edge served this build ${seconds}s after the push.`);
+    if (live && live !== before) {
+      say(`The edge changed build ${seconds}s after the push: ${before ?? 'none'} → ${live}.`);
       return true;
     }
     if (attempt < o.edgeTries) await io.sleep(o.edgeEveryMs);
   }
   return false;
+}
+
+/** `owner/name` for a GitHub remote, in either URL shape; null for anywhere else. */
+export function githubRepo(remoteUrl) {
+  const found = String(remoteUrl ?? '').match(/github\.com[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/);
+  return found ? `${found[1]}/${found[2]}` : null;
+}
+
+/**
+ * Wait for the workflow run of this commit to finish: 'ok', 'failed', or
+ * 'unknown' when GitHub cannot be asked at all.
+ *
+ * 'unknown' is not 'failed' on purpose — an unreachable API is not a broken
+ * deploy, and the caller falls back to watching the edge.
+ */
+export async function waitForRun(io, o, repo, sha, say = () => {}) {
+  if (!io.fetchJson) return 'unknown';
+  let asked = false;
+  for (let attempt = 1; attempt <= o.edgeTries; attempt += 1) {
+    const answer = await io.fetchJson(`https://api.github.com/repos/${repo}/actions/runs?per_page=20`);
+    const runs = Array.isArray(answer?.workflow_runs) ? answer.workflow_runs : null;
+    if (runs) {
+      asked = true;
+      const mine = runs.find((r) => r.head_sha === sha);
+      if (mine?.status === 'completed') {
+        say(`The ${mine.name ?? 'deploy'} run for ${sha.slice(0, 7)}: ${mine.conclusion}. ${mine.html_url ?? ''}`);
+        return mine.conclusion === 'success' ? 'ok' : 'failed';
+      }
+      say(`  waiting for the deploy run of ${sha.slice(0, 7)}: ${mine?.status ?? 'not started yet'}`);
+    } else if (!asked) {
+      return 'unknown'; // not reachable at all, rather than merely not finished
+    }
+    if (attempt < o.edgeTries) await io.sleep(o.edgeEveryMs);
+  }
+  return 'unknown';
 }
 
 const describeRemote = (remote) => {
