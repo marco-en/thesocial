@@ -101,5 +101,32 @@ fn main() {
 
     // A step that resolves the fork: a peer holding one side receives the other.
     write(&dir, &room, "t2_base.cbor", vec![fork_x.clone()]);
-    write(&dir, &room, "t2_result.cbor", vec![fork_x, fork_y]);
+    write(&dir, &room, "t2_result.cbor", vec![fork_x.clone(), fork_y.clone()]);
+
+    // --- the caps -------------------------------------------------------
+    //
+    // Everything above fits in a room several times over, so none of it says
+    // anything about what happens when one is full — and a cap is the part of
+    // a merge most likely to depend on the order things arrived in. These
+    // states overfill the room, in halves that overlap, so the verifier has to
+    // agree with itself about which peers are in it.
+    let crowd: Vec<SigningKey> = (0..48u8).map(|i| SigningKey::from_bytes(&[i.wrapping_add(17); 32])).collect();
+    let hellos: Vec<Envelope> = crowd.iter().map(|sk| signed(&room, sk, None, 1, b"v=0 hello")).collect();
+    // Two peers' partial views of one crowded room, overlapping in the middle.
+    write(&dir, &room, "s7_crowd_a.cbor", hellos[..30].to_vec());
+    write(&dir, &room, "s8_crowd_b.cbor", hellos[20..].to_vec());
+    // One sender with more directed messages in flight than it may keep, in a
+    // room that is also over its broadcast cap: both caps at once, since they
+    // are applied in sequence and that is where a composition goes wrong.
+    let mut flood: Vec<Envelope> = crowd
+        .iter()
+        .take(12)
+        .map(|sk| signed(&room, &alice, Some(sk.verifying_key().to_bytes()), 1, b"v=0 alice offer"))
+        .collect();
+    flood.extend_from_slice(&hellos);
+    write(&dir, &room, "s9_crowd_full.cbor", flood.clone());
+    // A transition into a full room: a peer holding the first half receives
+    // the rest, and some of what it held has to go.
+    write(&dir, &room, "t3_base.cbor", hellos[..30].to_vec());
+    write(&dir, &room, "t3_result.cbor", flood);
 }

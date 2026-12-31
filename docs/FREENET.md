@@ -1,12 +1,15 @@
 # The Social on Freenet
 
-Status: study · Last updated: 2026-12-30
+Status: study · Last updated: 2026-12-31
 · §5 the rendezvous is built and proven ([freenet/rendezvous/](../freenet/rendezvous/README.md))
 · §6 Phase 0 is done: step 1 shipped, step 2 withdrawn (§6.2)
 · §6 **Phase 1 is done**: the app runs on Freenet and keeps its data in the node
   ([freenet/store/](../freenet/store/), [freenet-backend.js](../src/core/freenet-backend.js))
+· §6 **Phase 2 is done**: it finds its peers there too, through contracts rather
+  than trackers ([freenet-signaling.js](../src/net/freenet-signaling.js))
 · §9 what that store can hold, measured ([freenet/kvprobe/](../freenet/kvprobe/))
 · §10 the bugs that were in the way, three of them the same bug
+· §11 how a room forgets, and why that could not be a TTL
 
 Whether The Social can also be published on the [Freenet](https://freenet.org/)
 network, and what it would take. The short answer: publishing the built site is a
@@ -16,11 +19,15 @@ connection except one to the local node. The same sandbox keeps WebCrypto and
 WebRTC, so the interesting question is not whether to publish the bundle but
 whether to give the app a second storage backend and a second way to find peers.
 
-Both now exist. The app starts inside a Freenet container, makes an identity,
-posts, and finds both still there after a reload — kept in a delegate running in
-the node instead of in IndexedDB (§6 Phase 1, §9). Peers still find each other
-through a tracker; the contract rendezvous that replaces it is built and proven
-(§5) but not yet wired into the app (§6 Phase 2).
+Both now exist, and both are wired in. The app starts inside a Freenet
+container, makes an identity, posts, and finds both still there after a reload —
+kept in a delegate running in the node instead of in IndexedDB (§6 Phase 1, §9).
+It finds its peers there too: two copies of the app in a container meet through
+a contract and talk over WebRTC, with no tracker in reach (§6 Phase 2, §11).
+
+So the compromise DESIGN.md §1 calls unavoidable is not moved to Freenet, it is
+removed — and not only inside the sandbox. Any browser that can reach a node can
+use the same two modules on the open web.
 
 Everything below was measured against Freenet 1.0.2 running on this machine, not
 read off a docs page. §2 says how to repeat it.
@@ -268,17 +275,18 @@ the network's own verifier, runs **245 cases across 14 properties with no
 violations**.
 
 What this changes for §4: the load-bearing unknown is retired, and the answer
-was yes. Two caveats stay honest about what was shown. It was two browsers
-against **one** node, which exercises the contract, the subscription, the
-signatures and the whole handshake, but not contract state moving between nodes
-on the real network — the remaining risk there is latency, not feasibility. And
-nothing prunes yet: a room keeps one envelope per pair forever, which is fine
-for a proof and wrong for deployment.
+was yes. One caveat from the proof has since been dealt with — nothing pruned,
+and now the room has caps and an expiry (§6 Phase 2, §11). One stays: it was two
+browsers against **one** node, which exercises the contract, the subscription,
+the signatures and the whole handshake, but not contract state moving between
+nodes on the real network. The remaining risk there is latency, not feasibility
+(§7.6).
 
 The wider point stands independently of whether a Freenet build ever ships.
 DESIGN.md §1 calls tracker signaling "the one unavoidable compromise". For
 anyone running a node it is now avoidable, on the open web as much as inside the
-sandbox — and that is worth having on its own.
+sandbox — and that is worth having on its own. Since Phase 2 the app itself does
+it, not only the proof.
 
 One thing found along the way that cost the most time, recorded in
 [test/api-behaviour.md](../freenet/rendezvous/test/api-behaviour.md): the
@@ -399,26 +407,69 @@ and the app waits for ever on a store it cannot reach. `FREENET=1` leaves the ta
 out (`npm run build:freenet`). It is not a loosening: the node's own policy still
 applies to that frame and is stricter than ours.
 
-### Phase 2 — discovery
+### Phase 2 — discovery — **done**
 
-**6. Productionise the rendezvous.** [The proof](../freenet/rendezvous/README.md)
-works and its merge is verified, but it does not prune: a room keeps one
-envelope per (sender, recipient) pair forever. It needs a TTL that does not
-break the merge — the same trap the capped-log design falls into — plus rate
-limiting and a cap on participants per room.
+**6. Productionise the rendezvous. — Done.** The proof worked and its merge was
+verified, but a room kept one envelope per (sender, recipient) pair forever. It
+now has both halves of a bound:
 
-**7. Teach the network layer to use it.** [rooms.js](../src/net/rooms.js) already
-computes which author rooms to be in; point its room set at contracts instead of
-[tracker-signaling.js](../src/net/tracker-signaling.js). The WebRTC transport
-([peer.js](../src/net/peer.js), [swarm.js](../src/net/swarm.js)) is unchanged —
-the sandbox probe showed data channels and STUN both work.
+*Caps, enforced in the contract.* Thirty-two peers per room and thirty-two
+directed messages, capped separately so a room cannot fill with offers and leave
+no slot for a hello — a room nobody new can enter — nor the reverse, a room where
+no handshake completes. One sender may hold four of the directed slots. When a
+group is full, the envelopes with the smallest `blake3(room ‖ sender ‖
+recipient)` stay: eviction by a total order on keys is a function of the union,
+where "keep the newest N" is the trap the log design falls into. The room is in
+the hash, so each room draws again, and a key ground out to win one room's
+lottery wins nothing in the next.
+
+*Expiry, from outside the state.* §11 — this is the part that had to be answered
+rather than written, and the answer is that a room does not forget, it **stops
+being that room**: the room id carries the half-hour it belongs to, so every
+topic moves to an empty contract on the hour and the half hour, and the one it
+left goes unsubscribed. Two measured dead ends are recorded there as tests
+rather than as paragraphs.
+
+*Rate limiting.* A contract cannot do it — it has no memory of earlier updates
+and may not read a clock — so what is enforceable there is the caps, and the
+pacing is the client's: a dozen publishes per topic, refilled one per ten
+seconds, which is several connections' worth and not an unbounded write loop
+([freenet-signaling.js](../src/net/freenet-signaling.js)).
+
+**7. Teach the network layer to use it. — Done.**
+[freenet-signaling.js](../src/net/freenet-signaling.js) presents the same
+discovery interface as [tracker-signaling.js](../src/net/tracker-signaling.js)
+and [local-signaling.js](../src/net/local-signaling.js) — `join`, `leave`,
+`stop`, `occupancy`, a `peer` event — so [network.js](../src/net/network.js)
+treats contracts as a third mechanism beside trackers and tabs, and
+[rooms.js](../src/net/rooms.js), the swarm and the transport are unchanged.
+Inside a container the "find peers over the internet" setting enables it instead
+of the trackers, which is one question either way, since there the trackers are
+not a compromise but unreachable.
+
+What it does: one socket to the node for every room; a fresh Ed25519 key per
+session rather than the profile's, because a room already says which author it
+is about and a long-lived signing key would tie every room a device joins
+together; one hello per room, since the contract holds it and a peer arriving
+later reads it out of the room's state. Either side may dial, as with a tracker,
+and when both dial at once the connection the smaller public key initiated is the
+one kept.
+
+Proven twice over: [test/freenet-signaling.test.js](../test/freenet-signaling.test.js)
+drives two instances against a stub node, and
+[test/e2e/freenet-rendezvous.js](../test/e2e/freenet-rendezvous.js) runs two
+copies of the whole app inside a container until each lists the other as a peer
+"via freenet" — which in there can only have come from a contract, since no
+tracker is reachable and two opaque origins cannot even reach each other over
+`BroadcastChannel`. It takes about a second.
 
 ### Phase 3 — the shell
 
 **8. A second build target — started, under Phase 1.** `npm run build:freenet`
 exists and does the three things that could not wait: it leaves out the app's own
 Content-Security-Policy (Phase 1 step 6 — without it the app cannot reach the
-node at all), it builds the store delegate beside the site, and it writes no
+node at all), it builds the two contracts beside the site (`npm run
+build:contracts`: the store delegate and the rendezvous), and it writes no
 service worker (the sandbox refuses to register one, and the worker plugin
 writes into `dist/`, so building for Freenet would otherwise rewrite the *web*
 build's worker). `base: './'` was already set for everyone. What is left is the
@@ -430,8 +481,14 @@ about not shipping what cannot work, rather than about making it work.
 **9. The update affordance.** No service worker means the existing "a new
 version is ready" path is gone. It has a direct replacement — see §7.3.
 
-**10. Say what is missing, in the interface.** No lock-screen notifications, no
-camera recording, and — until
+**10. Say what is missing, in the interface.** Also one thing that is *present*
+and unnamed: a peer introduced by a contract shows the raw word `freenet` on its
+badge, because the source labels are translated and this source has no label yet
+([StatusCards.jsx](../src/ui/pages/network/StatusCards.jsx)). The e2e asserts on
+that raw word, so whoever adds the label will be told to update it. The
+"internet" switch also still describes trackers, which inside a container is not
+what it does. Then: no lock-screen notifications, no camera recording, and —
+until
 [freenet-core#3050](https://github.com/freenet/freenet-core/issues/3050) —
 **no device linking**, because delegate secrets do not sync between devices.
 That last one is not a degraded feature, it is an absent one, and the Freenet
@@ -616,6 +673,14 @@ Four facts that shape everything else:
   the live one. Two publishes inside the same second collide and the second is
   refused — relevant to a retry loop, not to a human.
 - **There is no unpublish.** Nothing can be withdrawn, only superseded.
+- **The rendezvous contract's bytes are an address.** A room is
+  `blake3(blake3(rendezvous.wasm) ‖ room_id)`, and a Rust build is not
+  reproducible across toolchain versions, so a release that rebuilds the
+  contract with a different compiler moves every room — and its users meet only
+  each other. It is a release artifact to build once, publish, and pin, not
+  something to rebuild per release; `npm run build:contracts` is a convenience
+  for development, and a real deployment should ship the same bytes until it
+  means to move everybody at once (§11, [freenet/rendezvous/README.md](../freenet/rendezvous/README.md)).
 
 ### 7.2 How a new version reaches people
 
@@ -828,3 +893,68 @@ the bundler, not the author, decides chunk membership, the build now checks it:
 them imports a withheld chunk statically, naming both files and the consequence.
 A sharp failure at build time for a class of bug whose natural failure is
 silence a release later.
+
+Phase 2 added a fifth, which the same check caught the same way: the rendezvous
+imports `Emitter`, the entry imports `Emitter`, and asking the bundler for a
+named chunk makes it absorb whatever its modules share with the rest of the app
+— so `emitter.js` went into the withheld chunk and the entry imported it from
+there. The build refused to finish and named both files. The fix was to stop
+naming that chunk: left alone, the dynamic import in `network.js` gets a chunk
+named after its own module, which the precache rules already match, and a shared
+module pinned outside it stays outside it.
+
+---
+
+## 11. How a room forgets, and why that could not be a TTL
+
+A rendezvous has to forget. Left alone a room accumulates the session
+description of everyone who ever passed through, and a peer that left an hour
+ago is worse than no peer at all: somebody dials it and waits for a timeout.
+
+The obvious place to forget is inside the contract, and that is the one place it
+cannot go. Freenet requires a merge that is associative, commutative and
+idempotent, and runs its own verifier over it. Two designs were tried against
+that requirement before the third was adopted, and both are now tests in
+[freenet/rendezvous/src/lib.rs](../freenet/rendezvous/src/lib.rs) rather than
+paragraphs here, because a rejected design that is only written down is a design
+somebody re-proposes.
+
+**A clock in the merge.** A contract *can* read the host clock —
+`freenet_stdlib::time::now()` exists, which was itself a surprise — and the
+obvious use of it is to drop envelopes older than a TTL while merging. The
+trouble is not that such a merge picks a different winner in a different order;
+it does not. It is that the merge stops being a function of its inputs at all.
+The state it produces, lawful when produced, is a state the same contract
+rejects a few minutes later — one node refusing what another node's copy of the
+contract lawfully computed. `a_clock_in_the_merge_makes_the_contracts_own_output_illegal_later`.
+
+**Dated envelopes.** Keep the clock out and let each envelope carry the time its
+sender claims, dropping whatever is more than a TTL behind the newest date the
+state holds. That *is* a pure function of the state, and it converges. It also
+hands every peer a room-wipe: one envelope dated far enough ahead expires
+everybody else, and it is as validly signed as any other.
+`a_sender_declared_expiry_would_let_one_peer_empty_the_room`, which finishes by
+showing the same envelope costing nothing but its own slot under the caps that
+were adopted instead.
+
+**The epoch.** So the room forgets by being a different room. The room id is
+`blake3("the-social/rendezvous/v1/" ‖ epoch ‖ "/" ‖ topic)`, where the epoch is
+the current half hour, and the contract never knows. Every topic's peers move to
+an empty contract on the hour and the half hour; the one they left goes
+unsubscribed, and a contract nobody subscribes to is one the network lets go.
+The merge needed no change, and `fdev verify-merge` still runs it clean — 417
+cases now, with states that overfill a room and a transition into a full one.
+
+The cost is that peers must agree roughly on the time. They need only land in
+the same half hour, and for five minutes after a boundary each peer stays in the
+epoch it has just left, so a clock a few minutes out still meets everyone. A
+clock wrong by half an hour meets nobody. That is a real failure mode and a
+visible one: the app is alone in a room it can see is empty.
+
+One measured aside, recorded because it will matter to anyone writing a second
+Freenet contract: serde and ciborium write a byte vector as a CBOR **array of
+integers**, and most byte values cost two bytes that way. A full room is
+therefore about 1.2 MB rather than the 600 kB the payload arithmetic suggests
+(`a_full_room_stays_under_its_ceiling`). Halving it means CBOR byte strings on
+both sides of the wire, which is a change to the format rather than to a
+constant, and was left for a release that can afford to change a room's address.

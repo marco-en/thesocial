@@ -36,8 +36,12 @@ fdev verify-merge --wasm "$WASM" --params test/fixtures/params.bin \
   --state test/fixtures/s4.cbor \
   --state test/fixtures/s5_fork.cbor \
   --state test/fixtures/s6_all.cbor \
+  --state test/fixtures/s7_crowd_a.cbor \
+  --state test/fixtures/s8_crowd_b.cbor \
+  --state test/fixtures/s9_crowd_full.cbor \
   --transition test/fixtures/t1_base.cbor test/fixtures/t1_result.cbor \
   --transition test/fixtures/t2_base.cbor test/fixtures/t2_result.cbor \
+  --transition test/fixtures/t3_base.cbor test/fixtures/t3_result.cbor \
   --max-cases 2000 2>/dev/null | grep -E "case\(s\) run|held|violation|not checked"
 
 echo "==> page: build"

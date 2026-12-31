@@ -128,15 +128,17 @@ const DEFERRED_PREFIX = 'assets/video-encoder-';
 /**
  * Prefixes of files no installed copy of the web build ever needs.
  *
- * The Freenet store (src/core/freenet-kv.js, src/core/freenet-backend.js) is
- * loaded only when the page is served by a Freenet node as a web container, and
- * that build has no service worker at all — the sandbox refuses to register one
+ * Everything Freenet — the store (src/core/freenet-kv.js,
+ * src/core/freenet-backend.js) and the contract rendezvous
+ * (src/net/freenet-signaling.js and what it imports) — is loaded only when the
+ * page is served by a Freenet node as a web container, and that build has no
+ * service worker at all: the sandbox refuses to register one
  * (docs/FREENET.md §2.1). So unlike the video encoder, which is *deferred*
  * because it might be wanted later, this is simply not part of the web app: a
  * quarter of a megabyte that would otherwise be downloaded at install by
  * everyone, to be used by no one.
  */
-const NOT_PRECACHED_PREFIXES = ['assets/freenet-store-'];
+const NOT_PRECACHED_PREFIXES = ['assets/freenet-store-', 'assets/freenet-signaling-'];
 
 /** Files in dist/ that the service worker must not precache as part of a build. */
 const NOT_PRECACHED = new Set([
@@ -146,10 +148,11 @@ const NOT_PRECACHED = new Set([
   // The link preview card: 57 kB that only a crawler ever asks for. Precaching
   // it would make every install pay for a picture the app itself never shows.
   'social-preview.png',
-  // The store delegate, for the same reason as the chunk above: it is the
-  // Freenet build's storage, fetched by a node and by nothing else
-  // (npm run build:store, which is not part of npm run build).
+  // The two contracts, for the same reason as the chunk above: the Freenet
+  // build's storage and its rendezvous, fetched by a node and by nothing else
+  // (npm run build:contracts, which is not part of npm run build).
   'store.wasm',
+  'rendezvous.wasm',
 ]);
 
 /** Every file under `dir`, as paths relative to it, sorted. */
@@ -275,7 +278,23 @@ export default defineConfig({
           // the SDK they pull in go in one chunk, because they are wanted
           // together or not at all.
           if (/src\/core\/freenet-(kv|backend)\.js/.test(id)) return 'freenet-store';
+          // The rendezvous (src/net/freenet-signaling.js and what it imports)
+          // is deliberately *not* named here, although it is withheld from the
+          // precache too. A forced chunk absorbs whatever its modules share
+          // with the rest of the app — ask for one and `emitter.js`, which the
+          // entry also needs, is pulled into it, and then the entry statically
+          // imports a withheld file and the app stops starting offline
+          // (docs/FREENET.md §10). Left to the bundler, the dynamic import in
+          // network.js gets a chunk named after its module, which
+          // NOT_PRECACHED_PREFIXES matches, and shared modules stay out of it.
+          //
+          // That is also why this line exists: with the chunk unforced, the
+          // bundler honours an assignment that keeps `emitter.js` outside it.
+          // The build refuses to finish if any of that stops holding, which is
+          // how the arrangement was arrived at in the first place.
+          if (/src\/core\/emitter\.js/.test(id)) return 'shared';
           if (id.includes('node_modules/@freenetorg') || id.includes('node_modules/flatbuffers')) return 'freenet-store';
+          if (id.includes('node_modules/cborg')) return 'freenet-store';
           return undefined;
         },
       },

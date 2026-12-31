@@ -12,7 +12,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { decodeState, encodeState, opened, signedBytes } from '../web/src/envelope.js';
+// The app's codec, not the proof's copy of it: this is the test that keeps the
+// browser and the contract agreeing on the wire, so it has to be aimed at what
+// the app actually signs with (src/net/freenet-envelope.js).
+import { decodeState, encodeState, opened, signedBytes } from '../../../src/net/freenet-envelope.js';
 
 const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const read = (name) => new Uint8Array(readFileSync(path.join(fixtures, name)));

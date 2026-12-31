@@ -1,6 +1,12 @@
 // Wires discovery mechanisms to the swarm: creates peers, enforces the
 // connection limit, and hands every peer that opens to the swarm.
 //
+// There are three of them, and they are interchangeable here: WebTorrent
+// trackers over the internet, other tabs of this browser, and — where a Freenet
+// node is reachable — Freenet contracts (freenet-signaling.js), which do the
+// tracker's job without a tracker. Each presents join/leave/stop and a 'peer'
+// event, and nothing below this module knows which one introduced a peer.
+//
 // Tracker topics are the global room and per-author rooms (DESIGN.md §6):
 // `author:<id>` holds the author and everyone replicating their log. Each room
 // dials until it has enough peers serving it (the global room counts every
@@ -51,6 +57,8 @@ export class Network extends Emitter {
   #pairing = new Set(); // pairing topics being looked in
   #local = null;
   #tracker = null;
+  #freenet = null;
+  #freenetWasm = null;
 
   /**
    * @param {object}   options
@@ -64,6 +72,7 @@ export class Network extends Emitter {
    * @param {string}   [options.namespace]       separates networks (see DESIGN.md §14)
    * @param {string[]} [options.trackers]        WebTorrent tracker URLs
    * @param {object}   [options.trackerOptions]  passed to TrackerSignaling (tests)
+   * @param {Uint8Array} [options.rendezvousWasm]  the rendezvous contract, where Freenet is reachable
    */
   constructor({
     swarm,
@@ -76,6 +85,7 @@ export class Network extends Emitter {
     namespace = 'p2p-social/v1',
     trackers = DEFAULT_TRACKERS,
     trackerOptions = {},
+    rendezvousWasm = null,
   }) {
     super();
     this.#swarm = swarm;
@@ -88,6 +98,7 @@ export class Network extends Emitter {
     this.#namespace = namespace;
     this.#trackers = trackers;
     this.#trackerOptions = trackerOptions;
+    this.#freenetWasm = rendezvousWasm;
   }
 
   /**
@@ -115,6 +126,7 @@ export class Network extends Emitter {
     if (this.#rooms.has(author)) return;
     this.#rooms.add(author);
     this.#tracker?.join(authorTopic(author));
+    this.#freenet?.join(authorTopic(author));
     this.emit('status');
   }
 
@@ -122,6 +134,7 @@ export class Network extends Emitter {
   leaveRoom(author) {
     if (!this.#rooms.delete(author)) return;
     this.#tracker?.leave(authorTopic(author));
+    this.#freenet?.leave(authorTopic(author));
     this.emit('status');
   }
 
@@ -142,14 +155,16 @@ export class Network extends Emitter {
     if (!this.#pairing.has(topic)) {
       this.#pairing.add(topic);
       this.#tracker?.join(topic);
+      this.#freenet?.join(topic);
       this.#local?.join(topic);
     }
-    return this.internetEnabled || this.localEnabled;
+    return this.internetEnabled || this.localEnabled || this.freenetEnabled;
   }
 
   leavePairing(topic) {
     if (!this.#pairing.delete(topic)) return;
     this.#tracker?.leave(topic);
+    this.#freenet?.leave(topic);
     this.#local?.leave(topic);
   }
 
@@ -158,11 +173,18 @@ export class Network extends Emitter {
    * peers in it as the trackers report (null if unknown or internet is off).
    */
   rooms() {
-    return [...this.#rooms].map((author) => ({
-      author,
-      holders: this.#swarm.holders(author),
-      others: this.#tracker?.occupancy(authorTopic(author)) ?? null,
-    }));
+    return [...this.#rooms].map((author) => {
+      // Two mechanisms can each have an opinion about how many others are in a
+      // room, and neither sees the other's peers. The larger is the one that
+      // knows about more of them.
+      const counts = [this.#tracker?.occupancy(authorTopic(author)), this.#freenet?.occupancy(authorTopic(author))]
+        .filter((n) => n !== null && n !== undefined);
+      return {
+        author,
+        holders: this.#swarm.holders(author),
+        others: counts.length ? Math.max(...counts) : null,
+      };
+    });
   }
 
   #demand = (topic) => {
@@ -186,8 +208,18 @@ export class Network extends Emitter {
     return this.#local !== null;
   }
 
+  /** Whether peers are being looked for over the network, by whichever means. */
   get internetEnabled() {
-    return this.#tracker !== null;
+    return this.#tracker !== null || this.#freenet !== null;
+  }
+
+  get freenetEnabled() {
+    return this.#freenet !== null;
+  }
+
+  /** Whether this build carries the contract Freenet discovery needs. */
+  get freenetAvailable() {
+    return this.#freenetWasm !== null;
   }
 
   get trackers() {
@@ -201,14 +233,32 @@ export class Network extends Emitter {
     this.emit('status');
   }
 
-  /** Per-tracker connection state: [{ url, state, error }]. */
+  /**
+   * Per-tracker connection state: [{ url, state, error }]. With discovery
+   * through contracts it is the one connection to the node, in the same shape —
+   * what the interface is reporting is "the thing peers are being found
+   * through", and naming it is Phase 3's (docs/FREENET.md §6).
+   */
   trackerStatus() {
+    if (this.#freenetWasm) return this.freenetStatus();
     return this.#tracker?.status() ?? this.#trackers.map((url) => ({ url, state: 'off', error: null }));
   }
 
   // ------------------------------------------------------------ internet (WebTorrent trackers)
 
+  /**
+   * Find peers over the network. One question, two answers: through Freenet
+   * contracts where this build has them, and through the trackers everywhere
+   * else.
+   *
+   * The dispatch is here rather than at the caller because "find peers over the
+   * network" is the choice a person makes, and the mechanism is not. Inside a
+   * container the trackers are not a worse option but an impossible one — the
+   * shell refuses every socket but the node's — so offering the switch and then
+   * starting something that cannot work would be a switch that lies.
+   */
   enableInternet() {
+    if (this.#freenetWasm) return this.enableFreenet();
     if (this.#tracker) return;
     this.#tracker = new TrackerSignaling({
       ...this.#trackerOptions,
@@ -230,10 +280,58 @@ export class Network extends Emitter {
   }
 
   disableInternet() {
+    if (this.#freenetWasm) return this.disableFreenet();
     if (!this.#tracker) return;
     this.#tracker.stop();
     this.#tracker = null;
     this.emit('status');
+  }
+
+  // ------------------------------------------------------------ Freenet contracts
+
+  /**
+   * Find peers through Freenet contracts (docs/FREENET.md §5): the tracker's
+   * job, done by the network the app is being served from.
+   *
+   * Async only because the signing identity is generated here — a fresh key
+   * per session, not the profile's (see freenet-signaling.js). Returns false
+   * when this build carries no contract to address rooms with.
+   */
+  async enableFreenet() {
+    if (this.#freenet) return true;
+    if (!this.#freenetWasm) return false;
+    const { FreenetSignaling, sessionIdentity } = await import('./freenet-signaling.js');
+    const identity = await sessionIdentity();
+    if (this.#freenet) return true; // enabled while we were generating a key
+    this.#freenet = new FreenetSignaling({
+      wasm: this.#freenetWasm,
+      identity,
+      createPeer: ({ initiator }) => this.#createPeer({ initiator }),
+      canConnect: this.canConnect,
+      demand: this.#demand,
+      makeRoom: this.#makeRoom,
+      separate: isPairingTopic,
+      namespace: this.#namespace,
+    });
+    this.#freenet.on('peer', (peer, topic) => this.#adopt(peer, 'freenet', topic));
+    this.#freenet.on('status', () => this.emit('status'));
+    if (this.#joinGlobal) this.#freenet.join(GLOBAL_TOPIC);
+    for (const author of this.#rooms) this.#freenet.join(authorTopic(author));
+    for (const topic of this.#pairing) this.#freenet.join(topic);
+    this.emit('status');
+    return true;
+  }
+
+  disableFreenet() {
+    if (!this.#freenet) return;
+    this.#freenet.stop();
+    this.#freenet = null;
+    this.emit('status');
+  }
+
+  /** The node connection's state: [{ url, state, error }], as trackerStatus() is shaped. */
+  freenetStatus() {
+    return this.#freenet?.status() ?? [];
   }
 
   // ------------------------------------------------------------ tabs (BroadcastChannel)
@@ -300,6 +398,7 @@ export class Network extends Emitter {
 
   stop() {
     this.disableInternet();
+    this.disableFreenet();
     this.disableLocal();
     for (const peer of [...this.#pending]) peer.close();
   }

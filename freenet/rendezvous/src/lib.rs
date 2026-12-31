@@ -65,6 +65,24 @@ const DOMAIN: &[u8] = b"the-social/rendezvous/v1";
 /// state is a peer that may fill a stranger's disk.
 const MAX_PAYLOAD: usize = 16 * 1024;
 
+/// How many peers one room will carry at once, and how many directed messages
+/// each of them may have in flight. Together with `MAX_PAYLOAD` these bound a
+/// room: at most `MAX_BROADCAST + MAX_DIRECTED` envelopes, and under 1.5 MiB
+/// serialized — twice the payload arithmetic, because serde writes a byte
+/// vector as a CBOR array of integers and most byte values cost two bytes that
+/// way (`a_full_room_stays_under_its_ceiling` measures it).
+///
+/// The two tiers are capped separately on purpose. One shared cap would let a
+/// room fill with offers and answers and leave no slot for a hello, which is a
+/// room that nobody new can enter; or fill with hellos and leave no slot for an
+/// answer, which is a room where no handshake completes.
+const MAX_BROADCAST: usize = 32;
+const MAX_DIRECTED: usize = 32;
+/// Directed messages one sender may hold. The room's own target is two peers
+/// per room ([src/net/network.js](../../../src/net/network.js)), so four is
+/// room to spare, and it stops one peer from taking the directed half alone.
+const MAX_DIRECTED_PER_SENDER: usize = 4;
+
 /// One peer's current message to one other peer (or to the room).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Envelope {
@@ -141,6 +159,36 @@ impl Envelope {
     fn cmp_order(&self, other: &Self) -> Ordering {
         self.seq.cmp(&other.seq).then_with(|| self.id().cmp(&other.id()))
     }
+
+    /// Where this envelope stands in the queue for a slot, when a room is full.
+    ///
+    /// It is a hash of the envelope's *key*, not of its contents, so every
+    /// envelope a pair ever exchanges queues in the same place and a sender
+    /// cannot improve its position by rewriting its payload. The room is in the
+    /// hash, so the draw is redone for every room — and since a room id carries
+    /// the epoch (`src/net/freenet-room.js`), a key ground out to win one room's
+    /// lottery wins nothing half an hour later.
+    ///
+    /// Eviction has to be by a total order on keys, and may not be by
+    /// recency: "keep the newest N" is not a function of the union, which is
+    /// the trap the log design falls into (see the module header). "Keep the N
+    /// smallest" is, because anything dropped for being larger than N others
+    /// stays larger than N others when more is merged in.
+    fn evict_key(&self, room: &[u8]) -> [u8; 32] {
+        let mut h = Sha256::new();
+        h.update(DOMAIN);
+        h.update(b"/evict");
+        h.update(room);
+        h.update(self.from);
+        match &self.to {
+            None => h.update([0u8]),
+            Some(to) => {
+                h.update([1u8]);
+                h.update(to);
+            }
+        }
+        h.finalize().into()
+    }
 }
 
 /// The state: one envelope per (sender, recipient).
@@ -171,15 +219,77 @@ impl Rendezvous {
         Ok(out)
     }
 
-    /// Put the envelopes in the one order this contract considers canonical.
-    fn canonicalize(&mut self) {
+    /// Put the envelopes in the one order this contract considers canonical,
+    /// and drop whatever does not fit in the room.
+    fn canonicalize(&mut self, room: &[u8]) {
+        // One envelope per key: the maximum under `cmp_order`. `merge` has
+        // already settled this for anything it put here, so the dedup only
+        // matters for a state assembled from a list — sorting the run
+        // *descending* by `cmp_order` is what makes `dedup_by`, which keeps the
+        // first of each run, keep the same envelope the merge would have.
         self.envelopes.sort_by(|a, b| {
             a.from
                 .cmp(&b.from)
                 .then_with(|| a.to.cmp(&b.to))
-                .then_with(|| a.cmp_order(b))
+                .then_with(|| b.cmp_order(a))
         });
         self.envelopes.dedup_by(|a, b| a.key() == b.key());
+
+        self.prune(room);
+
+        // The byte-canonical order, which is what peers compare.
+        self.envelopes.sort_by(|a, b| a.from.cmp(&b.from).then_with(|| a.to.cmp(&b.to)));
+    }
+
+    /// Enforce the room's caps: the smallest `n` eviction keys of each group
+    /// stay, the rest go.
+    ///
+    /// Three passes, each of the same shape, and each a function of the set
+    /// rather than of the order it arrived in. They compose for the reason any
+    /// one of them works: a dropped envelope had `n` of its own group ahead of
+    /// it, and merging more in can only replace one of those `n` with something
+    /// smaller still — so nothing ever comes back.
+    fn prune(&mut self, room: &[u8]) {
+        Self::keep_smallest(&mut self.envelopes, room, MAX_DIRECTED_PER_SENDER, |e| {
+            e.to.is_some().then_some(e.from)
+        });
+        Self::keep_smallest(&mut self.envelopes, room, MAX_DIRECTED, |e| e.to.is_some().then_some([0u8; 32]));
+        Self::keep_smallest(&mut self.envelopes, room, MAX_BROADCAST, |e| e.to.is_none().then_some([0u8; 32]));
+    }
+
+    /// Within each group `group_of` names, keep the `n` envelopes with the
+    /// smallest eviction key. Envelopes the function returns `None` for are
+    /// in no group and are left alone.
+    fn keep_smallest(
+        envelopes: &mut Vec<Envelope>,
+        room: &[u8],
+        n: usize,
+        group_of: impl Fn(&Envelope) -> Option<[u8; 32]>,
+    ) {
+        if envelopes.len() <= n {
+            return; // no group can be over the cap
+        }
+        // Rank within the group, computed against the whole set so the answer
+        // does not depend on the vector's current order.
+        let keyed: Vec<(Option<[u8; 32]>, [u8; 32])> = envelopes
+            .iter()
+            .map(|e| (group_of(e), e.evict_key(room)))
+            .collect();
+        let mut keep = Vec::with_capacity(envelopes.len());
+        for (group, evict) in &keyed {
+            keep.push(match group {
+                None => true,
+                Some(g) => {
+                    keyed
+                        .iter()
+                        .filter(|(other, key)| other.as_ref() == Some(g) && key < evict)
+                        .count()
+                        < n
+                }
+            });
+        }
+        let mut iter = keep.into_iter();
+        envelopes.retain(|_| iter.next().unwrap_or(true));
     }
 
     /// The join. Per-key maximum under `cmp_order`: associative, commutative
@@ -199,7 +309,7 @@ impl Rendezvous {
                 None => self.envelopes.push(incoming),
             }
         }
-        self.canonicalize();
+        self.canonicalize(room);
     }
 
     /// Build a state the way the contract itself would: join the envelopes
@@ -211,13 +321,15 @@ impl Rendezvous {
         state
     }
 
+    /// A state is valid exactly when it is what this contract's own merge
+    /// would have produced from the envelopes it contains.
+    ///
+    /// That one equality is every check at once — each envelope signed, one per
+    /// key, the caps respected, the bytes in canonical order — and it cannot
+    /// drift from the merge the way a hand-written list of conditions does. The
+    /// cost is a signature check per envelope, which `verify` was doing anyway.
     fn valid(&self, room: &[u8]) -> bool {
-        // One envelope per key, every one of them signed.
-        let mut keys: Vec<_> = self.envelopes.iter().map(|e| e.key()).collect();
-        let before = keys.len();
-        keys.sort();
-        keys.dedup();
-        keys.len() == before && self.envelopes.iter().all(|e| e.verify(room))
+        *self == Self::assembled(self.envelopes.clone(), room)
     }
 }
 
@@ -451,6 +563,174 @@ mod tests {
         let summary = Summary::of(&s);
         let missing: Vec<_> = s.envelopes.iter().filter(|e| !summary.holds(e)).collect();
         assert!(missing.is_empty(), "a peer holding everything was told it was missing something");
+    }
+
+    /// Peers are generated rather than listed: filling a room by hand is how a
+    /// cap gets tested at 64 and never at 65.
+    fn peers(n: u8) -> Vec<SigningKey> {
+        (0..n).map(|i| SigningKey::from_bytes(&[i.wrapping_add(17); 32])).collect()
+    }
+
+    #[test]
+    fn a_full_room_keeps_the_same_peers_whatever_order_they_arrived_in() {
+        let crowd = peers(MAX_BROADCAST as u8 + 20);
+        let hellos: Vec<Envelope> = crowd.iter().map(|sk| envelope(sk, None, 1, b"hello")).collect();
+
+        let forwards = state(hellos.clone());
+        let mut backwards = hellos.clone();
+        backwards.reverse();
+        let backwards = state(backwards);
+
+        assert_eq!(forwards.envelopes.len(), MAX_BROADCAST, "the room cap was not applied");
+        assert_eq!(forwards, backwards, "a full room admitted a different set depending on arrival order");
+
+        // And arriving one at a time reaches the same room as arriving at once,
+        // which is the property a cap is easiest to get wrong about.
+        let mut trickle = Rendezvous::default();
+        for hello in &hellos {
+            trickle.merge(Rendezvous { envelopes: vec![hello.clone()] }, &ROOM);
+        }
+        assert_eq!(trickle, forwards, "a room filled one peer at a time differs from one filled at once");
+    }
+
+    #[test]
+    fn a_dropped_peer_does_not_come_back_when_an_old_state_is_merged_in() {
+        let crowd = peers(MAX_BROADCAST as u8 + 10);
+        let hellos: Vec<Envelope> = crowd.iter().map(|sk| envelope(sk, None, 1, b"hello")).collect();
+        let full = state(hellos.clone());
+        let dropped: Vec<&Envelope> = hellos.iter().filter(|e| !full.envelopes.contains(e)).collect();
+        assert!(!dropped.is_empty(), "nothing was dropped, so there is nothing to test");
+
+        // A peer who still holds the old small state sends it back.
+        let early = state(vec![dropped[0].clone()]);
+        assert_eq!(merged(&full, &early), full, "an evicted envelope was resurrected by an older state");
+        assert_eq!(merged(&early, &full), full, "and in the other order too");
+    }
+
+    #[test]
+    fn one_sender_cannot_take_the_directed_half_of_a_room() {
+        let alice = SigningKey::from_bytes(&[1; 32]);
+        let targets = peers(MAX_DIRECTED as u8);
+        let flood: Vec<Envelope> = targets
+            .iter()
+            .map(|sk| envelope(&alice, Some(sk.verifying_key().to_bytes()), 1, b"offer"))
+            .collect();
+        let s = state(flood);
+        assert_eq!(s.envelopes.len(), MAX_DIRECTED_PER_SENDER, "one sender held more than its share");
+    }
+
+    #[test]
+    fn a_crowd_of_hellos_cannot_push_out_an_answer() {
+        let alice = SigningKey::from_bytes(&[1; 32]);
+        let bob = SigningKey::from_bytes(&[2; 32]);
+        let a = alice.verifying_key().to_bytes();
+        let answer = envelope(&bob, Some(a), 1, b"answer");
+
+        let mut all = vec![answer.clone()];
+        all.extend(peers(MAX_BROADCAST as u8 + 30).iter().map(|sk| envelope(sk, None, 1, b"hello")));
+        let s = state(all);
+
+        assert!(s.envelopes.contains(&answer), "a handshake in flight was evicted by newcomers");
+        assert_eq!(
+            s.envelopes.iter().filter(|e| e.to.is_none()).count(),
+            MAX_BROADCAST,
+            "the broadcast cap was not applied"
+        );
+    }
+
+    #[test]
+    fn an_over_full_state_is_refused() {
+        let crowd = peers(MAX_BROADCAST as u8 + 5);
+        let hellos: Vec<Envelope> = crowd.iter().map(|sk| envelope(sk, None, 1, b"hello")).collect();
+        let stuffed = Rendezvous { envelopes: hellos };
+        assert!(!stuffed.valid(&ROOM), "a state over the room cap was accepted");
+        assert!(state(stuffed.envelopes).valid(&ROOM), "the pruned state was not accepted");
+    }
+
+    /// Why expiry is not in here, part one, as a test rather than a paragraph.
+    ///
+    /// A contract *can* read the host clock: `freenet_stdlib::time::now()`
+    /// exists, and the obvious use of it is to drop envelopes older than a TTL
+    /// while merging. The trouble is not that such a merge picks a different
+    /// winner in a different order — it does not — but that it is not a
+    /// function of its inputs at all. Here the merge's own output, perfectly
+    /// legal when it was produced, is a state the same contract rejects later.
+    /// On the network that is one node refusing what another node's copy of the
+    /// contract lawfully computed.
+    #[test]
+    fn a_clock_in_the_merge_makes_the_contracts_own_output_illegal_later() {
+        const TTL: u64 = 10;
+        // `seq` read as a timestamp, which is what a dated envelope would carry.
+        let expired_at = |state: &Rendezvous, now: u64| state.envelopes.iter().any(|e| now.saturating_sub(e.seq) > TTL);
+
+        let alice = SigningKey::from_bytes(&[1; 32]);
+        let bob = SigningKey::from_bytes(&[2; 32]);
+        let at_five = merged(&state(vec![envelope(&alice, None, 5, b"hello")]), &state(vec![envelope(&bob, None, 5, b"hello")]));
+
+        assert!(!expired_at(&at_five, 5), "the merge produced a state that was already expired");
+        assert!(expired_at(&at_five, 100), "nothing expired, so there is nothing to demonstrate");
+        // Same state, same contract, two answers to "is this legal?" — with
+        // nothing between them but the clock.
+    }
+
+    /// Why expiry is not in here, part two.
+    ///
+    /// Keep the clock out of the merge and date the envelopes instead — each
+    /// one carries the time its sender claims, and the state drops whatever is
+    /// more than a TTL behind the newest date it holds. That *is* a pure
+    /// function of the state, and it does converge. It also hands every peer a
+    /// room-wipe: one envelope dated far enough ahead expires everyone else.
+    #[test]
+    fn a_sender_declared_expiry_would_let_one_peer_empty_the_room() {
+        const TTL: u64 = 10;
+        fn prune(state: &mut Rendezvous) {
+            let newest = state.envelopes.iter().map(|e| e.seq).max().unwrap_or(0);
+            state.envelopes.retain(|e| newest.saturating_sub(e.seq) <= TTL);
+        }
+
+        let crowd = peers(8);
+        let mut room = state(crowd.iter().map(|sk| envelope(sk, None, 5, b"hello")).collect());
+        prune(&mut room);
+        assert_eq!(room.envelopes.len(), 8, "the room should be intact before the attack");
+
+        let vandal = SigningKey::from_bytes(&[99; 32]);
+        room.merge(Rendezvous { envelopes: vec![envelope(&vandal, None, u64::MAX, b"the end of time")] }, &ROOM);
+        prune(&mut room);
+        assert_eq!(room.envelopes.len(), 1, "a dated room survived a far-future envelope");
+
+        // The caps this contract does use cannot be aimed: the same envelope,
+        // merged into the same room, costs at most the one slot it occupies.
+        let mut capped = state(crowd.iter().map(|sk| envelope(sk, None, 5, b"hello")).collect());
+        capped.merge(Rendezvous { envelopes: vec![envelope(&vandal, None, u64::MAX, b"the end of time")] }, &ROOM);
+        assert_eq!(capped.envelopes.len(), 9, "an envelope cost somebody else their slot");
+    }
+
+    /// The caps bound a count; what a node has to hold is bytes. This is the
+    /// arithmetic in the header of `MAX_BROADCAST`, checked rather than
+    /// asserted — and checked at the ceiling, since a full room with toy
+    /// payloads says nothing about a full room with real ones.
+    ///
+    /// It came out at twice the obvious figure, which is where the note about
+    /// serde's byte encoding comes from: a payload byte over 0x17 is written as
+    /// two. Halving it means CBOR byte strings on both sides of the wire, and
+    /// that is a change to the format rather than to a constant.
+    #[test]
+    fn a_full_room_stays_under_its_ceiling() {
+        let sdp = vec![b'x'; MAX_PAYLOAD];
+        let crowd = peers(MAX_BROADCAST as u8 + 8);
+        let mut all: Vec<Envelope> = crowd.iter().map(|sk| envelope(sk, None, 1, &sdp)).collect();
+        let alice = SigningKey::from_bytes(&[1; 32]);
+        all.extend(
+            crowd
+                .iter()
+                .take(MAX_DIRECTED_PER_SENDER + 4)
+                .map(|sk| envelope(&alice, Some(sk.verifying_key().to_bytes()), 1, &sdp)),
+        );
+        let s = state(all);
+        assert_eq!(s.envelopes.len(), MAX_BROADCAST + MAX_DIRECTED_PER_SENDER);
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&s, &mut bytes).unwrap();
+        assert!(bytes.len() < 3 * 512 * 1024, "a full room serialized to {} bytes", bytes.len());
     }
 
     #[test]

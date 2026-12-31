@@ -83,7 +83,7 @@ async function main() {
   say(`me: ${report.me}`);
 
   const rv = new Rendezvous({ wasm, topic, identity, log: say });
-  report.room = hex(roomId(`the-social/rendezvous/v1/${topic}`).slice(0, 6));
+  report.room = hex(roomId(topic));
   report.contractKey = rv.contractKey;
   say(`room contract: ${rv.contractKey}`);
 

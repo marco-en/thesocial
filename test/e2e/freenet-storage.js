@@ -24,44 +24,12 @@
 // the Rust toolchain, and a test that cannot run should say so.
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtemp, rm, mkdir } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 
-import { sleep } from '../../scripts/lib/chrome.js';
+import { COLLECT_ERRORS, freenetUnavailable, steps, withFreenetNode } from './freenet-node.js';
 
 const WS_PORT = 7526;
 const KEY_NAME = 'the-social-e2e-storage';
-const ROOT = path.resolve(import.meta.dirname, '../..');
 const POST_TEXT = 'Posted inside Freenet, kept in the node.';
-
-/**
- * Installed in every frame before its own scripts, so that an error thrown
- * inside the sandbox is still readable from outside it: the tab's own error
- * collector sees nothing that happens in a target it is not attached to.
- */
-const COLLECT_ERRORS = `
-  window.__errors = [];
-  window.addEventListener('error', (e) => window.__errors.push(String(e.message)));
-  window.addEventListener('unhandledrejection', (e) => window.__errors.push(String(e.reason && e.reason.message ? e.reason.message : e.reason)));
-`;
-
-const run = (cmd, args, opts = {}) =>
-  new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts });
-    let out = '';
-    p.stdout.on('data', (d) => (out += d));
-    p.stderr.on('data', (d) => (out += d));
-    p.once('error', reject);
-    p.once('exit', (code) => (code === 0 ? resolve(out) : reject(new Error(`${cmd} exited ${code}:\n${out}`))));
-  });
-
-const onPath = (cmd) =>
-  run('sh', ['-c', `command -v ${cmd}`])
-    .then(() => true)
-    .catch(() => false);
 
 const postExpr = (inner = '') =>
   `[...document.querySelectorAll('.post')].find((p) => p.querySelector('.post-text')?.textContent === ${JSON.stringify(POST_TEXT)})${inner}`;
@@ -113,110 +81,50 @@ async function visit(page) {
  * @param note    called with a line when the scenario is skipped
  */
 export async function runFreenetStorage({ chrome, note = console.log }) {
-  const results = [];
-  const step = async (name, fn) => {
-    const started = Date.now();
-    try {
-      await fn();
-      results.push({ name, ok: true, ms: Date.now() - started });
-    } catch (err) {
-      results.push({ name, ok: false, error: err.message });
-    }
-  };
-
-  if (!(await onPath('freenet')) || !(await onPath('fdev'))) {
-    note('skipped the Freenet store: `freenet` and `fdev` are not on PATH');
-    return results;
-  }
-  // The Freenet build, not the web one: inside a container the app must not
-  // carry its own Content-Security-Policy, or it refuses the node's injected
-  // WebSocket shim and can never reach the store (vite.config.js FOR_FREENET).
-  const dist = path.join(ROOT, 'dist-freenet');
-  if (!existsSync(path.join(dist, 'store.wasm'))) {
-    note('skipped the Freenet store: dist-freenet/ is missing (npm run build:freenet)');
+  const { results, step } = steps();
+  const why = await freenetUnavailable();
+  if (why) {
+    note(`skipped the Freenet store: ${why}`);
     return results;
   }
 
-  const tmp = await mkdtemp(path.join(os.tmpdir(), 'the-social-freenet-'));
-  const dirs = { config: path.join(tmp, 'config'), data: path.join(tmp, 'data'), log: path.join(tmp, 'log') };
-  for (const d of Object.values(dirs)) await mkdir(d, { recursive: true });
-  const env = { ...process.env, CONFIG_DIR: dirs.config, PATH: `${process.env.HOME}/.cargo/bin:${process.env.PATH}` };
-
-  let node;
   let page;
   try {
-    // Its own port and directories, so an installed network node is untouched.
-    node = spawn(
-      'freenet',
-      ['local', '--ws-api-port', String(WS_PORT), '--config-dir', dirs.config, '--data-dir', dirs.data, '--log-dir', dirs.log],
-      { stdio: ['ignore', 'pipe', 'pipe'], env },
-    );
-    node.stdout.on('data', () => {});
-    node.stderr.on('data', () => {});
+    await withFreenetNode({ port: WS_PORT, keyName: KEY_NAME }, async ({ url }) => {
+      page = await chrome.openPage(`${url}?lang=en`, { frames: true, before: COLLECT_ERRORS });
+      const first = await visit(page);
 
-    const deadline = Date.now() + 60_000;
-    for (;;) {
-      if (Date.now() > deadline) throw new Error('the node did not start listening');
-      try {
-        await fetch(`http://127.0.0.1:${WS_PORT}/`);
-        break;
-      } catch {
-        await sleep(300);
-      }
-    }
+      await step('the app starts inside a Freenet container, with no IndexedDB and no Web Locks', () => {
+        assert.equal(first.fatal, null, `the app showed a failure page: ${first.fatal}`);
+      });
 
-    try {
-      await run('fdev', ['website', 'init', KEY_NAME], { env });
-    } catch (e) {
-      if (!/exists/i.test(String(e))) throw e;
-    }
-    const published = await run('fdev', ['-p', String(WS_PORT), 'website', 'publish', dist, '--key', KEY_NAME], { env }).catch(
-      async (e) => {
-        if (/already|version/i.test(String(e))) return run('fdev', ['-p', String(WS_PORT), 'website', 'update', dist, '--key', KEY_NAME], { env });
-        throw e;
-      },
-    );
-    const siteKey = published.match(/contract\/web\/([1-9A-HJ-NP-Za-km-z]+)/)?.[1];
-    if (!siteKey) throw new Error(`could not read the site key from:\n${published}`);
-    const url = `http://127.0.0.1:${WS_PORT}/v1/contract/web/${siteKey}/?lang=en`;
+      await step('a first visit has no identity, and makes one', () => {
+        assert.equal(first.onboarded, true, 'the first visit should have been shown the welcome form');
+        assert.equal(first.postWasAlreadyThere, false, 'nothing should have been in the feed yet');
+      });
 
-    page = await chrome.openPage(url, { frames: true, before: COLLECT_ERRORS });
-    const first = await visit(page);
+      await step('nothing is thrown about storage on the way', () => {
+        const storage = first.errors.filter((e) => /IndexedDB|IDBFactory|SecurityError|NotSupportedError|navigator\.locks/i.test(e));
+        assert.deepEqual(storage, [], 'the Freenet build should never reach for IndexedDB');
+      });
 
-    await step('the app starts inside a Freenet container, with no IndexedDB and no Web Locks', () => {
-      assert.equal(first.fatal, null, `the app showed a failure page: ${first.fatal}`);
-    });
+      // The whole claim, in one action: throw the page away and open it again.
+      await page.reload();
+      const second = await visit(page);
 
-    await step('a first visit has no identity, and makes one', () => {
-      assert.equal(first.onboarded, true, 'the first visit should have been shown the welcome form');
-      assert.equal(first.postWasAlreadyThere, false, 'nothing should have been in the feed yet');
-    });
+      await step('after a reload the identity is still there: no welcome form', () => {
+        assert.equal(second.fatal, null, `the app showed a failure page on reload: ${second.fatal}`);
+        assert.equal(second.onboarded, false, 'a reload should not ask who you are again');
+      });
 
-    await step('nothing is thrown about storage on the way', () => {
-      const storage = first.errors.filter((e) => /IndexedDB|IDBFactory|SecurityError|NotSupportedError|navigator\.locks/i.test(e));
-      assert.deepEqual(storage, [], 'the Freenet build should never reach for IndexedDB');
-    });
-
-    // The whole claim, in one action: throw the page away and open it again.
-    await page.reload();
-    const second = await visit(page);
-
-    await step('after a reload the identity is still there: no welcome form', () => {
-      assert.equal(second.fatal, null, `the app showed a failure page on reload: ${second.fatal}`);
-      assert.equal(second.onboarded, false, 'a reload should not ask who you are again');
-    });
-
-    await step('after a reload the post is still there: the log came back out of the node', () => {
-      assert.equal(second.postWasAlreadyThere, true, 'the post should have been in the feed without being made again');
+      await step('after a reload the post is still there: the log came back out of the node', () => {
+        assert.equal(second.postWasAlreadyThere, true, 'the post should have been in the feed without being made again');
+      });
     });
   } catch (err) {
     results.push({ name: 'the Freenet store scenario', ok: false, error: err.message });
   } finally {
     await page?.close?.().catch?.(() => {});
-    node?.kill('SIGTERM');
-    await sleep(500);
-    node?.kill('SIGKILL');
-    await rm(tmp, { recursive: true, force: true }).catch(() => {});
   }
 
   return results;

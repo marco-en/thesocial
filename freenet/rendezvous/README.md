@@ -1,8 +1,15 @@
 # Rendezvous: WebRTC signaling through a Freenet contract
 
-**Status: proven.** Two browsers meet in a Freenet contract and end up talking
-directly over a WebRTC data channel, with no tracker and nothing of ours in
-between. `./build.sh` builds it and runs the proof.
+**Status: proven, and in use.** Two browsers meet in a Freenet contract and end
+up talking directly over a WebRTC data channel, with no tracker and nothing of
+ours in between. `./build.sh` builds it and runs the proof.
+
+The app does this for real since docs/FREENET.md §6 Phase 2: this contract is
+what a Freenet build of The Social finds its peers through, and the client that
+drives it is [src/net/freenet-signaling.js](../../src/net/freenet-signaling.js).
+What is still *proof* here is the page under `web/` and the two-browser run —
+kept because it is the smallest thing that demonstrates the claim, and because
+it exercises the contract without the app around it.
 
 ---
 
@@ -27,11 +34,13 @@ Freenet, it can be *removed*, for anyone who runs a node, on the open web too.
 
 | Claim | How it was checked | Result |
 |---|---|---|
-| The merge obeys the laws the network requires | `fdev verify-merge` — the network's own verifier | **245 cases, 0 violations** |
-| A fork converges whichever way it arrives | `cargo test` | 8 tests pass |
+| The merge obeys the laws the network requires | `fdev verify-merge` — the network's own verifier | **417 cases, 0 violations** |
+| A fork converges whichever way it arrives | `cargo test` | 16 tests pass |
+| A full room admits the same peers in any order | `cargo test`, and overfull states in the verifier's corpus | holds |
 | The browser and the contract agree on the wire | `node --test` against Rust-generated fixtures | 9 tests pass |
 | A browser derives a room's contract key unaided | checked against `fdev get-contract-id` | identical |
 | Two browsers meet and talk, with no tracker | `node test/proof.mjs` | **PASS**, 3 runs |
+| *The app itself* meets itself, in a container | [test/e2e/freenet-rendezvous.js](../../test/e2e/freenet-rendezvous.js) | **PASS**, ~1.2 s |
 
 The proof's own output:
 
@@ -64,9 +73,12 @@ told it — the same property an info-hash gives a tracker swarm, and the reason
 this can replace one:
 
 ```
-room    = blake3("the-social/rendezvous/v1/" || topic)
+room     = blake3("the-social/rendezvous/v1/" || epoch || "/" || topic)
 instance = blake3(blake3(contract.wasm) || room)
 ```
+
+The `epoch` is the current half hour, and it is how a room expires: see
+[Bounding a room](#bounding-a-room) below.
 
 Peers put signed envelopes in the room and subscribe to it. An envelope carries
 an opaque payload — the contract never reads a session description — with a
@@ -99,18 +111,68 @@ between two envelopes sharing a `(from, to, seq)` — a signer misbehaving. With
 it the merge would depend on arrival order in exactly the case that most needs
 to converge.
 
+### Bounding a room
+
+A rendezvous has to forget: a peer that left an hour ago is worse than no peer
+at all, because somebody dials it and waits for a timeout. Both halves of the
+bound are deliberate, and one of them is deliberately *not* in the contract.
+
+**Caps, in the contract.** Thirty-two peers per room and thirty-two directed
+messages, capped separately — one shared cap lets a room fill with offers and
+leave no slot for a hello, which is a room nobody new can enter, or the reverse,
+a room where no handshake completes. One sender may hold four directed slots.
+When a group is full the envelopes with the smallest `blake3(room ‖ sender ‖
+recipient)` stay: eviction by a total order on *keys* is a function of the
+union, where "keep the newest N" is not, which is the trap the log design falls
+into. The room is in the hash, so every room draws again and a key ground out to
+win one room's lottery wins nothing in the next. A full room is at most 36
+envelopes and about 1.2 MB.
+
+**Expiry, from outside the state.** The room id carries the half hour it belongs
+to, so a topic's peers move to an empty contract twice an hour and the one they
+left goes unsubscribed. The contract never knows, and the merge needed no change
+for it.
+
+That was the third design tried. A clock in the merge — `freenet_stdlib::time`
+exists — makes the merge stop being a function of its inputs: the state it
+produces, lawful when produced, is one the same contract rejects minutes later.
+Dated envelopes keep the merge pure and converge, and hand every peer a
+room-wipe, since one envelope dated far enough ahead expires everybody else.
+Both are `cargo test` cases here rather than paragraphs, because a rejected
+design that is only written down is a design somebody re-proposes:
+`a_clock_in_the_merge_makes_the_contracts_own_output_illegal_later` and
+`a_sender_declared_expiry_would_let_one_peer_empty_the_room`.
+
+**Rate limiting is the client's.** A contract has no memory of earlier updates
+and may not read a clock, so it cannot pace anybody; what it can do is cap. The
+app's side allows a dozen publishes per topic, refilled one per ten seconds
+([src/net/freenet-signaling.js](../../src/net/freenet-signaling.js)).
+
 ## Layout
 
 | Path | What it is |
 |---|---|
-| [src/lib.rs](src/lib.rs) | The contract: envelopes, the join, the four entry points |
+| [src/lib.rs](src/lib.rs) | The contract: envelopes, the join, the caps, the four entry points |
 | [examples/gen_states.rs](examples/gen_states.rs) | Writes the signed fixtures the verifier replays |
-| [web/src/envelope.js](web/src/envelope.js) | Signing, verifying, and the CBOR the contract reads |
-| [web/src/rendezvous.js](web/src/rendezvous.js) | Deriving a room, joining it, publishing, subscribing |
-| [web/src/main.js](web/src/main.js) | The proof scenario: hello, offer, answer, data channel |
 | [test/proof.mjs](test/proof.mjs) | The end-to-end run: a node, a published page, two tabs |
+| [web/src/main.js](web/src/main.js) | The proof scenario: hello, offer, answer, data channel |
+| [web/src/rendezvous.js](web/src/rendezvous.js) | Joining one room, publishing, subscribing |
 | [test/api-behaviour.md](test/api-behaviour.md) | **Four client-API behaviours that cost real time** |
 | [test/fixtures/](test/fixtures/) | States written by the Rust side, read by the JS tests |
+
+Two modules the proof used now live in the app, and the proof imports them from
+there — the wire format and the key derivation have to agree with this contract
+exactly, and two copies of a thing that must agree exactly is how it stops
+agreeing:
+
+| Path | What it is |
+|---|---|
+| [src/net/freenet-envelope.js](../../src/net/freenet-envelope.js) | Signing, verifying, and the CBOR the contract reads |
+| [src/net/freenet-room.js](../../src/net/freenet-room.js) | Deriving a room's id and contract key, and the epoch |
+| [src/net/freenet-signaling.js](../../src/net/freenet-signaling.js) | The app's discovery mechanism built on all of it |
+
+So `test/wire.test.js` tests the app's codec, not a copy of it, and the proof
+addresses the rooms the app addresses.
 
 ## Running it
 
@@ -152,8 +214,7 @@ is what the open question was. It does not exercise contract state moving
 remaining risk is latency rather than feasibility: a rendezvous is only useful if
 an answer comes back in seconds.
 
-**Nothing here prunes.** A room's state keeps one envelope per (sender,
-recipient) pair forever. That is bounded by participation rather than by time,
-which is fine for a proof and wrong for deployment; a real version needs a TTL,
-and a TTL that does not break the merge needs care (the same trap the log design
-falls into). `validate_state` does cap a payload at 16 KiB.
+**A room's address depends on the clock as well as the bytes.** Two peers meet
+only if they agree on which half hour it is, give or take the five-minute
+overlap each of them keeps (see below). A clock wrong by more than that meets
+nobody.

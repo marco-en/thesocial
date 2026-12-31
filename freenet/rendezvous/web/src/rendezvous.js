@@ -5,7 +5,6 @@
 // told it — the same property an info-hash gives a tracker swarm, and the
 // reason this can replace one.
 
-import { blake3 } from '@noble/hashes/blake3.js';
 import bs58 from 'bs58';
 import {
   ContractContainer,
@@ -25,21 +24,31 @@ import { ContractCodeT } from '@freenetorg/freenet-stdlib/common';
 import { RelatedContractsT } from '@freenetorg/freenet-stdlib/client-request';
 
 import { decodeState, encodeState, opened, seal } from './envelope.js';
-
-/** The room id a topic maps to: 32 bytes, and the contract's parameters. */
-export const roomId = (topic) => blake3(new TextEncoder().encode(`the-social/rendezvous/v1/${topic}`));
+import { roomId as appRoomId, roomKey as appRoomKey } from '../../../../src/net/freenet-room.js';
 
 /**
- * The contract key for a room, derived exactly as the node derives it:
- * `instance = blake3(blake3(code) || parameters)`, with the code hash kept as
- * the key's code part. Checked against `fdev get-contract-id` in
- * `test/key.test.js` — if Freenet ever changes this, that test says so rather
- * than the app silently addressing a room nobody else is in.
+ * The epoch this proof runs in.
+ *
+ * The app puts the current half-hour in the room id, so that a room expires by
+ * being a different room (src/net/freenet-room.js). A proof must not: two tabs
+ * started either side of a boundary would derive different rooms and the run
+ * would fail for the clock rather than for the code. So the epoch is fixed
+ * here, and what is being proven is everything else.
+ */
+const PROOF_EPOCH = 0;
+
+/** The room id a topic maps to: 32 bytes, and the contract's parameters. */
+export const roomId = (topic) => appRoomId(topic, PROOF_EPOCH);
+
+/**
+ * The contract key for a room, derived exactly as the node derives it. The
+ * derivation itself is the app's (src/net/freenet-room.js), so that what this
+ * proof addresses is what the app addresses; the base58 form is added here
+ * because only the proof's report prints it.
  */
 export function roomKey(wasm, room) {
-  const codeHash = blake3(wasm);
-  const instance = blake3(new Uint8Array([...codeHash, ...room]));
-  return { instance, codeHash, encoded: bs58.encode(instance) };
+  const key = appRoomKey(wasm, room);
+  return { ...key, encoded: bs58.encode(key.instance) };
 }
 
 export class Rendezvous {

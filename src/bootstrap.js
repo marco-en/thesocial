@@ -193,6 +193,29 @@ async function openBackend(profileName) {
 }
 
 /**
+ * The rendezvous contract this build addresses rooms with, or null where there
+ * is no node to address them through.
+ *
+ * It ships beside the app, as the store delegate does, because a room's address
+ * is derived from the contract's exact bytes: a peer that compiled the contract
+ * itself, with a different toolchain, derives a different room and meets
+ * nobody (src/net/freenet-room.js).
+ */
+async function rendezvousContract() {
+  if (!inFreenetContainer()) return null;
+  try {
+    const response = await fetch('./rendezvous.wasm');
+    if (!response.ok) return null;
+    return new Uint8Array(await response.arrayBuffer());
+  } catch {
+    // Discovery through contracts is then simply not on offer. Unlike the
+    // store, this is not fatal: an app that cannot find peers still works on
+    // what it holds, and says so where it says the rest (Phase 3).
+    return null;
+  }
+}
+
+/**
  * True on a connection the browser reports as metered (Save-Data, or mobile
  * data). Only Chromium browsers report it; elsewhere this is always false and
  * the "Images" setting is the way to save data.
@@ -275,6 +298,7 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
     swarm,
     namespace: NAMESPACE,
     trackers: fixedTrackers ?? trackerBook.active(),
+    rendezvousWasm: await rendezvousContract(),
     ...turnConfig(settings.turn),
   });
   if (trackerBook) {
@@ -330,7 +354,11 @@ export async function bootstrap(params = new URLSearchParams(location.search)) {
   const followConversations = () => rooms.converse(chats.partners());
   chats.on('change', followConversations);
   followConversations();
-  if (settings.internet) network.enableInternet();
+  // One question either way — find peers over the network, or don't. Which
+  // mechanism answers it is network.js's business: inside a container the
+  // trackers are not merely a compromise but unreachable, so there it is the
+  // contracts (docs/FREENET.md §5, §6 Phase 2).
+  if (settings.internet) await network.enableInternet();
   if (settings.local) network.enableLocal();
 
   // ---------------------------------------------------------- taking it apart

@@ -4,4 +4,5 @@ seed/seed.env
 .DS_Store
 .vscode/
 public/store.wasm
+public/rendezvous.wasm
 dist-freenet/

@@ -5,7 +5,7 @@ everything — identity keys, posts, blobs, chats, groups. It is a Freenet
 *delegate*: a WebAssembly module the node runs on the device, with a persistent
 secret store the node encrypts at rest.
 
-`sh ../../scripts/build-store-delegate.sh` builds it to `public/store.wasm`,
+`sh ../../scripts/build-contracts.sh` builds it to `public/store.wasm`,
 which `npm run build:freenet` then bundles. `cargo test` checks the framing and
 the authorisation rule off-wasm.
 
