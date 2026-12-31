@@ -119,14 +119,18 @@ the thing that must not live in a CI secret. So it runs from a machine that has
 both:
 
 ```sh
-npm run release:freenet                 # test, build, publish, wait, record
+npm run release:freenet                 # publish the commit GitHub has
+npm run release:freenet -- --pull       # the same, fetching it first
 npm run release:freenet -- --check      # what is live there; writes nothing
 ```
 
-The command is the pipeline — it runs the tests, builds, refuses anything that
+The command is the pipeline — it fetches the remote and refuses to publish
+anything but the pushed commit, runs the tests, builds, refuses anything that
 would publish bytes that cannot be withdrawn from an address that cannot be
 replaced, publishes, and then waits until the node is actually serving the build
-rather than merely holding it. What each refusal is for is FREENET.md §6 Phase
+rather than merely holding it. So the release that goes to Freenet is the same
+version this workflow put on the edge, and `--check` says how many commits have
+been pushed since it. What each refusal is for is FREENET.md §6 Phase
 4; where the key lives and how to check a backup of it is §8.1; the rollback is
 §7.4.
 

@@ -1,7 +1,10 @@
 // Publish the Freenet build of the app, or say what is published.
 //
-//   npm run release:freenet                   test, build, publish, wait until the
-//                                             node serves it, record it
+//   npm run release:freenet                   publish the pushed commit: test,
+//                                             build, publish, wait until the node
+//                                             serves it, record it
+//   npm run release:freenet -- --pull         the same, taking the pushed commit
+//                                             from the remote first
 //   npm run release:freenet -- --check        what is live now, and what this
 //                                             checkout would publish — writes nothing
 //   npm run release:freenet -- --verify-key ~/…/the-social.toml
@@ -18,6 +21,9 @@
 //                  its rollback copies (default: this repository)
 //   --no-test      do not run `npm test` first
 //   --no-build     publish `--dist` as it stands
+//   --pull         fast-forward to the pushed commit first, then release that
+//   --no-fetch     do not ask the remote what it has
+//   --allow-unpushed  release a commit the remote does not have
 //   --allow-dirty  release from a working tree with uncommitted changes
 //   --move-rooms   release a rebuilt rendezvous contract, moving every room
 //
@@ -30,6 +36,9 @@
 // pipeline gets from a workflow file have to live here instead.
 //
 // What it refuses to do, each because the mistake has no undo:
+//   · publish anything but the commit the remote has — the web deploy is a push
+//     (DEPLOY.md), so this is what keeps the two deployments comparable, and
+//     what makes the release record a commit anybody can look up
 //   · publish from a tree whose commit would not identify the build
 //   · publish a directory that is not a Freenet build (a web build's CSP makes
 //     a container page that can never reach its node)
@@ -50,12 +59,14 @@ import {
   RECORDS,
   addressOf,
   buildProblems,
+  commitUrl,
   containerUrl,
   hashOf,
   httpBaseFrom,
   keyCopiesIn,
   lastRecord,
   readRecords,
+  remoteState,
   roomsWouldMove,
   versionOf,
   waitUntilServed,
@@ -139,6 +150,9 @@ function options(argv) {
     build: !flag('--no-build'),
     test: !flag('--no-test'),
     allowDirty: flag('--allow-dirty'),
+    allowUnpushed: flag('--allow-unpushed'),
+    fetch: !flag('--no-fetch'),
+    pull: flag('--pull'),
     moveRooms: flag('--move-rooms'),
     check: flag('--check'),
     verifyKey: value('--verify-key'),
@@ -147,11 +161,16 @@ function options(argv) {
 
 /** The commit this build would be identified by, and whether the tree is clean. */
 async function tree(root) {
-  const git = (...args) => run('git', args, { cwd: root }).catch(() => '');
-  const commit = (await git('rev-parse', '--short', 'HEAD')).trim();
-  const dirty = (await git('status', '--porcelain')).trim();
+  const commit = (await git(root, 'rev-parse', '--short', 'HEAD')).trim();
+  const dirty = (await git(root, 'status', '--porcelain')).trim();
   return { commit, dirty: dirty !== '', changed: dirty.split('\n').filter(Boolean).length };
 }
+
+/** git, in the checkout being released, with a failure read as "git cannot answer that". */
+const git = (root, ...args) => run('git', args, { cwd: root }).catch(() => '');
+
+/** What the remote has, and whether this checkout is it (remoteState, tested there). */
+const pushed = (root, { fetch: doFetch }) => remoteState((...args) => git(root, ...args), { fetch: doFetch });
 
 /** Everything git can see, which is everything a push could publish. */
 async function visibleFiles(root) {
@@ -215,7 +234,7 @@ async function verifyKey(file, { key }) {
 }
 
 /** What is live, what this checkout would publish, and whether they are the same. */
-async function check({ key, httpBase, dist, root }) {
+async function check({ key, httpBase, dist, root, fetch }) {
   const listing = await run('fdev', ['website', 'list']).catch(() => '');
   const address = addressOf(listing, key);
   say(`key        ${key}${address ? '' : '  — not on this machine'}`);
@@ -238,7 +257,22 @@ async function check({ key, httpBase, dist, root }) {
 
   const last = lastRecord(await readRecords(root).catch(() => []));
   say(`recorded   ${last ? `version ${last.version} from ${last.commit} on ${last.at}` : `nothing in ${RECORDS} yet`}`);
+  if (last?.source) say(`source     ${last.source}`);
   if (last?.rendezvous) say(`rooms      rendezvous.wasm ${last.rendezvous}`);
+
+  // The operational question for a deployment that is run again and again: is
+  // what is on Freenet what is on GitHub?
+  const where = await pushed(root, { fetch });
+  if (!where) {
+    say('github     no branch tracking a remote here');
+  } else {
+    say(`github     ${where.upstream}${where.state === 'same' ? ' — this checkout is it' : `, this checkout is ${where.state}`}`);
+    if (last?.commit && !last.commit.endsWith('+')) {
+      const since = (await git(root, 'rev-list', '--count', `${last.commit}..${where.upstream}`)).trim();
+      if (since === '0') say('           → the release is the pushed tip');
+      else if (since) say(`           → ${since} commit${since === '1' ? '' : 's'} pushed since the release`);
+    }
+  }
   say();
   say(url);
   return 0;
@@ -280,7 +314,7 @@ async function release(o) {
     );
   }
 
-  const { commit, dirty, changed } = await tree(root);
+  let { commit, dirty, changed } = await tree(root);
   if (dirty && !o.allowDirty) {
     refuse(
       `The working tree has ${changed} uncommitted change${changed === 1 ? '' : 's'}.`,
@@ -289,10 +323,48 @@ async function release(o) {
     );
   }
 
+  // What goes to Freenet is the commit GitHub has. The web deploy is a push
+  // (DEPLOY.md), so this is also what keeps the two deployments answerable
+  // against each other.
+  let where = await pushed(root, o);
+  if (where?.state === 'behind' && o.pull) {
+    say(`— ${where.upstream} is ${where.behind} commit${where.behind === 1 ? '' : 's'} ahead; fast-forwarding`);
+    await runLive('git', ['-C', root, 'merge', '--ff-only', where.upstream]).catch(() =>
+      refuse('The fast-forward failed. Nothing was published.', `Sort the branch out by hand, then release.`),
+    );
+    where = await pushed(root, { fetch: false });
+    ({ commit, dirty, changed } = await tree(root));
+    say();
+  }
+  if (where && where.state !== 'same' && !o.allowUnpushed) {
+    const reasons = {
+      unpushed: [
+        `This checkout is ${where.ahead} commit${where.ahead === 1 ? '' : 's'} ahead of ${where.upstream}.`,
+        `Push first: the release records the commit it published, and a commit only this machine has is\n` +
+          'a record nobody else can look up — and the web deploy would be on a different version.\n' +
+          `  git push ${where.remote} ${where.branch}`,
+      ],
+      behind: [
+        `${where.upstream} is ${where.behind} commit${where.behind === 1 ? '' : 's'} ahead of this checkout.`,
+        'Publishing now would put an older version on Freenet than the one on GitHub. Take the pushed\n' +
+          'version first, or let the release do it:\n' +
+          `  git pull --ff-only\n` +
+          '  npm run release:freenet -- --pull',
+      ],
+      diverged: [
+        `This checkout and ${where.upstream} have diverged (${where.ahead} here, ${where.behind} there).`,
+        'There is no single version to publish. Sort the branch out first.',
+      ],
+    };
+    refuse(...reasons[where.state]);
+  }
+
+  const source = where ? commitUrl(where.url, commit) : null;
   say(`key        ${key}`);
   say(`address    ${address}`);
   say(`node       ${httpBase}`);
-  say(`commit     ${commit || 'no git'}${dirty ? '+' : ''}`);
+  say(`commit     ${commit || 'no git'}${dirty ? '+' : ''}${where ? `  (${where.upstream}${where.state === 'same' ? '' : `, ${where.state}`})` : ''}`);
+  if (source) say(`source     ${source}`);
   say(`publishing ${dist}`);
   say();
 
@@ -389,6 +461,8 @@ async function release(o) {
     version,
     address,
     commit: `${commit || 'no git'}${dirty ? '+' : ''}`,
+    branch: where?.upstream ?? null,
+    source,
     index: hashOf(index),
     store: wasm.store,
     rendezvous: wasm.rendezvous,

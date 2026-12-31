@@ -590,6 +590,7 @@ Before it publishes anything, it refuses:
 | It refuses | Because that mistake has no undo |
 |---|---|
 | while a signing key is anywhere git can see | a push publishes it, and nothing can be taken back or moved |
+| any commit but the one the remote has (`--pull` takes it first, `--allow-unpushed` overrides) | the web deploy *is* a push ([DEPLOY.md](DEPLOY.md)), so a release of anything else puts a version on Freenet that is on no other machine and in no history — and the record would name a commit nobody can look up. Ahead, behind and diverged are each said by name rather than averaged over |
 | a working tree with uncommitted changes (`--allow-dirty` overrides, and the record then says so) | a release is identified by its commit; a build from a dirty tree is identified by nothing |
 | a directory that is not a Freenet build | the web build carries its own `Content-Security-Policy`, which refuses the scripts the node injects into that frame — so the page can never reach its node. `fdev` would publish it happily (§10) |
 | a rebuilt `rendezvous.wasm` (`--move-rooms` to mean it) | a room *is* that contract's bytes, so a rebuild moves every room, and the people in one then meet nobody but others on that release (§7.1, §11) |
@@ -604,7 +605,8 @@ is the mistake §7.3 had already made once.
 
 Then it keeps the pair a rollback is made from, `dist-freenet-published/` and
 `dist-freenet-previous/` (§7.4), and appends to `freenet/releases.json`, which
-is committed. The publish happens on one person's machine, so the history is the
+is committed. Each entry names the branch and links the commit on GitHub, so a
+release is a thing anybody can open rather than a hash to go and resolve. The publish happens on one person's machine, so the history is the
 only place an answer to "which version is on Freenet" can live where anybody
 else can read it — and the record carries the hashes of both contracts, which is
 what makes the rendezvous check above possible at all.
@@ -923,9 +925,18 @@ in CI. So it is a second, deliberate step from a machine that runs a node and
 holds the key:
 
 ```sh
-npm run release:freenet                 # test, build, publish, wait, record
+npm run release:freenet                 # publish the pushed commit
+npm run release:freenet -- --pull       # the same, fetching it first
 npm run release:freenet -- --check      # what is live; writes nothing
 ```
+
+**What it publishes is the commit GitHub has.** Not the working tree: it fetches
+the branch's remote, and releases only when this checkout *is* that commit —
+`--pull` fast-forwards to it first, and being ahead, behind or diverged is
+refused by name with the git command that fixes it. That is what keeps the two
+deployments comparable, since the web one is a push and this one is not, and
+what lets `--check` answer the question a repeated deployment actually asks:
+*how many commits has GitHub had since the release that is live?*
 
 The web release is untouched by any of it. What the command refuses to do, and
 why each refusal is there, is §6 Phase 4; what it records is

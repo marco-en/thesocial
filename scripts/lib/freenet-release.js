@@ -86,6 +86,78 @@ export function httpBaseFrom(nodeUrl) {
 }
 
 /**
+ * How this checkout stands against the branch it tracks on GitHub.
+ *
+ * A Freenet release is not a push, so nothing makes the two agree by itself —
+ * and the web deploy *is* a push (DEPLOY.md), which means a release that
+ * published the working tree could put a version on Freenet that is on no
+ * other machine and in no history. The record would then name a commit nobody
+ * can look up. So what is released is the commit the remote has, and anything
+ * else is refused by name rather than averaged over.
+ */
+export function pushedState({ ahead, behind }) {
+  if (ahead === 0 && behind === 0) return 'same';
+  if (behind === 0) return 'unpushed';
+  if (ahead === 0) return 'behind';
+  return 'diverged';
+}
+
+/**
+ * Where this checkout stands against its remote branch, or null when there is
+ * nothing to compare with — no git, or a branch that tracks nothing. Null is
+ * not "they agree": a checkout without a remote can still be released, it just
+ * cannot claim the release is on GitHub.
+ *
+ * `git` runs git in the checkout and returns its output, or '' when git cannot
+ * answer — which is how this is tested against real repositories
+ * (test/freenet-release.test.js) without a release command anywhere near it.
+ */
+export async function remoteState(git, { fetch = true } = {}) {
+  const branch = (await git('rev-parse', '--abbrev-ref', 'HEAD')).trim();
+  const upstream = (await git('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}')).trim();
+  if (!branch || !upstream || !upstream.includes('/')) return null;
+  const remote = upstream.slice(0, upstream.indexOf('/'));
+  if (fetch) await git('fetch', remote, branch);
+  const counts = countsFrom(await git('rev-list', '--left-right', '--count', `HEAD...${upstream}`));
+  if (!counts) return null;
+  return {
+    branch,
+    upstream,
+    remote,
+    url: (await git('remote', 'get-url', remote)).trim(),
+    ...counts,
+    state: pushedState(counts),
+  };
+}
+
+/** `git rev-list --left-right --count HEAD...@{upstream}`, which is `<ahead>\t<behind>`. */
+export function countsFrom(output) {
+  const found = String(output)
+    .trim()
+    .match(/^(\d+)\s+(\d+)$/);
+  if (!found) return null;
+  return { ahead: Number(found[1]), behind: Number(found[2]) };
+}
+
+/**
+ * Where a commit can be read, given the remote it was pushed to: the release
+ * record carries it so that "which version is on Freenet" is a link rather than
+ * a hash somebody has to go and resolve.
+ *
+ * Both URL shapes git uses, and null for a host whose web layout is not known
+ * — an invented URL would be worse than none.
+ */
+export function commitUrl(remote, commit) {
+  const found = String(remote)
+    .trim()
+    .match(/^(?:https:\/\/|git@)([^/:]+)[/:](.+?)(?:\.git)?$/);
+  if (!found || !commit) return null;
+  const [, host, repo] = found;
+  if (host !== 'github.com') return null;
+  return `https://github.com/${repo}/commit/${commit}`;
+}
+
+/**
  * Why `dir` is not a Freenet build of this app. An empty list means it is one.
  *
  * Two of these would be published happily by `fdev` and then fail in a way

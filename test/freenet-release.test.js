@@ -12,19 +12,25 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 import {
   addressOf,
   buildProblems,
+  commitUrl,
   containerUrl,
+  countsFrom,
   hashOf,
   httpBaseFrom,
   keyCopiesIn,
   lastRecord,
+  pushedState,
   readRecords,
+  remoteState,
   roomsWouldMove,
   versionOf,
   waitUntilServed,
@@ -83,6 +89,132 @@ test('a node URL says where the node serves its files', () => {
   assert.throws(() => httpBaseFrom('ws://127.0.0.1:7509/'), /v1\/contract\/command/);
   assert.throws(() => httpBaseFrom('not a url'));
   assert.equal(containerUrl('http://127.0.0.1:7509', 'Asv'), 'http://127.0.0.1:7509/v1/contract/web/Asv/');
+});
+
+test('what is released is what the remote has, and anything else is named', () => {
+  assert.equal(pushedState({ ahead: 0, behind: 0 }), 'same');
+  // A commit only this machine has: the record would name something nobody can
+  // look up, and the web deploy — which is a push — would be another version.
+  assert.equal(pushedState({ ahead: 2, behind: 0 }), 'unpushed');
+  // And this way round, publishing would put an older build on Freenet than the
+  // one that went to the web.
+  assert.equal(pushedState({ ahead: 0, behind: 3 }), 'behind');
+  assert.equal(pushedState({ ahead: 1, behind: 1 }), 'diverged');
+});
+
+test('how far apart they are is read from git, or not read at all', () => {
+  assert.deepEqual(countsFrom('2\t0\n'), { ahead: 2, behind: 0 });
+  assert.deepEqual(countsFrom('0 0'), { ahead: 0, behind: 0 });
+  // git said nothing it understands — no upstream, no repository, no git. That
+  // is not "they agree": it is no answer, and the caller treats it as one.
+  assert.equal(countsFrom(''), null);
+  assert.equal(countsFrom('fatal: no upstream configured'), null);
+});
+
+test('a release records a commit that can be read, where the host is known', () => {
+  const commit = '6343fa3';
+  assert.equal(commitUrl('https://github.com/marco-en/thesocial.git', commit), `https://github.com/marco-en/thesocial/commit/${commit}`);
+  assert.equal(commitUrl('git@github.com:marco-en/thesocial.git', commit), `https://github.com/marco-en/thesocial/commit/${commit}`);
+  assert.equal(commitUrl('https://github.com/marco-en/thesocial', commit), `https://github.com/marco-en/thesocial/commit/${commit}`);
+  // A host whose web layout is not known gets no link: an invented URL in a
+  // release record is worse than none.
+  assert.equal(commitUrl('git@gitlab.com:someone/repo.git', commit), null);
+  assert.equal(commitUrl('/srv/git/repo.git', commit), null);
+  assert.equal(commitUrl('https://github.com/marco-en/thesocial.git', ''), null);
+});
+
+/**
+ * git in a directory, answering '' when it cannot answer — the shape the
+ * release gives `remoteState`, so these tests drive the real thing against real
+ * repositories rather than a description of one.
+ */
+const gitIn = (dir) => async (...args) => {
+  try {
+    const { stdout } = await promisify(execFile)('git', args, { cwd: dir, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+    return stdout;
+  } catch {
+    return '';
+  }
+};
+
+/** A checkout of a bare "remote", both thrown away afterwards. */
+async function withClone(body) {
+  await inTemp(async (dir) => {
+    const origin = path.join(dir, 'origin.git');
+    const work = path.join(dir, 'work');
+    const git = gitIn(dir);
+    await git('init', '--quiet', '--bare', origin);
+    await git('clone', '--quiet', origin, work);
+    const inWork = gitIn(work);
+    await inWork('config', 'user.email', 'release@test');
+    await inWork('config', 'user.name', 'release test');
+    await inWork('config', 'commit.gpgsign', 'false');
+    const commit = async (name) => {
+      await writeFile(path.join(work, `${name}.txt`), name);
+      await inWork('add', '-A');
+      await inWork('commit', '--quiet', '-m', name);
+    };
+    await commit('one');
+    await inWork('branch', '-M', 'main');
+    await inWork('push', '--quiet', '-u', 'origin', 'main');
+    return body({ work, git: inWork, commit });
+  });
+}
+
+test('a checkout that is the pushed commit is the one thing a release accepts', async () => {
+  await withClone(async ({ git }) => {
+    const where = await remoteState(git);
+    assert.equal(where.state, 'same');
+    assert.equal(where.upstream, 'origin/main');
+    assert.equal(where.remote, 'origin');
+    assert.equal(where.ahead, 0);
+    assert.equal(where.behind, 0);
+  });
+});
+
+test('a commit that was never pushed is seen as one', async () => {
+  await withClone(async ({ git, commit }) => {
+    await commit('two');
+    const where = await remoteState(git);
+    assert.equal(where.state, 'unpushed');
+    assert.equal(where.ahead, 1);
+  });
+});
+
+test('a remote that has moved on is seen as that, and not as agreement', async () => {
+  await withClone(async ({ work, git, commit }) => {
+    // Another clone pushes, the way a second machine or a merged pull request
+    // does: this checkout is now behind a Freenet release would publish.
+    const elsewhere = path.join(path.dirname(work), 'elsewhere');
+    const outside = gitIn(path.dirname(work));
+    await outside('clone', '--quiet', path.join(path.dirname(work), 'origin.git'), elsewhere);
+    const other = gitIn(elsewhere);
+    await other('config', 'user.email', 'release@test');
+    await other('config', 'user.name', 'release test');
+    await writeFile(path.join(elsewhere, 'three.txt'), 'three');
+    await other('add', '-A');
+    await other('commit', '--quiet', '-m', 'three');
+    await other('push', '--quiet');
+
+    assert.equal((await remoteState(git, { fetch: false })).state, 'same', 'without a fetch it cannot know');
+    const where = await remoteState(git);
+    assert.equal(where.state, 'behind');
+    assert.equal(where.behind, 1);
+
+    await commit('four');
+    assert.equal((await remoteState(git)).state, 'diverged');
+  });
+});
+
+test('a checkout with no remote is no answer, not agreement', async () => {
+  await inTemp(async (dir) => {
+    const git = gitIn(dir);
+    await git('init', '--quiet');
+    assert.equal(await remoteState(git), null, 'a repository whose branch tracks nothing');
+  });
+  await inTemp(async (dir) => {
+    assert.equal(await remoteState(gitIn(dir)), null, 'a directory that is not a repository at all');
+  });
 });
 
 test('a Freenet build is recognised, and a web build is not', async () => {
