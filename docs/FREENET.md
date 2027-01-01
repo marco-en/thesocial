@@ -1475,7 +1475,9 @@ was found:
 - **Discovery is bridged, not merged.** A web reader with no node and a Freenet
   reader still never meet *directly*. Their posts reach each other only through
   someone who is in both — and if nobody is, the two halves drift apart again
-  with nothing in the interface to say so.
+  with nothing in the interface to say so. Two people who *want* to meet can
+  still do it by hand, with an invite code (§12.9); two who do not know to try
+  cannot, and the peer count on the Freenet side says 0 without saying why.
 - **An origin is still an identity.** Storage is per-origin, so the same person
   on `https://thesocial.website` and inside a container is two accounts with two
   databases however well the network is joined. Linking a device is what makes
@@ -1535,6 +1537,7 @@ Proven twice over:
 |---|---|
 | the protocol, with no room in common, both directions, and the codec's refusals (an invite code offered in a link code's place included) | [test/pairing.test.js](../test/pairing.test.js) |
 | the same thing against a real node, inside the real sandbox, over a real `RTCPeerConnection` — both directions, and the partition itself checked first | [test/e2e/freenet-link.js](../test/e2e/freenet-link.js) |
+| and then a post crossing that boundary, over an invite connection the person introduced | same file |
 
 The end-to-end one reproduces the boundary as a web copy with **no node to
 find** (`?node=off`), because the public site's origin cannot be served from a
@@ -1554,6 +1557,37 @@ What is still true: this is hand-carried. It wants the person at both screens,
 which is the normal case for their own two devices and no use at all for
 anything else. And it links devices only — it is not a bridge, and a web reader
 with no node and a Freenet reader still meet only through somebody in both.
+
+**A linked device is not a connected device**, and the first reader to use this
+said so within the hour: the two link, and then the Freenet copy still reads
+*0 peers* while the web copy reads 2. Nothing is broken there and the peer count
+is not lying. A pairing connection is closed when the pairing ends and is never
+given to the swarm (`#hold` in network.js), deliberately — a browser that did
+not finish linking has no business replicating an identity's logs. So
+afterwards the two are one identity with no way to find each other, exactly as
+they had none before, and the copy on Freenet sees whoever else is on Freenet,
+which today is usually nobody.
+
+It is worth being exact about what that count disproves, because the obvious
+reading is wrong. It does **not** show that a Freenet page cannot reach a web
+page over WebRTC: the link that person had just completed *was* a WebRTC data
+channel between those two browsers, and §2.1 measured the egress it needs. What
+it shows is that nothing introduced them a second time.
+
+The same answer works for that too, and needed no new code: an **invite code**
+(manual-signaling.js, the Invite card) is a connection the person introduces,
+and unlike a pairing peer an invite peer *is* handed to the swarm. Two copies
+with no mechanism in common, joined that way, replicate like any other pair —
+proven in the same scenario, where a post written inside the container is read
+by the web copy over a connection nothing discovered.
+
+What that is not is durable. It lasts as long as the tab, and re-establishing
+it needs the codes again, because re-establishing a WebRTC connection needs
+fresh signaling and signaling is the very thing these two have no channel for.
+Remembering the peer would not help; there is nothing to remember it *through*.
+The only durable answer on offer is the one §12.5 already named: a copy served
+from the machine the node runs on, which has both doors and is a real member of
+both populations.
 
 Two bugs came out of building it, both in the pairing channel and both about a
 connection nobody wanted any more. A channel closed between two steps did not

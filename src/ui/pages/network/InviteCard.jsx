@@ -71,10 +71,10 @@ function InviteFlow({ flow, setFlow }) {
     default:
       return (
         <Stack direction="row" spacing={1}>
-          <Button variant="contained" onClick={create}>
+          <Button variant="contained" className="invite-create" onClick={create}>
             {t('network.createInvite')}
           </Button>
-          <Button variant="outlined" onClick={() => setFlow({ stage: 'accepting' })}>
+          <Button variant="outlined" className="invite-have" onClick={() => setFlow({ stage: 'accepting' })}>
             {t('network.haveInvite')}
           </Button>
         </Stack>
@@ -125,7 +125,7 @@ function OfferStep({ invite, onDone }) {
         pending={connecting ? t('network.connecting') : error}
         pendingError={!connecting && !!error}
       >
-        <Button variant="contained" disabled={connecting || !reply.trim()} onClick={connect}>
+        <Button variant="contained" className="invite-connect" disabled={connecting || !reply.trim()} onClick={connect}>
           {t('network.connect')}
         </Button>
         <Button
@@ -176,7 +176,7 @@ function AcceptStep({ onReply, onCancel }) {
         slotProps={{ htmlInput: { spellCheck: false } }}
       />
       <Stack direction="row" spacing={1}>
-        <Button variant="contained" disabled={busy || !code.trim()} onClick={accept}>
+        <Button variant="contained" className="invite-reply" disabled={busy || !code.trim()} onClick={accept}>
           {t('network.createReplyCode')}
         </Button>
         <Button variant="outlined" onClick={onCancel}>

@@ -268,6 +268,75 @@ export async function runFreenetLink({ chrome, trackerUrl, note = console.log })
         );
       });
 
+      await step('and then they replicate: a post crosses a connection nobody introduced', async () => {
+        // Linking two devices is not the same as the two copies being on one
+        // network, and a reader who has just linked will say so: the pairing
+        // connection is closed when the pairing ends and is never given to the
+        // swarm (network.js `#hold`), so afterwards these two still have no way
+        // to find each other and the peer count stays at nought.
+        //
+        // What carries posts across a boundary with no rendezvous is the same
+        // answer as before — a connection the person introduces — and the app
+        // has had one all along: an invite code (manual-signaling.js). Unlike a
+        // pairing peer, an invite peer *is* handed to the swarm, so from the
+        // moment it opens these two replicate like any other pair.
+        for (const tab of [web, inside]) await tab.app.evaluate(`location.hash = '#/network'`);
+
+        await web.app.waitFor(`document.querySelector('.invite-card .invite-create')`, { message: 'the invite card' });
+        await web.app.click('.invite-card .invite-create');
+        await web.app.waitFor(`document.querySelector('.invite-card .code')?.value?.startsWith('p2ps1.')`, {
+          timeout: 60_000,
+          message: 'an invite code on the web',
+        });
+        const invite = await web.app.evaluate(`document.querySelector('.invite-card .code').value`);
+
+        await inside.app.waitFor(`document.querySelector('.invite-card .invite-have')`, {
+          message: 'the invite card inside the container',
+        });
+        await inside.app.click('.invite-card .invite-have');
+        await inside.app.waitFor(`document.querySelector('.invite-card textarea[name=invite]')`, { message: 'somewhere to paste it' });
+        await inside.app.fill('.invite-card textarea[name=invite]', invite);
+        await inside.app.click('.invite-card .invite-reply');
+        await inside.app.waitFor(`document.querySelector('.invite-card .code')?.value?.startsWith('p2ps1.')`, {
+          timeout: 60_000,
+          message: 'a reply code inside the container',
+        });
+        const reply = await inside.app.evaluate(`document.querySelector('.invite-card .code').value`);
+
+        await web.app.fill('.invite-card textarea[name=reply]', reply);
+        await web.app.click('.invite-card .invite-connect');
+        for (const tab of [web, inside]) {
+          await tab.app.waitFor(`document.querySelector('.invite-card .invite-status.ok')`, {
+            timeout: 120_000,
+            message: `the connection open at ${tab.who}`,
+          });
+        }
+
+        // A peer, and the card says where it came from: nothing introduced it.
+        for (const tab of [web, inside]) {
+          const sources = JSON.parse(
+            await tab.app.evaluate(
+              `JSON.stringify([...document.querySelectorAll('.status-list.peers li .badge')].map((b) => b.textContent))`,
+            ),
+          );
+          assert.ok(sources.includes('invite'), `${tab.who} should hold a hand-made peer, got ${JSON.stringify(sources)}`);
+        }
+
+        // The connection is not the claim — replication is.
+        await inside.app.evaluate(`location.hash = '#/home'`);
+        await inside.app.waitFor(`document.querySelector('.composer textarea')`, { message: 'the composer inside Freenet' });
+        await inside.app.fill('.composer textarea', 'Across a boundary with nothing in common.');
+        await inside.app.click('.composer button[type=submit]');
+        await inside.app.waitFor(`document.querySelector('.post .id')?.title`, { message: 'the post, and its author id' });
+        const fred = await inside.app.evaluate(`document.querySelector('.post .id').title`);
+
+        await web.app.evaluate(`location.hash = '#/u/${fred}'`);
+        await web.app.waitFor(`document.body.innerText.includes('Across a boundary with nothing in common.')`, {
+          timeout: 120_000,
+          message: 'the Freenet copy’s post, read by the web copy',
+        });
+      });
+
       await step('nothing was thrown on either side of the boundary', async () => {
         // The two tabs that were never reloaded, so a read that fails here is a
         // failure and not a stale session: a device that has just linked

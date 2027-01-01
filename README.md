@@ -3,6 +3,7 @@
 **A free, open source, peer-to-peer social network that nobody owns.**
 
 **[thesocial.website](https://thesocial.website/)**
+**[thesocial freenet](http://127.0.0.1:7509/v1/contract/web/CkqBAtowq3pd9dFPYCxWtQ7qozKrTNmvFXDAJmP7j5bi/)**
 
 The Social is one web page. You open it, and it runs on your own device and talks
 **straight to other people's devices** — browser to browser, with nothing in between.
