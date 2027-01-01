@@ -7,6 +7,28 @@
 // or anyone else in the room can't read or change a frame, and can't pass for
 // either side.
 //
+// # Two ways to meet, one handshake
+//
+// A room only introduces two devices that can reach the same room. Trackers
+// and rendezvous contracts are both doors into one (docs/FREENET.md §12), but
+// a page on the public site has only the first and a page inside a Freenet
+// container has only the second, and no node will give a public origin the
+// second (§12.5). Those two can never meet in a room, however many doors the
+// app opens — so for them the room is skipped and the person carries the
+// introduction:
+//
+//   new  → main  a *link code*: the pairing code and an SDP offer
+//   main → new   a *reply code*: the SDP answer
+//
+// Two pastes instead of one typed code, and then a WebRTC connection straight
+// between the two devices — which the Freenet sandbox permits, measured:
+// data channels and server-reflexive candidates both work there (§2.1). What
+// the sandbox withholds is a socket to anything but the node, and this path
+// asks for none. Nothing else changes: the same frame key derived from the
+// same code, the same steps below, the same signed device claim. `meet()`
+// finds a connection in a room; `meetOverConnection()` is handed one; both
+// then run the identical conversation.
+//
 // Frames on the connection: { t: 'pair', iv, ct }, ct being AES-256-GCM of
 // JSON { step, from, n, ...fields }. `from` ('main' | 'new') stops a frame from
 // being reflected back to its sender, `n` (0, 1, … per direction) stops one
@@ -22,7 +44,7 @@
 // After `saved` both close the connection. The new device reloads as a device
 // of the identity and from then on replicates like any peer.
 
-import { utf8, fromUtf8, randomBytes } from '../core/encoding.js';
+import { b64url, fromB64url, utf8, fromUtf8, pipeBytes, randomBytes } from '../core/encoding.js';
 import {
   decryptWithKey,
   encryptWithKey,
@@ -37,6 +59,7 @@ import { LIMITS, isAuthorId, isDeviceProof, signDeviceClaim } from '../core/feed
 import { linkDevices } from '../core/devices.js';
 import { saveIdentity } from '../core/identity.js';
 import { PAIRING_TOPIC_PREFIX } from './network.js';
+import { isSessionDescription } from './peer.js';
 
 // Crockford's base32: no I, L, O or U, so a code read aloud or retyped survives.
 const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -93,6 +116,79 @@ export async function pairingSecrets(code) {
   const topic = PAIRING_TOPIC_PREFIX + (await hashB64url(utf8(`wisp/pair/room/${code}`))).slice(0, 22);
   const key = await secretKey(utf8(code), utf8('wisp/pair/v1'), utf8('frames'));
   return { topic, key };
+}
+
+// ------------------------------------------------------- codes carried by hand
+//
+// FROZEN STRINGS, for the same reason as the two above (docs/RENAME.md §4.3):
+// a device on an older build has to recognise a code a newer one shows.
+//
+// A link code carries the pairing code as well as the offer, so the person
+// pastes one thing rather than pasting an offer *and* typing a code. That
+// makes it as secret as the typed code is, and no more: whoever holds either
+// one can answer as the main device. It is not a code to send through a chat
+// — which is exactly what an invite code (manual-signaling.js) is for, and why
+// these are a separate format with their own prefix rather than that one.
+
+export const LINK_CODE_PREFIX = 'p2pl1.';
+export const LINK_REPLY_PREFIX = 'p2pl1a.';
+const MAX_LINK_CHARS = 32 * 1024;
+const MAX_LINK_BYTES = 64 * 1024;
+
+/** Whether `text` looks like a link code — enough to route it, not to trust it. */
+export const isLinkCode = (text) => typeof text === 'string' && text.replace(/\s+/g, '').startsWith(LINK_CODE_PREFIX);
+
+/** Whether `text` looks like a reply code. */
+export const isLinkReply = (text) => typeof text === 'string' && text.replace(/\s+/g, '').startsWith(LINK_REPLY_PREFIX);
+
+const packLink = async (prefix, payload) =>
+  prefix + b64url(await pipeBytes(utf8(JSON.stringify(payload)), new CompressionStream('deflate-raw')));
+
+async function unpackLink(text, prefix, what) {
+  const compact = typeof text === 'string' ? text.replace(/\s+/g, '') : '';
+  if (!compact.startsWith(prefix) || compact.length > MAX_LINK_CHARS) {
+    throw new PairingError(`That is not ${what}.`, 'pairing.notALinkCode');
+  }
+  try {
+    const bytes = fromB64url(compact.slice(prefix.length));
+    return JSON.parse(fromUtf8(await pipeBytes(bytes, new DecompressionStream('deflate-raw'), MAX_LINK_BYTES)));
+  } catch {
+    throw new PairingError('That code is damaged — copy the whole of it.', 'pairing.damagedLinkCode');
+  }
+}
+
+/** The new device's code: the pairing code and the offer, in one string to paste. */
+export async function encodeLinkCode(code, description) {
+  if (!normalizePairingCode(code)) throw new TypeError('invalid pairing code');
+  if (!isSessionDescription(description, 'offer')) throw new TypeError('invalid offer');
+  return packLink(LINK_CODE_PREFIX, { c: code, s: description.sdp });
+}
+
+/** A link code as { code, description }, or a PairingError the person can read. */
+export async function decodeLinkCode(text) {
+  const payload = await unpackLink(text, LINK_CODE_PREFIX, 'a link code');
+  const code = normalizePairingCode(payload?.c);
+  const description = { type: 'offer', sdp: payload?.s };
+  if (!code || !isSessionDescription(description, 'offer')) {
+    throw new PairingError('That code is damaged — copy the whole of it.', 'pairing.damagedLinkCode');
+  }
+  return { code, description };
+}
+
+/** The main device's answer, for the person to carry back. */
+export async function encodeLinkReply(description) {
+  if (!isSessionDescription(description, 'answer')) throw new TypeError('invalid answer');
+  return packLink(LINK_REPLY_PREFIX, { s: description.sdp });
+}
+
+/** A reply code as a session description, or a PairingError the person can read. */
+export async function decodeLinkReply(text) {
+  const payload = await unpackLink(text, LINK_REPLY_PREFIX, 'a reply code');
+  const description = { type: 'answer', sdp: payload?.s };
+  if (!isSessionDescription(description, 'answer')) {
+    throw new PairingError('That code is damaged — copy the whole of it.', 'pairing.damagedLinkCode');
+  }
+  return description;
 }
 
 /** One side of the encrypted conversation on one connection. */
@@ -156,13 +252,20 @@ class PairChannel {
   close() {
     for (const off of this.#off) off();
     this.#off = [];
+    // Closing is itself a failure, recorded before anything else: the steps
+    // are a sequence, and `pair` may be between two of them when this runs —
+    // on a cancelled pairing, or on the route that lost a race with the other
+    // one. Without this, the next `next()` would arm a fresh minute-long
+    // timer on a connection that is already gone, and hold the page (and a
+    // test run) open waiting for it.
+    this.#failure ??= new PairingError('The connection to the other device closed.', 'pairing.closed');
     this.#conn.close();
     const waiter = this.#waiter;
     this.#waiter = null;
     // A step we have stopped waiting for must not keep its minute-long timer
     // armed: the waiter clears that timer on its way out. Without this, a
     // channel closed mid-step fails a minute later, on a pairing that is over.
-    waiter?.reject(this.#failure ?? new PairingError('The connection to the other device closed.', 'pairing.closed'));
+    waiter?.reject(this.#failure);
   }
 
   /** Resolves when the other side closes the connection, or after `timeout` ms. */
@@ -396,6 +499,74 @@ export async function meet({ network, code, role, pair, signal, timeout = PAIRIN
   });
 }
 
+/** Resolves when `peer` opens; rejects if it closes, aborts or never opens. */
+function whenOpen(peer, { signal, timeout }) {
+  // Both answered before the fast path, not after: a peer that is already open
+  // must not smuggle an abort past this (that left a pairing step waiting on a
+  // connection nobody wanted, with a minute-long timer holding the page open).
+  if (signal?.aborted) return Promise.reject(new PairingError('Cancelled.', 'pairing.cancelled'));
+  if (peer.isOpen) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const off = [];
+    const settle = (err) => {
+      for (const stop of off) stop();
+      off.length = 0;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      if (err) reject(err);
+      else resolve();
+    };
+    const timer = setTimeout(
+      () => settle(new PairingError('The other device never connected.', 'pairing.neverConnected')),
+      timeout,
+    );
+    const onAbort = () => settle(new PairingError('Cancelled.', 'pairing.cancelled'));
+    off.push(
+      peer.on('open', () => settle(null)),
+      peer.on('close', () => settle(new PairingError('The connection to the other device closed.', 'pairing.closed'))),
+    );
+    signal?.addEventListener('abort', onAbort);
+    if (signal?.aborted) onAbort();
+  });
+}
+
+/**
+ * The same conversation as `meet`, on a connection the person introduced by
+ * hand rather than one a room produced (see the header). `peer` may still be
+ * connecting: the handshake starts when it opens.
+ *
+ * The caller owns `peer` until this resolves and not after — the channel closes
+ * it on the way out, whether the pairing worked or not.
+ */
+export async function meetOverConnection({ peer, code, role, pair, signal, timeout = PAIRING_TIMEOUT_MS }) {
+  let channel = null;
+  let aborted = signal?.aborted ?? false;
+  // Registered before the first await and read after every one of them. An
+  // abort is a single event: a listener added later than it would never hear
+  // it, and a `signal.aborted` read earlier than it cannot know about it.
+  const onAbort = () => {
+    aborted = true;
+    channel?.close();
+  };
+  signal?.addEventListener('abort', onAbort);
+  const cancelled = () => new PairingError('Cancelled.', 'pairing.cancelled');
+  try {
+    if (aborted) throw cancelled();
+    const { key } = await pairingSecrets(code);
+    if (aborted) throw cancelled();
+    await whenOpen(peer, { signal, timeout });
+    if (aborted) throw cancelled();
+    channel = new PairChannel(peer, key, role);
+    return await pair(channel);
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+    // The channel closes the connection with it; without one there is nothing
+    // else holding the connection open, so it closes here.
+    if (channel) channel.close();
+    else peer.close();
+  }
+}
+
 /**
  * Devices of the identity of one browser profile, as the interface uses them.
  *
@@ -408,22 +579,109 @@ export async function meet({ network, code, role, pair, signal, timeout = PAIRIN
 export function createDeviceService({ backend, store, identity, network, sessions = null, groups = null }) {
   return {
     /**
-     * New device: create this device's key and a code to show. `done`
-     * resolves with { root, name } once linked; reload the page then.
+     * New device: create this device's key and the ways to be found.
+     *
+     *   code      the short code to type on the main device
+     *   linkCode  a promise of the long code to paste there instead, which
+     *             needs no room and so crosses between the public site and a
+     *             Freenet container (see the header)
+     *   reply     (text) => apply the main device's answer to that long code
+     *   done      resolves with { root, name } once linked, by either route;
+     *             reload the page then
+     *
+     * Both routes run at once and share one pairing code, so they are one
+     * pairing with two ways in rather than two pairings: whichever the main
+     * device answers is the one that links this browser, and the other is
+     * dropped. A failure on the pasted route is reported as soon as it
+     * happens; a failure to find anyone in the room is reported only when the
+     * room gives up, because until then the person may still be pasting.
      */
     link(name) {
       const code = newPairingCode();
       const controller = new AbortController();
-      const done = generateSigningKeyPair().then((signing) =>
-        meet({
-          network,
-          code,
-          role: 'new',
-          signal: controller.signal,
-          pair: (channel) => pairAsNew(channel, { signing, name: cleanName(name, 'Device'), save: (data) => saveLinkedDevice({ backend, store }, data) }),
-        }),
-      );
-      return { code, done, cancel: () => controller.abort() };
+      const signing = generateSigningKeyPair();
+      const pair = (channel, keys) =>
+        pairAsNew(channel, {
+          signing: keys,
+          name: cleanName(name, 'Device'),
+          save: (data) => saveLinkedDevice({ backend, store }, data),
+        });
+
+      let settle = null;
+      const done = new Promise((resolve, reject) => {
+        settle = (err, value) => {
+          settle = () => {};
+          controller.abort(); // whichever route lost stops here
+          if (err) reject(err);
+          else resolve(value);
+        };
+      });
+
+      // The room, through every door this copy has.
+      signing
+        .then((keys) => meet({ network, code, role: 'new', signal: controller.signal, pair: (ch) => pair(ch, keys) }))
+        .then(
+          (value) => settle(null, value),
+          (err) => settle(err),
+        );
+
+      // The connection carried by hand. Its own failures are the caller's to
+      // show (`reply` rejects), so they do not settle `done` before the room
+      // has had its ten minutes — except a failure after the two devices were
+      // actually talking, which is the answer to what the person just did.
+      const connection = network.createLinkConnection();
+      const linkCode = connection.then(({ description }) => encodeLinkCode(code, description));
+      // The interface may never ask for it — the short code is enough wherever
+      // the two devices share a room — and a browser with no peer connections
+      // to give must not turn that into an unhandled rejection. Whoever does
+      // ask still gets the failure: this marks it handled, it does not hide it.
+      linkCode.catch(() => {});
+      let replied = false;
+      Promise.all([signing, connection])
+        .then(([keys, { peer }]) =>
+          meetOverConnection({ peer, code, role: 'new', signal: controller.signal, pair: (ch) => pair(ch, keys) }),
+        )
+        .then(
+          (value) => settle(null, value),
+          (err) => replied && settle(err),
+        );
+
+      return {
+        code,
+        linkCode,
+        async reply(text) {
+          const answer = await decodeLinkReply(text);
+          const { peer } = await connection;
+          replied = true;
+          if (!(await peer.acceptAnswer(answer))) {
+            throw new PairingError('That reply code was already used.', 'pairing.replyUsed');
+          }
+        },
+        done,
+        cancel: () => controller.abort(),
+      };
+    },
+
+    /**
+     * Main device: answer the link code a new device is showing. Returns
+     * { code, done } — `code` is the reply to carry back, and `done` resolves
+     * with { key, name } once that device has everything.
+     */
+    async addByLinkCode(text, { signal } = {}) {
+      if (!identity.isRoot) {
+        throw new PairingError('Devices are added on your main device.', 'pairing.mainDeviceOnly');
+      }
+      const { code, description } = await decodeLinkCode(text);
+      const { peer, description: answer } = await network.acceptLinkConnection(description);
+      const name = store.entries(identity.id).findLast((entry) => entry.msg.type === 'profile')?.msg.body.name ?? null;
+      const done = meetOverConnection({
+        peer,
+        code,
+        role: 'main',
+        signal,
+        pair: (channel) => pairAsMain(channel, { identity, store, name }),
+      });
+      return { code: await encodeLinkReply(answer), done };
     },
 
     /** Main device: link the device showing `code`. Resolves with { key, name }. */

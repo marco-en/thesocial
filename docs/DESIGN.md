@@ -360,6 +360,26 @@ stops writing), which is what backup/restore does.
    as its identity, and reloads as a device of the identity. Other people's logs and the
    images arrive afterwards by gossip.
 
+**When there is no room to meet in.** Steps 1 and 2 need both devices in one pairing
+room, which means one mechanism that reaches both. A page inside a Freenet container has
+only contracts and a page on the public site has only trackers, and no node will give a
+public origin a contract ([FREENET.md](FREENET.md) §12.5) — so those two can never share
+a room, in either direction. For them the room is replaced, and nothing else is: the new
+device shows a **link code** carrying the pairing code and a WebRTC offer, the main
+device answers with a **reply code**, and the person carries both. From step 3 on the
+exchange is identical, under the same frame key derived from the same pairing code.
+
+Both routes run at once on one pairing code, so the main device is never asked which
+situation it is in — the code it is given says. Whichever route answers first links the
+device and the other is dropped. The long code is as secret as the short one and for the
+same reason: whoever holds either can answer as the main device, which is why it is not
+an invite code (§6) and is not for sending through a chat.
+
+A Freenet container can do this because its sandbox withholds sockets, not WebRTC: data
+channels and server-reflexive candidates both work there (FREENET.md §2.1). Proven with
+no room in common and in both directions, twice: `test/pairing.test.js` for the protocol,
+and `test/e2e/freenet-link.js` against a real node inside the real sandbox.
+
 **Main device duties.** Keeping the root key on one device plus the password backup
 keeps the root log single-writer. The cost: adding and removing devices, profile edits
 and backups are done from the main device; a linked device shows the profile read-only.

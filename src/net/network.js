@@ -500,6 +500,44 @@ export class Network extends Emitter {
     }
   }
 
+  // --------------------------------------------------- connections for linking
+
+  /**
+   * A connection for device linking, signalled by hand: the person carries the
+   * offer to the other device and its answer back (pairing.js).
+   *
+   * Separate from createInvite because the peer must *not* join the swarm when
+   * it opens. It carries one pairing conversation and is closed when that
+   * conversation ends, so it is never a route for anyone's posts: a browser
+   * that did not finish linking has no business replicating an identity's
+   * logs, and the pairing handshake is what decides whether it finished.
+   *
+   * @returns {Promise<{ peer, description }>} the offer to carry across
+   */
+  async createLinkConnection() {
+    const peer = this.#hold(this.#createPeer({ initiator: true, connectTimeout: MANUAL_CONNECT_TIMEOUT_MS }));
+    try {
+      return { peer, description: await peer.createOffer() };
+    } catch (err) {
+      peer.close();
+      throw err;
+    }
+  }
+
+  /**
+   * The other side of it: take the offer from a link code and answer it.
+   * @returns {Promise<{ peer, description }>} the answer to carry back
+   */
+  async acceptLinkConnection(offer) {
+    const peer = this.#hold(this.#createPeer({ initiator: false, connectTimeout: MANUAL_CONNECT_TIMEOUT_MS }));
+    try {
+      return { peer, description: await peer.acceptOffer(offer) };
+    } catch (err) {
+      peer.close();
+      throw err;
+    }
+  }
+
   // ------------------------------------------------------------ lifecycle
 
   stop() {
@@ -515,6 +553,20 @@ export class Network extends Emitter {
       iceTransportPolicy: this.#iceTransportPolicy,
       connectTimeout,
     });
+  }
+
+  /**
+   * Keep a peer alive and closeable by stop(), without giving it to the swarm
+   * or to a pairing room: `#pending` is what stop() closes, and a peer that
+   * opens simply leaves it. Whoever asked for the peer owns it from then on.
+   */
+  #hold(peer) {
+    peer.source = 'manual';
+    peer.topic = null;
+    this.#pending.add(peer);
+    peer.on('open', () => this.#pending.delete(peer));
+    peer.on('close', () => this.#pending.delete(peer));
+    return peer;
   }
 
   #adopt(peer, source, topic) {

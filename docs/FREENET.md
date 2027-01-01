@@ -22,6 +22,8 @@ Status: published · Last updated: 2027-01-01
 · §12 **the app was two networks, and is now one** — the worst mistake in this
   implementation, found by using it rather than by a test, and what a node will
   and will not accept from a page (measured)
+· §12.9 **a device links across the boundary**, with no room in common and no
+  node involved, because the sandbox withholds sockets and not WebRTC
 
 Whether The Social can also be published on the [Freenet](https://freenet.org/)
 network, and what it would take. The short answer: publishing the built site is a
@@ -1453,6 +1455,7 @@ it, and no address depends on it.
 | a pairing room is looked in through every mechanism | same file |
 | the probe answers in every way a socket can fail, and keeps asking | [test/freenet-node.test.js](../test/freenet-node.test.js) |
 | a container copy and a web copy meet through one node, read each other's posts, and **link a device across the boundary** | [test/e2e/freenet-bridge.js](../test/e2e/freenet-bridge.js) |
+| a container copy and a web copy with **no mechanism in common** link a device anyway, by codes carried between them (§12.9) | [test/e2e/freenet-link.js](../test/e2e/freenet-link.js) |
 
 The last one is the reported bug, run in the direction it was reported: a code
 shown by a copy inside Freenet, typed into a copy outside it. Two origins, two
@@ -1465,28 +1468,98 @@ was found:
 
 - **The public site cannot bridge.** §12.5. A reader on
   `https://thesocial.website` with a node running is still tracker-only, and the
-  app does not even look, because looking could not work.
+  app does not even look, because looking could not work. Their posts still
+  reach a Freenet reader only through somebody who is in both.
 
-  So the reported case — a code shown inside a container, typed into the public
-  site — still cannot link, and the interface now **says so instead of waiting**
-  (reported again, after §12 shipped, by the reader who reported it first).
-  A container copy puts the limit beside the code it is showing, with what does
-  work: a copy served from that machine, or a restored backup. The public site
-  adds it to `pairing.noAnswer`, and only there — a page a node would refuse
-  (`canReachNode`) is the one page that can rule this reason *in* without being
-  able to rule it out, and a mistyped code must not be answered with a lecture
-  about Freenet. Both in [Devices.jsx](../src/ui/components/Devices.jsx).
-
-  What is *not* claimed: nothing here makes the link work. Ten minutes of
-  silence became a sentence, which is all this repository can reach.
+  **Device linking is no longer one of the casualties** — see §12.9.
 - **Discovery is bridged, not merged.** A web reader with no node and a Freenet
   reader still never meet *directly*. Their posts reach each other only through
   someone who is in both — and if nobody is, the two halves drift apart again
   with nothing in the interface to say so.
 - **An origin is still an identity.** Storage is per-origin, so the same person
   on `https://thesocial.website` and inside a container is two accounts with two
-  databases however well the network is joined. Linking a device or restoring a
-  backup is what makes them one person; being on one network is not.
+  databases however well the network is joined. Linking a device is what makes
+  them one person; being on one network is not. (§12.9 is how that link is now
+  possible. Restoring a backup is *not* the answer, and never was: it copies the
+  root key, which is safe for moving to a device and a forked log for anyone who
+  keeps writing from both — DESIGN.md §3.2.)
 - **Nothing measures the bridge's width.** How many readers run a node is
   unknown and unmeasurable from here, and the whole of §12.3 rests on there
   being at least one.
+
+### 12.9 Linking across the boundary, with no room in common
+
+§12.8's first limit stood for one release and was wrong about its own
+consequence. A node refusing a public origin means those two pages cannot meet
+*through the node*. It does not mean they cannot meet.
+
+The thing the sandbox withholds is a socket to anything but the node. WebRTC is
+not that, and §2.1 measured it: inside the real shell a data channel opens and a
+server-reflexive candidate comes back — "the frame has real egress". So a
+container copy and a public page can hold a connection to each other perfectly
+well. What they cannot do is be *introduced*, because an introduction is exactly
+the thing that needs a channel both can reach, and they have none.
+
+Except the person, who is looking at both.
+
+So pairing gained a second rendezvous and no new protocol
+([pairing.js](../src/net/pairing.js)):
+
+```
+new  → main   p2pl1.<deflate(JSON { c: pairing code, s: offer SDP })>
+main → new    p2pl1a.<deflate(JSON { s: answer SDP })>
+```
+
+Two codes pasted between two windows, and then the same encrypted conversation
+over a direct connection — the same frame key from the same code, the same
+signed `join`, the same `device` message in the root log. A device linked this
+way is indistinguishable afterwards from one linked in a room, which is the
+point: this is a different introduction, not a different kind of device.
+
+What the interface asks of the person is one paste each way, and not a choice.
+The main device has one field that takes either code and tells them apart; a new
+device shows the short code and offers the long one under it, already open
+inside a container, where the short one cannot reach the public site. Both
+routes run at once on **one** pairing code, so they are one pairing with two ways
+in: whichever the main device answers wins and the other is dropped.
+
+**The long code is as secret as the short one**, and for the same reason —
+whoever holds either can answer as the main device. It is not an invite code
+(manual-signaling.js), which is meant to be sent through a chat; it is a
+different format with its own prefix so that neither can be pasted where the
+other belongs, and the interface says to keep it to yourself.
+
+Proven twice over:
+
+| | |
+|---|---|
+| the protocol, with no room in common, both directions, and the codec's refusals (an invite code offered in a link code's place included) | [test/pairing.test.js](../test/pairing.test.js) |
+| the same thing against a real node, inside the real sandbox, over a real `RTCPeerConnection` — both directions, and the partition itself checked first | [test/e2e/freenet-link.js](../test/e2e/freenet-link.js) |
+
+The end-to-end one reproduces the boundary as a web copy with **no node to
+find** (`?node=off`), because the public site's origin cannot be served from a
+test machine and the origin is the whole reason a node refuses it. What that
+reproduces is the consequence — trackers on one side, contracts on the other,
+nothing in common — which is the part the app can act on, and the scenario
+asserts that partition from the connections card before it tries to link
+anything. It also cannot cheat through tabs: BroadcastChannel is per origin and
+a sandboxed frame has an opaque one.
+
+Measured on this machine: the reported direction links in about 2–4 seconds,
+which is the whole of it — offer, paste, answer, paste, and the identity copied.
+Mutation-checked, not just watched: giving the main device the wrong frame key
+turns both linking steps red and leaves the partition check green.
+
+What is still true: this is hand-carried. It wants the person at both screens,
+which is the normal case for their own two devices and no use at all for
+anything else. And it links devices only — it is not a bridge, and a web reader
+with no node and a Freenet reader still meet only through somebody in both.
+
+Two bugs came out of building it, both in the pairing channel and both about a
+connection nobody wanted any more. A channel closed between two steps did not
+record that it had closed, so the next step armed a fresh minute-long timer on a
+dead connection — which is what kept a test run open for exactly sixty seconds
+and was the only reason it was found. And an `abort` that arrived while the
+route was still setting itself up was missed by a listener registered after it:
+`meetOverConnection` now registers once, before the first `await`, and checks
+after every one of them.

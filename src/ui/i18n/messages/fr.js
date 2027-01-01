@@ -652,9 +652,23 @@ export const messages = {
     'Sur votre appareil principal, ouvrez <b>Profil → Appareils → Ajouter un appareil</b> et saisissez ce code. Il fonctionne une seule fois, pendant les 10 prochaines minutes.',
   'devices.waitingForMain': 'En attente de votre appareil principal…',
   'devices.codeInFreenet':
-    'Cette copie s’exécute sur Freenet : seul un appareil capable d’atteindre un nœud Freenet sur cette machine peut la trouver — une autre copie sur Freenet, ou une copie servie depuis <b>localhost</b>. Une page sur <b>thesocial.website</b> ne le peut pas : un nœud ne répond qu’à une page qu’il a lui-même servie, donc un code saisi là-bas ne trouvera jamais celle-ci. Pour amener cette identité ici, restaurez-en plutôt une sauvegarde.',
+    'Cette copie s’exécute sur Freenet : le code court n’atteint qu’un appareil principal capable d’atteindre un nœud Freenet sur cette machine — une autre copie sur Freenet, ou une copie servie depuis <b>localhost</b>. Une page sur <b>thesocial.website</b> ne le peut pas : un nœud ne répond qu’à une page qu’il a lui-même servie. Pour celle-là, utilisez le code long ci-dessous : il n’exige rien de commun.',
   'devices.addNotFreenet':
-    'Si l’autre appareil s’exécute sur Freenet, cette page ne peut pas l’atteindre : un nœud ne répond qu’à une page qu’il a lui-même servie. Ajoutez-le depuis une copie de The Social servie sur cette machine.',
+    'Si l’autre appareil s’exécute sur Freenet, cette page ne peut pas l’entendre : un nœud ne répond qu’à une page qu’il a lui-même servie. Demandez-lui son code long — il en propose un sous le code court — et collez-le ici.',
+  'devices.codeOrLinkCode': 'Ou collez le code long, si le nouvel appareil en propose un.',
+  'devices.makeReply': 'Créer un code de réponse',
+  'devices.replyIntro':
+    'Copiez ce code de réponse et collez-le sur le nouvel appareil. Gardez cette fenêtre ouverte jusqu’à ce qu’il soit lié.',
+  'devices.waitingForNew': 'En attente du nouvel appareil…',
+  'devices.acrossOpen': 'Ils ne se trouvent pas ?',
+  'devices.acrossIntro':
+    'Deux appareils qui n’ont aucun moyen de se rencontrer — l’un sur Freenet, l’autre sur le web — peuvent être liés en portant deux codes de l’un à l’autre. La liaison elle-même est la même.',
+  'devices.acrossPreparing': 'Préparation du code…',
+  'devices.acrossStep1':
+    '<b>1.</b> Copiez ceci et collez-le sur votre appareil principal, là où il demande le code. Gardez-le pour vous : il lie un appareil à votre identité.',
+  'devices.acrossStep2': '2. Collez ici le code de réponse qu’il vous donne.',
+  'devices.acrossReplyPlaceholder': 'p2pl1a…',
+  'devices.acrossConnect': 'Connecter',
   'devices.linkingFailed': 'L’association a échoué : {reason}',
   'devices.thisBrowserLinked': 'Ce navigateur est maintenant l’un de vos appareils.',
   'devices.nameOn': '{browser} sur {system}',
@@ -713,6 +727,10 @@ export const messages = {
   'errors.pairing.keyMismatch': 'L’autre appareil a envoyé une clé qui ne correspond pas à son profil.',
   'errors.pairing.noAnswer':
     'Aucun appareil n’a répondu. Vérifiez le code, et que les deux appareils sont en ligne.',
+  'errors.pairing.notALinkCode': 'Ce n’est pas un code venant d’un nouvel appareil.',
+  'errors.pairing.damagedLinkCode': 'Ce code est endommagé — copiez-le en entier.',
+  'errors.pairing.replyUsed': 'Ce code de réponse a déjà servi.',
+  'errors.pairing.neverConnected': 'L’autre appareil ne s’est jamais connecté.',
   'errors.pairing.badCodeLength': 'Un code fait {length} lettres et chiffres.',
   'errors.pairing.discoveryOff':
     'Activez les connexions Internet ou Onglets (section Réseau) pour associer un appareil.',

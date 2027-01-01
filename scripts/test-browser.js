@@ -9,6 +9,9 @@
 //   6. test/e2e/freenet-bridge.js — a copy inside Freenet and a copy on the open
 //      web meeting through one node: the two halves as one network, including a
 //      device linked across the boundary (likewise skipped)
+//   6b. test/e2e/freenet-link.js — the case a node refuses to bridge at all: a
+//      container copy and a web copy with no mechanism in common, linked by two
+//      codes carried between them (likewise skipped)
 //   7. test/e2e/freenet-update.js — a deploy to a node under a running tab in
 //      there, which has no service worker to notice it (likewise skipped)
 //   8. test/e2e/release.js — `npm run release` end to end: a throwaway
@@ -34,6 +37,7 @@ import { runNoStorage } from '../test/e2e/no-storage.js';
 import { runFreenetStorage } from '../test/e2e/freenet-storage.js';
 import { runFreenetRendezvous } from '../test/e2e/freenet-rendezvous.js';
 import { runFreenetBridge } from '../test/e2e/freenet-bridge.js';
+import { runFreenetLink } from '../test/e2e/freenet-link.js';
 import { runFreenetUpdate } from '../test/e2e/freenet-update.js';
 import { runFreenetRelease } from '../test/e2e/freenet-release.js';
 import { runRelease } from '../test/e2e/release.js';
@@ -105,7 +109,7 @@ async function main() {
     // The phases that each want a Freenet node: one node per phase, on a port
     // of its own, and nearly all of their time is spent waiting for one. A
     // publish is served about half a minute after it lands (docs/FREENET.md
-    // §7.2), so run one after another these six were four minutes of a
+    // §7.2), so run one after another these seven were over four minutes of a
     // five-minute suite, almost all of it idle. They run together instead.
     //
     // What makes that safe is what each of them already does: its own node, its
@@ -132,6 +136,11 @@ async function main() {
       // served from this machine, and the question of whether they are one
       // network. They were not (docs/FREENET.md §12).
       together('the Freenet bridge', (note) => runFreenetBridge({ chrome, trackerUrl: tracker.url, note })),
+      // Where the bridge cannot go: a page a node would refuse has no contract
+      // door, a container has no tracker, and no door either of them opens
+      // introduces them. The person carries the introduction instead
+      // (docs/FREENET.md §12.9).
+      together('linking across the boundary', (note) => runFreenetLink({ chrome, trackerUrl: tracker.url, note })),
       // Publishes its own copy of the Freenet build, so it edits nothing another
       // phase is reading.
       together('the Freenet update', (note) => runFreenetUpdate({ chrome, note })),

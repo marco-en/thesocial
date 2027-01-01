@@ -18,7 +18,7 @@ import Typography from '@mui/material/Typography';
 import { LIMITS } from '../../core/feed.js';
 import { inFreenetContainer } from '../../core/freenet-container.js';
 import { canReachNode } from '../../net/freenet-node.js';
-import { CODE_LENGTH, PairingError, formatPairingCode, normalizePairingCode } from '../../net/pairing.js';
+import { CODE_LENGTH, PairingError, formatPairingCode, isLinkCode, normalizePairingCode } from '../../net/pairing.js';
 import { deviceNameFrom } from '../lib/format.js';
 import { reloadTo, takeNote } from '../lib/handover.js';
 import { useServices } from '../state/services.jsx';
@@ -27,7 +27,7 @@ import { useToast } from '../state/toast.jsx';
 import { useDeviceRole } from '../state/devices.js';
 import { useI18n, useT } from '../i18n/index.jsx';
 import { errorMessage } from '../i18n/errors.js';
-import { CopyButton, Section } from './common.jsx';
+import { CodeBox, CopyButton, Section } from './common.jsx';
 import { monoFamily } from '../theme.js';
 
 /** A PairingError is translated by its code; anything else keeps its own words. */
@@ -105,7 +105,14 @@ export function DevicesSection() {
   );
 }
 
-/** Main device: enter the code a new device shows, and link it. */
+/**
+ * Main device: take what the new device is showing, and link it.
+ *
+ * One field for both kinds of code. A short code is typed and answered in a
+ * pairing room; a long one was pasted because the two devices have no room in
+ * common, and is answered with a reply code to carry back (pairing.js). The
+ * person is not asked which situation they are in — the code says.
+ */
 function AddDeviceDialog({ onClose }) {
   const { t, rich } = useI18n();
   const { devices } = useServices();
@@ -116,32 +123,48 @@ function AddDeviceDialog({ onClose }) {
   // one reason for that silence this page can rule in but not rule out.
   const [freenetHint, setFreenetHint] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [reply, setReply] = useState(null); // the code to carry back, once there is one
   const controller = useRef(null);
   useEffect(() => () => controller.current?.abort(), []);
+
+  const pasted = isLinkCode(code);
+
+  const linked = (added) => {
+    toast(t('devices.nowYours', { name: added.name }), 'success');
+    onClose();
+  };
+
+  const failed = (err) => {
+    if (controller.current?.signal.aborted) return;
+    setError(reasonOf(t, err, 'devices.couldNotAdd'));
+    // Nothing answered in the room, and this page could not have heard a
+    // device on Freenet even if one was calling: a node answers only a page it
+    // served itself, so a public origin has no contract door (docs/FREENET.md
+    // §12.5). The way through is the long code, which needs no room at all.
+    setFreenetHint(err?.code === 'pairing.noAnswer' && !canReachNode());
+    setWaiting(false);
+  };
 
   const submit = async (event) => {
     event.preventDefault();
     event.stopPropagation(); // the dialog is a portal: React would bubble this submit to an enclosing form
     if (waiting) return;
-    if (!normalizePairingCode(code)) return setError(t('devices.badCode', { length: CODE_LENGTH }));
+    if (!pasted && !normalizePairingCode(code)) return setError(t('devices.badCode', { length: CODE_LENGTH }));
     setError(null);
     setFreenetHint(false);
     setWaiting(true);
     controller.current = new AbortController();
+    const signal = controller.current.signal;
     try {
-      const added = await devices.add(code, { signal: controller.current.signal });
-      toast(t('devices.nowYours', { name: added.name }), 'success');
-      onClose();
+      if (pasted) {
+        const answer = await devices.addByLinkCode(code, { signal });
+        setReply(answer.code);
+        answer.done.then(linked, failed);
+      } else {
+        linked(await devices.add(code, { signal }));
+      }
     } catch (err) {
-      if (controller.current?.signal.aborted) return;
-      setError(reasonOf(t, err, 'devices.couldNotAdd'));
-      // Nothing answered, and this page could not have heard a device on
-      // Freenet even if one was calling: a node answers only a page it served
-      // itself, so a public origin has no contract door (docs/FREENET.md
-      // §12.5). Said here rather than in the error, because the error is also
-      // the right one for a mistyped code.
-      setFreenetHint(err?.code === 'pairing.noAnswer' && !canReachNode());
-      setWaiting(false);
+      failed(err);
     }
   };
 
@@ -151,20 +174,38 @@ function AddDeviceDialog({ onClose }) {
       <DialogContent>
         <Stack spacing={2}>
           <Typography>{rich('devices.addIntro')}</Typography>
-          <TextField
-            autoFocus
-            name="code"
-            label={t('devices.codeLabel')}
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            disabled={waiting}
-            autoComplete="off"
-            slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: monoFamily, textTransform: 'uppercase' } } }}
-          />
+          {!reply && (
+            <TextField
+              autoFocus
+              name="code"
+              label={t('devices.codeLabel')}
+              helperText={t('devices.codeOrLinkCode')}
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              disabled={waiting}
+              autoComplete="off"
+              multiline={pasted}
+              maxRows={4}
+              slotProps={{
+                htmlInput: {
+                  spellCheck: false,
+                  // A long code is pasted verbatim and is case-sensitive; only
+                  // the short one is typed, and only it is upper-cased.
+                  style: { fontFamily: monoFamily, ...(pasted ? { fontSize: '0.75rem' } : { textTransform: 'uppercase' }) },
+                },
+              }}
+            />
+          )}
+          {reply && (
+            <Box className="device-add-reply">
+              <Typography sx={{ mb: 1 }}>{rich('devices.replyIntro')}</Typography>
+              <CodeBox code={reply} />
+            </Box>
+          )}
           {waiting && (
             <Box className="device-add-waiting">
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                {t('devices.looking')}
+                {t(reply ? 'devices.waitingForNew' : 'devices.looking')}
               </Typography>
               <LinearProgress />
             </Box>
@@ -183,9 +224,11 @@ function AddDeviceDialog({ onClose }) {
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('common.cancel')}</Button>
-        <Button type="submit" variant="contained" className="device-add-submit" disabled={waiting || !code.trim()}>
-          {t('devices.linkDevice')}
-        </Button>
+        {!reply && (
+          <Button type="submit" variant="contained" className="device-add-submit" disabled={waiting || !code.trim()}>
+            {t(pasted ? 'devices.makeReply' : 'devices.linkDevice')}
+          </Button>
+        )}
       </DialogActions>
     </Dialog>
   );
@@ -306,26 +349,20 @@ export function LinkDeviceDialog({ onClose }) {
               </Typography>
               <CopyButton text={formatPairingCode(linking.code)} size="small" />
             </Stack>
-            {/*
-              In a container this code is only ever called into a contract
-              room, so the main device has to have a contract door too — which
-              a page served from the internet cannot have, whatever node the
-              reader is running (docs/FREENET.md §12.5, §12.8). Said while the
-              code is on screen rather than after the ten-minute timeout: the
-              wait would end in "no device answered", which is true and useless
-              when no device could have answered.
-            */}
-            {inFreenetContainer() && (
-              <Alert severity="info" className="link-freenet">
-                {rich('devices.codeInFreenet')}
-              </Alert>
-            )}
             <Box>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
                 {t('devices.waitingForMain')}
               </Typography>
               <LinearProgress />
             </Box>
+            {/*
+              The short code only reaches a main device that can join the same
+              pairing room. Inside a container that means another copy on
+              Freenet, because no node will let the public site in
+              (docs/FREENET.md §12.5) — so there the second way is open from
+              the start rather than offered after ten minutes of silence.
+            */}
+            <AcrossNetworks attempt={linking} defaultOpen={inFreenetContainer()} />
           </Stack>
         )}
         {error && (
@@ -343,5 +380,114 @@ export function LinkDeviceDialog({ onClose }) {
         )}
       </DialogActions>
     </Dialog>
+  );
+}
+
+/**
+ * New device: the second way to be found — the person carries the codes.
+ *
+ * Needed when the two devices share no pairing room and never will: a page on
+ * the public site and a page inside a Freenet container, in either direction
+ * (docs/FREENET.md §12.5). It is not a different kind of linking, only a
+ * different introduction, so it runs alongside the short code on the same
+ * pairing and whichever the main device answers is the one that wins.
+ *
+ * The long code is prepared as soon as the dialog opens, whether or not this
+ * section is showing: gathering the candidates for it takes a moment, and a
+ * person who opens the section has already decided to wait for something.
+ */
+function AcrossNetworks({ attempt, defaultOpen }) {
+  const { t, rich } = useI18n();
+  const [open, setOpen] = useState(defaultOpen);
+  const [code, setCode] = useState(null);
+  const [failed, setFailed] = useState(null);
+  const [reply, setReply] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState(null);
+  const [accepted, setAccepted] = useState(false);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let live = true;
+    attempt.linkCode.then(
+      (text) => live && setCode(text),
+      (err) => live && setFailed(errorMessage(t, err)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [open, attempt, t]);
+
+  const send = async () => {
+    setSending(true);
+    setError(null);
+    try {
+      await attempt.reply(reply);
+      // From here the two devices are talking and `done` has the outcome, so
+      // this step says only that the answer was taken.
+      setAccepted(true);
+    } catch (err) {
+      setError(errorMessage(t, err));
+      setSending(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <Button size="small" className="link-across-open" onClick={() => setOpen(true)} sx={{ alignSelf: 'flex-start' }}>
+        {t('devices.acrossOpen')}
+      </Button>
+    );
+  }
+
+  return (
+    <Stack spacing={1.5} className="link-across">
+      <Typography variant="body2" color="text.secondary">
+        {t('devices.acrossIntro')}
+      </Typography>
+      {failed ? (
+        <Alert severity="error" className="link-across-failed">
+          {failed}
+        </Alert>
+      ) : !code ? (
+        <Typography variant="body2" color="text.secondary">
+          {t('devices.acrossPreparing')}
+        </Typography>
+      ) : (
+        <>
+          <Typography variant="body2">{rich('devices.acrossStep1')}</Typography>
+          <CodeBox code={code} />
+          <Typography variant="body2">{t('devices.acrossStep2')}</Typography>
+          <TextField
+            name="link-reply"
+            value={reply}
+            onChange={(event) => setReply(event.target.value)}
+            placeholder={t('devices.acrossReplyPlaceholder')}
+            disabled={accepted}
+            multiline
+            minRows={2}
+            fullWidth
+            size="small"
+            slotProps={{ htmlInput: { spellCheck: false } }}
+          />
+          {!accepted && (
+            <Button
+              variant="outlined"
+              className="link-across-send"
+              disabled={sending || !reply.trim()}
+              onClick={send}
+              sx={{ alignSelf: 'flex-start' }}
+            >
+              {t('devices.acrossConnect')}
+            </Button>
+          )}
+          {error && (
+            <Alert severity="error" className="link-across-error">
+              {error}
+            </Alert>
+          )}
+        </>
+      )}
+    </Stack>
   );
 }

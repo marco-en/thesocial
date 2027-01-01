@@ -684,9 +684,23 @@ export const messages = {
     'On your main device, open <b>Profile → Devices → Add a device</b> and enter this code. It works once, for the next 10 minutes.',
   'devices.waitingForMain': 'Waiting for your main device…',
   'devices.codeInFreenet':
-    'This copy runs on Freenet, so only a device that can reach a Freenet node on this machine can find it: another copy on Freenet, or one served from <b>localhost</b>. A page on <b>thesocial.website</b> cannot — a node answers only a page it served itself, so a code typed there will never find this one. To bring that identity here, restore a backup of it instead.',
+    'This copy runs on Freenet, so the short code only reaches a main device that can reach a Freenet node on this machine: another copy on Freenet, or one served from <b>localhost</b>. A page on <b>thesocial.website</b> cannot — a node answers only a page it served itself. Use the long code below for that one; it needs nothing in common.',
   'devices.addNotFreenet':
-    'If the other device is running on Freenet, it cannot be reached from this page: a node answers only a page it served itself. Add it from a copy of The Social served on that machine.',
+    'If the other device is running on Freenet, this page cannot hear it: a node answers only a page it served itself. Ask that device for its long code — it offers one under the short one — and paste that here instead.',
+  'devices.codeOrLinkCode': 'Or paste the long code, if the new device offered one.',
+  'devices.makeReply': 'Make a reply code',
+  'devices.replyIntro':
+    'Copy this reply code and paste it on the new device. Keep this window open until it says it is linked.',
+  'devices.waitingForNew': 'Waiting for the new device…',
+  'devices.acrossOpen': 'They can’t find each other?',
+  'devices.acrossIntro':
+    'Two devices that share no way of meeting — one on Freenet and one on the web — can be linked by carrying two codes between them instead. The link itself is the same.',
+  'devices.acrossPreparing': 'Preparing the code…',
+  'devices.acrossStep1':
+    '<b>1.</b> Copy this and paste it on your main device, where it asks for the code. Keep it to yourself: it links a device to your identity.',
+  'devices.acrossStep2': '2. Paste the reply code it gives you back here.',
+  'devices.acrossReplyPlaceholder': 'p2pl1a…',
+  'devices.acrossConnect': 'Connect',
   'devices.linkingFailed': 'Linking failed: {reason}',
   'devices.thisBrowserLinked': 'This browser is now one of your devices.',
   'devices.nameOn': '{browser} on {system}',
@@ -744,6 +758,10 @@ export const messages = {
   'errors.pairing.notLinked': 'The other device didn’t link this one.',
   'errors.pairing.keyMismatch': 'The other device sent a key that doesn’t match its profile.',
   'errors.pairing.noAnswer': 'No device answered. Check the code, and that both devices are online.',
+  'errors.pairing.notALinkCode': 'That is not a code from a new device.',
+  'errors.pairing.damagedLinkCode': 'That code is damaged — copy the whole of it.',
+  'errors.pairing.replyUsed': 'That reply code was already used.',
+  'errors.pairing.neverConnected': 'The other device never connected.',
   'errors.pairing.badCodeLength': 'A code has {length} letters and digits.',
   'errors.pairing.discoveryOff': 'Turn on Internet or Tabs connections (Network section) to link a device.',
   'errors.pairing.failed': 'Linking failed: {reason}',

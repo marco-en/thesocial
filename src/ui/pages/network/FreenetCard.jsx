@@ -16,11 +16,12 @@
 // link in about five seconds (test/e2e/freenet-rendezvous.js) — so the card says
 // nothing, because there is nothing to say.
 //
-// It is not unconditional, though: the other device needs a contract door too,
-// which a page served from the internet cannot have (docs/FREENET.md §12.5).
-// That belongs where somebody is about to be caught by it — beside the code, in
-// the linking dialog (components/Devices.jsx) — and not in a card they would
-// have had to think of opening first.
+// Linking to a device *outside* Freenet needs the second rendezvous, because a
+// room needs a mechanism that reaches both and a page on the public site has
+// none in common with this one (docs/FREENET.md §12.5, §12.9). That is offered
+// beside the code, in the linking dialog (components/Devices.jsx), where
+// somebody is about to need it — not in a card they would have had to think of
+// opening first. It is not a missing feature, so it is not in the list.
 //
 // Rendered only in a container, which is also why the question is asked here
 // and not taken from the network state: `freenetAvailable` means "a contract is

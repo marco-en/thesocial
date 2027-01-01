@@ -643,9 +643,23 @@ export const messages = {
     'En tu dispositivo principal, abre <b>Perfil → Dispositivos → Añadir un dispositivo</b> e introduce este código. Funciona una sola vez, durante los próximos 10 minutos.',
   'devices.waitingForMain': 'Esperando tu dispositivo principal…',
   'devices.codeInFreenet':
-    'Esta copia se ejecuta en Freenet: solo puede encontrarla un dispositivo capaz de alcanzar un nodo de Freenet en esta máquina — otra copia en Freenet, o una servida desde <b>localhost</b>. Una página en <b>thesocial.website</b> no puede: un nodo solo responde a una página que sirvió él mismo, así que un código escrito allí nunca encontrará esta copia. Para traer esa identidad aquí, restaura una copia de seguridad suya.',
+    'Esta copia se ejecuta en Freenet: el código corto solo llega a un dispositivo principal capaz de alcanzar un nodo de Freenet en esta máquina — otra copia en Freenet, o una servida desde <b>localhost</b>. Una página en <b>thesocial.website</b> no puede: un nodo solo responde a una página que sirvió él mismo. Para esa, usa el código largo de abajo: no necesita nada en común.',
   'devices.addNotFreenet':
-    'Si el otro dispositivo se ejecuta en Freenet, no se puede alcanzar desde esta página: un nodo solo responde a una página que sirvió él mismo. Añádelo desde una copia de The Social servida en esa máquina.',
+    'Si el otro dispositivo se ejecuta en Freenet, esta página no puede oírlo: un nodo solo responde a una página que sirvió él mismo. Pídele su código largo — ofrece uno debajo del corto — y pégalo aquí.',
+  'devices.codeOrLinkCode': 'O pega el código largo, si el dispositivo nuevo ofrece uno.',
+  'devices.makeReply': 'Crear un código de respuesta',
+  'devices.replyIntro':
+    'Copia este código de respuesta y pégalo en el dispositivo nuevo. Deja esta ventana abierta hasta que quede vinculado.',
+  'devices.waitingForNew': 'Esperando el dispositivo nuevo…',
+  'devices.acrossOpen': '¿No se encuentran?',
+  'devices.acrossIntro':
+    'Dos dispositivos que no tienen forma de encontrarse — uno en Freenet y otro en la web — pueden vincularse llevando dos códigos de uno a otro. El vínculo es el mismo.',
+  'devices.acrossPreparing': 'Preparando el código…',
+  'devices.acrossStep1':
+    '<b>1.</b> Copia esto y pégalo en tu dispositivo principal, donde pide el código. No lo compartas: vincula un dispositivo a tu identidad.',
+  'devices.acrossStep2': '2. Pega aquí el código de respuesta que te devuelva.',
+  'devices.acrossReplyPlaceholder': 'p2pl1a…',
+  'devices.acrossConnect': 'Conectar',
   'devices.linkingFailed': 'La vinculación falló: {reason}',
   'devices.thisBrowserLinked': 'Este navegador es ahora uno de tus dispositivos.',
   'devices.nameOn': '{browser} en {system}',
@@ -703,6 +717,10 @@ export const messages = {
   'errors.pairing.keyMismatch': 'El otro dispositivo envió una clave que no coincide con su perfil.',
   'errors.pairing.noAnswer':
     'Ningún dispositivo respondió. Comprueba el código, y que los dos estén en línea.',
+  'errors.pairing.notALinkCode': 'Eso no es un código de un dispositivo nuevo.',
+  'errors.pairing.damagedLinkCode': 'Ese código está dañado — cópialo entero.',
+  'errors.pairing.replyUsed': 'Ese código de respuesta ya se usó.',
+  'errors.pairing.neverConnected': 'El otro dispositivo nunca se conectó.',
   'errors.pairing.badCodeLength': 'Un código tiene {length} letras y cifras.',
   'errors.pairing.discoveryOff':
     'Activa las conexiones de Internet o de Pestañas (sección Red) para vincular un dispositivo.',

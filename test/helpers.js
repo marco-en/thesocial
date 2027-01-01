@@ -34,6 +34,11 @@ export class FakeConn extends Emitter {
     this.sent = []; // every frame sent, parsed
   }
 
+  /** A FakeConn stands in for a Peer that has already opened. */
+  get isOpen() {
+    return !this.closed;
+  }
+
   send(data) {
     if (this.closed) throw new Error('closed');
     try {

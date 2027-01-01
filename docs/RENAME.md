@@ -38,13 +38,14 @@ brand at all. Someone chose well, early.
 | IndexedDB database name | [bootstrap.js:106](../src/bootstrap.js#L106) | `p2p-social/<profile>` |
 | Room topic prefixes | [network.js:30-33](../src/net/network.js#L30-L33) | `author:`, `pair:` |
 | Manual signaling prefix | [manual-signaling.js:9](../src/net/manual-signaling.js#L9) | `p2ps1.` |
+| Link code prefixes | [pairing.js](../src/net/pairing.js) | `p2pl1.`, `p2pl1a.` |
 | Link format | [seed.js:3](../src/core/seed.js#L3) | `#/p/<author>/<id>?s=<…>` |
 
 Because the tracker info hash is derived from `p2p-social/v1` and not from the brand, a
 renamed client and an old one **meet in the same rooms and gossip normally**. Because the
 database is `p2p-social/<profile>`, a user who loads the renamed page **finds their posts,
 keys and follows exactly where they left them**. No migration, no flag day, no split
-network. Leave all five of these alone — permanently, and as a matter of policy rather
+network. Leave all six of these alone — permanently, and as a matter of policy rather
 than oversight (§4.6).
 
 The build helps too: `vite.config.js` sets `base: './'`, so `dist/` works unchanged at a

@@ -607,9 +607,22 @@ export const messages = {
     'メイン端末で <b>プロフィール → 端末 → 端末を追加</b> を開き、このコードを入れてください。1 回だけ使え、これから 10 分間だけ有効です。',
   'devices.waitingForMain': 'メイン端末を待っています…',
   'devices.codeInFreenet':
-    'このコピーは Freenet 上で動いており、このマシンの Freenet ノードに接続できる端末——Freenet 上の別のコピーか、<b>localhost</b> から配信されたコピー——からしか見つけられません。<b>thesocial.website</b> のページではできません。ノードは自分が配信したページにしか応答しないため、そこで入力したコードがこのコピーを見つけることはありません。その身元をここへ移すには、代わりにバックアップを復元してください。',
+    'このコピーは Freenet 上で動いているため、短いコードが届くのはこのマシンの Freenet ノードに接続できるメイン端末だけです——Freenet 上の別のコピーか、<b>localhost</b> から配信されたコピー。<b>thesocial.website</b> のページでは届きません。ノードは自分が配信したページにしか応答しないからです。その場合は下の長いコードを使ってください。共通の経路は一切必要ありません。',
   'devices.addNotFreenet':
-    'もう一方の端末が Freenet 上で動いている場合、このページからは接続できません。ノードは自分が配信したページにしか応答しないためです。そのマシンで配信されている The Social のコピーから追加してください。',
+    'もう一方の端末が Freenet 上で動いている場合、このページからは届きません。ノードは自分が配信したページにしか応答しないからです。その端末の長いコード——短いコードの下に提示されます——をここに貼り付けてください。',
+  'devices.codeOrLinkCode': 'あるいは、新しい端末が長いコードを示しているならそれを貼り付けてください。',
+  'devices.makeReply': '返信コードを作る',
+  'devices.replyIntro': 'この返信コードをコピーして新しい端末に貼り付けてください。連携が完了するまでこのウィンドウを閉じないでください。',
+  'devices.waitingForNew': '新しい端末を待っています…',
+  'devices.acrossOpen': '互いを見つけられませんか？',
+  'devices.acrossIntro':
+    '出会う手段を持たない二つの端末——一方は Freenet 上、他方はウェブ上——は、二つのコードを運ぶことで連携できます。連携そのものは同じです。',
+  'devices.acrossPreparing': 'コードを準備しています…',
+  'devices.acrossStep1':
+    '<b>1.</b> これをコピーし、メイン端末のコード入力欄に貼り付けてください。他人に渡さないでください：端末をあなたの身元に紐づけるものです。',
+  'devices.acrossStep2': '2. そこで表示された返信コードをここに貼り付けてください。',
+  'devices.acrossReplyPlaceholder': 'p2pl1a…',
+  'devices.acrossConnect': '接続',
   'devices.linkingFailed': 'つなげませんでした: {reason}',
   'devices.thisBrowserLinked': 'このブラウザーがあなたの端末のひとつになりました。',
   'devices.nameOn': '{system} の {browser}',
@@ -666,6 +679,10 @@ export const messages = {
   'errors.pairing.keyMismatch': 'もう一方の端末の鍵が、そのプロフィールと合いません。',
   'errors.pairing.noAnswer':
     'どの端末も応答しませんでした。コードを確かめ、両方の端末がオンラインかどうか確認してください。',
+  'errors.pairing.notALinkCode': 'これは新しい端末のコードではありません。',
+  'errors.pairing.damagedLinkCode': 'このコードは壊れています——全体をコピーしてください。',
+  'errors.pairing.replyUsed': 'この返信コードはすでに使われています。',
+  'errors.pairing.neverConnected': 'もう一方の端末は接続しませんでした。',
   'errors.pairing.badCodeLength': 'コードは英数字 {length} 文字です。',
   'errors.pairing.discoveryOff':
     '端末をつなぐには、「ネットワーク」で「インターネット」か「タブ」の接続をオンにしてください。',
