@@ -1397,6 +1397,14 @@ So the client API is loopback-origin only. `--allowed-host thesocial.website`
 does **not** change it — tried on a throwaway node, still 403 — because that flag
 governs the `Host` header, and the refusal here is about the `Origin`.
 
+**Re-measured unchanged on Freenet 1.0.3** (`c15b015e`, 2026-12-31), along with
+§12.10's framing refusal, so the upstream request rests on the current release
+and not on a year-old reading
+([docs/freenet-origin-request.md](freenet-origin-request.md)). Worth noting from
+that run: a request with *no* `Origin` header still gets 101. The check is aimed
+at browsers, which always send one — which is to say it is protecting readers
+from pages they never consented to, and not the node from clients.
+
 **No auth token is needed.** Driving `FreenetSignaling` itself from plain Node
 against a throwaway node, with the empty token the app always sends, the socket
 opened, the room contract was created and read, and `occupancy()` returned 0
@@ -1597,3 +1605,115 @@ and was the only reason it was found. And an `abort` that arrived while the
 route was still setting itself up was missed by a listener registered after it:
 `meetOverConnection` now registers once, before the first `await`, and checks
 after every one of them.
+
+### 12.10 The messenger frame: asked, and answered no
+
+The obvious way out of §12.9's "hand-carried" is to stop asking the person to
+carry anything. If `https://thesocial.website` could open a container page in a
+hidden frame and pass messages to it, the public page would have a channel to
+the node's population without a node of its own, the introduction would happen
+by itself, and the whole partition would close. No relay, no server, no
+upstream change. It is the one design that would have fixed this from inside
+this repository.
+
+It does not work, and the refusal is not subtle.
+
+[freenet/frameprobe/](../freenet/frameprobe/) asks it in the only order that
+makes sense — may we frame the page at all, and only then whether a message
+gets out, gets in, and what origins each side sees. Run against a throwaway
+node (`freenet local`, the probe site published with `fdev`, Freenet 1.0.3),
+the first question is already the last. The node serves every container URL with both
+refusals, the old spelling and the new one:
+
+```
+x-frame-options: DENY
+content-security-policy: default-src 'none'; script-src 'unsafe-inline';
+  frame-src 'self' blob:; style-src 'unsafe-inline'; img-src data:;
+  connect-src 'self' ws: wss:; worker-src 'self'; frame-ancestors 'none'
+```
+
+The browser run agrees, and has nothing else to report: the frame never loads,
+so `outward`, `inward` and `inwardByIndex` are all false and the probe log is
+two lines — "framing …", then "finished" at the timeout. There is no page to
+talk to, so questions 2 to 4 cannot be asked.
+
+| question | answer |
+|---|---|
+| May another origin frame a container page? | **No.** `X-Frame-Options: DENY` *and* `frame-ancestors 'none'`, on every response |
+| Can a message leave the frame? | unanswerable — nothing loads |
+| Can a message enter it? | unanswerable — nothing loads |
+| What origin would each side see? | unanswerable — nothing loads |
+
+The probe was checked against a stand-in wrapper that allows framing, where it
+reports GO with the real embedder origin inward and `"null"` outward, and
+against a server sending `X-Frame-Options: DENY`, where it reports NO-GO. So
+the NO-GO here is the node's answer and not the probe's.
+
+This is worth having written down because it is the second measured refusal,
+not the first. §12.5 measured the node refusing the client API to a non-loopback
+`Origin` (403). This measures it refusing to be embedded by one at all. Two
+independent doors, both shut by the node binary, both by design and neither by
+configuration — so no contract, delegate or cleverer page can open either. A
+contract is WASM the node runs over a blob of state (§1); it has no say in what
+the node's HTTP server puts in a response header.
+
+What survives: the bridge (§13), and asking upstream
+([docs/freenet-origin-request.md](freenet-origin-request.md)).
+
+## 13. Running a bridge
+
+A bridge is the one thing in §12.8 that is not a limit but a gap somebody can
+fill, and filling it needs no code — it was already built, in the sense that
+nothing had to be added to the app. What was missing was a way to *run* it.
+
+```
+npm run bridge
+```
+
+serves the ordinary web build from `http://127.0.0.1:8080/`, which is the whole
+trick. Where a copy is served from decides what it can reach, and nothing else
+does:
+
+| the copy | trackers | contracts |
+|---|---|---|
+| `https://thesocial.website` | yes | **no** — a node refuses a non-loopback origin, 403 (§12.5) |
+| inside a container | **no** — `connect-src` is the node, and its `WebSocket` shim refuses every other destination (§2) | yes |
+| **served from this machine** | **yes** | **yes** |
+
+The third row is a bridge, and one bridge is all a network needs. The app
+already does the rest by itself: `canReachNode` says yes on a loopback
+hostname, `findNode` keeps asking every minute until a node appears, and
+`useRendezvous` opens the second door when one does
+([freenet-node.js](../src/net/freenet-node.js), [bootstrap.js](../src/bootstrap.js)).
+There is no bridge mode and no flag, because a bridge is not a kind of peer —
+it is a peer standing in both rooms.
+
+```
+npm run bridge -- --port 9000              somewhere else
+npm run bridge -- --node 127.0.0.1:7510    a node on a non-default port
+npm run bridge -- --build                  rebuild dist/ first
+```
+
+**It never refuses to start.** No node answering is not an error: the tab asks
+again every minute and lights the second door the moment one appears, so
+starting the node afterwards works and needs no reload. The script says which
+state it is in and says so again when that changes, which is all it does after
+the server is up.
+
+**How to tell it is working.** Network → the connections card lists the trackers
+*and* a `127.0.0.1:<port>` row marked connected. Both, not one: a node is an
+addition, never a replacement. Sign the bridge tab in to the same account as
+your other devices (Me → Devices → Add a device) or follow whoever should be
+carried across — a bridge replicates the logs it has a reason to hold, so an
+empty account bridges nothing.
+
+**What it is not.** Not a server: no address anyone else depends on, no
+operator, nothing to trust. It is a browser tab, and closing it closes the
+bridge and breaks nothing else. Readers on either side see *the bridge*, not
+each other — so the honest test is whether a post crosses, never whether the
+two peer counts match. They will not, and §12.9 explains why that is not a bug.
+
+Proven end to end in [test/e2e/freenet-bridge.js](../test/e2e/freenet-bridge.js):
+a container copy and a web copy on one node, each naming Freenet as where its
+peer came from, a post written inside Freenet read on the web, and a device
+linked across — the bug of §12.1, in the direction it was reported.

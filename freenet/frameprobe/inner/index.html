@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>frameprobe: inside the node</title>
+  </head>
+  <body>
+    <h1>frameprobe — inside</h1>
+    <p>
+      This page is published to a Freenet node and served by it, so the node wraps it in its own shell page and puts it
+      in a sandboxed iframe — the same treatment the real app gets. It stands in for the messenger of
+      docs/FREENET.md §12.9's successor design: all it does is try to talk outward, and answer anything that talks to
+      it.
+    </p>
+    <pre id="log">starting…</pre>
+
+    <script>
+      // Everything inline: the container's CSP allows 'unsafe-inline' but no
+      // separate origin, and this page has to work with no storage, no service
+      // worker and an opaque origin.
+      const TAG = 'frameprobe/v1';
+      const lines = [];
+      const log = (line) => {
+        lines.push(line);
+        document.getElementById('log').textContent = lines.join('\n');
+      };
+
+      log(`origin: ${window.origin}`); // expected: "null" (sandboxed, no allow-same-origin)
+      log(`depth: ${window === window.top ? 'top' : window.parent === window.top ? 'one frame deep' : 'two or more deep'}`);
+
+      /** Try to reach a window, and say what happened rather than throwing. */
+      function reach(name, target, body) {
+        if (!target) return log(`${name}: no such window`);
+        try {
+          // '*' as the target origin because this page cannot know the
+          // embedder's. A real messenger would pin it once it has been told
+          // which embedder to trust; a probe has nothing to pin yet.
+          target.postMessage({ tag: TAG, ...body }, '*');
+          log(`${name}: postMessage did not throw`);
+        } catch (err) {
+          log(`${name}: threw — ${err && err.message ? err.message : err}`);
+        }
+      }
+
+      // Q2: can anything inside the sandbox get a message past the node's
+      // wrapper to the page that embedded it? `top` is the one that matters —
+      // `parent` is the node's own shell, which will not relay for us.
+      let beat = 0;
+      const announce = () => {
+        beat += 1;
+        reach('top', window.top, { kind: 'hello', beat, from: 'inner' });
+        if (beat === 1) reach('parent', window.parent, { kind: 'hello-parent', beat, from: 'inner' });
+      };
+
+      // Repeated, so a listener that was not ready on the first try cannot be
+      // mistaken for a wrapper that blocks the message. Twenty beats, 250 ms
+      // apart: five seconds, which is longer than any of this should take.
+      announce();
+      const timer = setInterval(() => (beat < 20 ? announce() : clearInterval(timer)), 250);
+
+      // Q3: can the embedder get a message back in? Echo whatever arrives, and
+      // record the origin it claims to come from — the messenger design leans
+      // on that origin being real and checkable from in here.
+      window.addEventListener('message', (event) => {
+        const data = event.data;
+        if (!data || data.tag !== TAG || data.from === 'inner') return;
+        log(`inbound: ${JSON.stringify(data)} from origin ${JSON.stringify(event.origin)}`);
+        try {
+          // Replying to event.source, not to top: the handle that arrived with
+          // the message is the one a real messenger would keep and use.
+          event.source.postMessage({ tag: TAG, kind: 'echo', of: data.kind, seenOrigin: event.origin, from: 'inner' }, '*');
+          log('echo: sent');
+        } catch (err) {
+          log(`echo: threw — ${err && err.message ? err.message : err}`);
+        }
+      });
+    </script>
+  </body>
+</html>

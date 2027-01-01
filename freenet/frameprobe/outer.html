@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>frameprobe: can a page talk to a node's page?</title>
+    <style>
+      body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 52rem; padding: 0 1rem; }
+      h1 { font-size: 1.3rem; }
+      table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+      th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid #ddd; vertical-align: top; }
+      th { width: 14rem; font-weight: 600; }
+      .yes { color: #0a6b2d; font-weight: 700; }
+      .no { color: #a31212; font-weight: 700; }
+      .wait { color: #777; }
+      code, pre { font-family: ui-monospace, monospace; font-size: 0.85em; }
+      pre { background: #f6f6f6; padding: 0.75rem; overflow-x: auto; white-space: pre-wrap; word-break: break-all; }
+      .verdict { padding: 0.9rem 1rem; border-radius: 6px; margin: 1rem 0; }
+      .verdict.go { background: #e7f6ec; }
+      .verdict.nogo { background: #fdecec; }
+      .verdict.pending { background: #f3f3f3; }
+      form { margin: 1rem 0; display: flex; gap: 0.5rem; flex-wrap: wrap; }
+      input { font: inherit; padding: 0.4rem; flex: 1; min-width: 18rem; }
+      iframe { width: 100%; height: 11rem; border: 1px solid #ccc; }
+    </style>
+  </head>
+  <body>
+    <h1>frameprobe</h1>
+    <p>
+      Decides whether the messenger design is possible: whether a page on one origin can exchange messages with a page
+      a Freenet node serves, across the wrapper frame the node puts around it. Nothing here touches your identity,
+      your data or the network — it loads one page and sends it a message.
+    </p>
+
+    <form id="setup">
+      <input id="url" name="url" spellcheck="false" placeholder="http://127.0.0.1:7509/v1/contract/web/&lt;address&gt;/" />
+      <button type="submit">Run</button>
+    </form>
+
+    <div id="verdict" class="verdict pending">Paste the address of the published probe site and press Run.</div>
+
+    <table>
+      <tbody>
+        <tr><th>This page's origin</th><td id="r-origin">—</td></tr>
+        <tr><th>Secure context</th><td id="r-secure">—</td></tr>
+        <tr><th>Mixed content (Q4)<br /><small>an http node page inside this page</small></th><td id="r-mixed" class="wait">—</td></tr>
+        <tr><th>Framing allowed (Q1)<br /><small>the node lets its page be embedded</small></th><td id="r-frame" class="wait">waiting</td></tr>
+        <tr><th>Outward message (Q2)<br /><small>the node's page reaches this one</small></th><td id="r-out" class="wait">waiting</td></tr>
+        <tr><th>Inward message (Q3)<br /><small>this page reaches back, via event.source</small></th><td id="r-in" class="wait">waiting</td></tr>
+        <tr><th>Inward by indexing<br /><small>frames[0].frames[0], no handle kept</small></th><td id="r-index" class="wait">waiting</td></tr>
+        <tr><th>Origin the node's page sees</th><td id="r-seen">—</td></tr>
+        <tr><th>Origin this page sees</th><td id="r-theirs">—</td></tr>
+      </tbody>
+    </table>
+
+    <div id="host"></div>
+    <h2 style="font-size: 1rem">Log</h2>
+    <pre id="log">—</pre>
+
+    <script>
+      const TAG = 'frameprobe/v1';
+      const TIMEOUT_MS = 8000;
+      const $ = (id) => document.getElementById(id);
+      const lines = [];
+      const log = (line) => {
+        lines.push(`${String(Date.now() % 100000).padStart(5, '0')}  ${line}`);
+        $('log').textContent = lines.join('\n');
+      };
+      const say = (id, ok, text) => {
+        const cell = $(id);
+        cell.textContent = text;
+        cell.className = ok === null ? 'wait' : ok ? 'yes' : 'no';
+      };
+
+      // Scraped by a headless runner, and the thing to paste into an issue.
+      const result = {
+        origin: location.origin,
+        secure: window.isSecureContext,
+        url: null,
+        mixed: null,
+        framed: null,
+        outward: null,
+        inward: null,
+        inwardByIndex: null,
+        originSeenByInner: null,
+        originSeenByOuter: null,
+        notes: [],
+      };
+      window.__probeResult = result;
+
+      $('r-origin').textContent = location.origin;
+      $('r-secure').textContent = String(window.isSecureContext);
+
+      function verdict() {
+        const box = $('verdict');
+        if (result.outward && (result.inward || result.inwardByIndex)) {
+          box.className = 'verdict go';
+          box.innerHTML =
+            '<b>GO.</b> Messages cross the node\u2019s wrapper in both directions, so the messenger can be built. ' +
+            (result.inward
+              ? 'The inbound handle (<code>event.source</code>) works, which is the simpler path: the page never has to index into the wrapper.'
+              : 'Only <code>frames[0].frames[0]</code> worked, so the embedder must index into the wrapper to start a conversation.');
+        } else {
+          box.className = 'verdict nogo';
+          box.innerHTML =
+            '<b>NO-GO (so far).</b> ' +
+            (result.framed === false
+              ? 'The node refuses to let its page be embedded, so nothing else can be tried. Check the headers with the <code>curl</code> line in the README.'
+              : !result.outward
+                ? 'The node\u2019s page could not get a message out past the wrapper. Without that there is no channel, and the fallback is a copy of the app served from the node\u2019s own machine.'
+                : 'The message got out but nothing could be sent back in.');
+        }
+      }
+
+      function run(url) {
+        result.url = url;
+        log(`framing ${url}`);
+
+        // Q4: an http://127.0.0.1 page inside an https page. Loopback counts as
+        // potentially trustworthy, so it should not be blocked as mixed content
+        // — but "should" is why this probe exists.
+        const httpInHttps = location.protocol === 'https:' && url.startsWith('http://');
+        result.mixed = httpInHttps ? 'tested' : 'not tested (this page is not https, or the node is)';
+        say('r-mixed', null, httpInHttps ? 'being tested — this page is https and the node is http' : result.mixed);
+
+        const frame = document.createElement('iframe');
+        frame.src = url;
+        // No sandbox attribute: the node applies its own, and adding one here
+        // would change what is being measured.
+        $('host').replaceChildren(frame);
+
+        let answered = false;
+        window.addEventListener('message', (event) => {
+          const data = event.data;
+          if (!data || data.tag !== TAG || data.from !== 'inner') return;
+
+          if (data.kind === 'hello' || data.kind === 'hello-parent') {
+            if (answered) return;
+            answered = true;
+            result.framed = true;
+            result.outward = true;
+            result.originSeenByOuter = event.origin;
+            say('r-frame', true, 'yes — the page loaded and ran');
+            say('r-out', true, `yes (via ${data.kind === 'hello' ? 'window.top' : 'window.parent'}, beat ${data.beat})`);
+            $('r-theirs').textContent = JSON.stringify(event.origin) + (event.origin === 'null' ? ' — opaque, as expected' : '');
+            if (httpInHttps) {
+              result.mixed = 'allowed';
+              say('r-mixed', true, 'allowed — an http loopback frame ran inside an https page');
+            }
+            log(`inbound hello from origin ${JSON.stringify(event.origin)}`);
+
+            // Q3a: reply to the handle that came with the message.
+            try {
+              event.source.postMessage({ tag: TAG, kind: 'ping', from: 'outer' }, '*');
+              log('sent ping via event.source');
+            } catch (err) {
+              result.inward = false;
+              say('r-in', false, `threw — ${err.message}`);
+            }
+
+            // Q3b: the harder path, for an embedder that wants to speak first.
+            try {
+              const nested = frame.contentWindow && frame.contentWindow.frames && frame.contentWindow.frames[0];
+              if (!nested) {
+                result.inwardByIndex = false;
+                say('r-index', false, 'no nested frame reachable by indexing');
+              } else {
+                nested.postMessage({ tag: TAG, kind: 'ping-indexed', from: 'outer' }, '*');
+                log('sent ping via frames[0].frames[0]');
+              }
+            } catch (err) {
+              result.inwardByIndex = false;
+              say('r-index', false, `threw — ${err.message}`);
+              log(`indexing threw — ${err.message}`);
+            }
+            return;
+          }
+
+          if (data.kind === 'echo') {
+            result.originSeenByInner = data.seenOrigin;
+            $('r-seen').textContent =
+              JSON.stringify(data.seenOrigin) +
+              (data.seenOrigin === location.origin ? ' — real and checkable' : ' — NOT this page\u2019s origin');
+            if (data.of === 'ping') {
+              result.inward = true;
+              say('r-in', true, 'yes — round trip completed');
+            }
+            if (data.of === 'ping-indexed') {
+              result.inwardByIndex = true;
+              say('r-index', true, 'yes — round trip completed');
+            }
+            log(`echo of ${data.of}`);
+            verdict();
+          }
+        });
+
+        setTimeout(() => {
+          if (!answered) {
+            result.outward = false;
+            // Whether the frame loaded at all cannot be told apart from here:
+            // a frame blocked by X-Frame-Options still fires load, with an
+            // error document inside it. The README's curl line settles it.
+            result.framed = 'unknown — see the curl line in the README';
+            say('r-frame', false, 'nothing arrived; check the headers with curl');
+            say('r-out', false, `nothing in ${TIMEOUT_MS / 1000}s`);
+            if (httpInHttps) {
+              result.mixed = 'unknown — nothing arrived';
+              say('r-mixed', false, 'unknown — the frame may have been blocked as mixed content');
+            }
+          }
+          if (result.inward === null) { result.inward = false; say('r-in', false, 'no echo'); }
+          if (result.inwardByIndex === null) { result.inwardByIndex = false; say('r-index', false, 'no echo'); }
+          result.done = true;
+          verdict();
+          log('finished');
+        }, TIMEOUT_MS);
+      }
+
+      const params = new URLSearchParams(location.search);
+      const fromQuery = params.get('site');
+      $('url').value =
+        fromQuery || `http://127.0.0.1:${params.get('port') || '7509'}/v1/contract/web/${params.get('address') || ''}/`;
+      $('setup').addEventListener('submit', (event) => {
+        event.preventDefault();
+        run($('url').value.trim());
+      });
+      if (fromQuery || params.get('address')) run($('url').value.trim());
+    </script>
+  </body>
+</html>

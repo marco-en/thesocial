@@ -115,6 +115,13 @@ The app uses both ways of finding peers at once wherever it can reach both, whic
 keeps the readers on Freenet and the readers on the web one network rather than two
 ([docs/FREENET.md](docs/FREENET.md) §12).
 
+Reaching both depends on where a copy was served from, and on nothing else: a node answers
+a page on `127.0.0.1` and refuses one on a public domain, while a page the node itself
+serves has no tracker in reach. So a copy served from the machine the node runs on is the
+one that has both doors, and `npm run bridge` is that copy — a browser tab, not a server,
+that joins the two halves for as long as it is open ([docs/FREENET.md](docs/FREENET.md)
+§13).
+
 ## Try it
 
 Live at **https://thesocial.website/** — no sign-up, no email address, no password given to
@@ -146,6 +153,7 @@ npm install
 npm start          # dev server with hot reload: http://localhost:8080
 npm run build      # production build in dist/ (static files for any host)
 npm run preview    # serve dist/ on http://localhost:8080
+npm run bridge     # serve dist/ on 127.0.0.1:8080 as a bridge to a local Freenet node
 ```
 
 Open http://localhost:8080 and pick a name. The quickest way to watch the peer-to-peer part

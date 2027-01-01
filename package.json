@@ -18,6 +18,7 @@
     "release:freenet": "node scripts/freenet-release.js",
     "preview": "vite preview",
     "serve": "node scripts/serve.js",
+    "bridge": "node scripts/bridge.js",
     "icons": "node scripts/make-icons.js",
     "social-image": "node scripts/make-social-image.js",
     "test": "node --test \"test/*.test.js\"",
